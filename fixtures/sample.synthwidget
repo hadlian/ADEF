@@ -1,0 +1,7 @@
+WIDGETS=3
+widget spin 12.5
+widget tilt 0.75
+widget glow 3.0
+DIALS=2
+dial d1 7.25
+dial d2 ?

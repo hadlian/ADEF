@@ -1,0 +1,41 @@
+"""Adapter registration. The core stores manifests and calls each adapter
+through the same three functions - detect, extract, levels - and never
+branches on which adapter it is. Adding adapter 4 (the synthetic one) must
+not require a line changed here; that is what T3 in tests/run_tests.py
+checks for.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class AdapterManifest:
+    adapter_id: str
+    adapter_version: str
+    formats: tuple  # file extensions this adapter handles
+    method: str  # how the adapter got the data, e.g. "native-parser"
+    read_only: bool
+    detect: Callable[[str], bool]
+    extract: Callable[[str], tuple]  # path -> (items, level_counts, warnings)
+
+
+_REGISTRY: dict[str, AdapterManifest] = {}
+
+
+def register(manifest: AdapterManifest) -> None:
+    if not manifest.read_only:
+        raise ValueError(f"{manifest.adapter_id}: core accepts read-only adapters only")
+    _REGISTRY[manifest.adapter_id] = manifest
+
+
+def adapters() -> list[AdapterManifest]:
+    return [_REGISTRY[k] for k in sorted(_REGISTRY)]
+
+
+def for_path(path: str) -> AdapterManifest | None:
+    for m in adapters():
+        if m.detect(path):
+            return m
+    return None

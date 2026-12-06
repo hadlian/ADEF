@@ -1,0 +1,25 @@
+# A local checkout of someone else's repository, not this project's code.
+vendor/
+
+# Generated output, derived from real/private automotive source files.
+# Regenerate locally with adef/run_slice.py; never commit it.
+out/
+
+# Local Claude Code session config, not a project deliverable
+.claude/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Never commit secrets
+.env
+*.pem
+*.key
