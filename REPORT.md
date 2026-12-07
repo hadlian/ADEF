@@ -13,17 +13,25 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 ```
 ADEF/
   vendor/garage-snapshot/     read-only clone of hadlian/Garage @ c10fcb1
-  adef/core/envelope.py       canonical item, deterministic encoding, coverage math (134 lines)
-  adef/core/registry.py       adapter registration, nothing manufacturer-specific (41 lines)
-  adef/adapters/              5 shims, ~500 lines total (see below)
-  adef/consumer.py            reads canonical content + run metadata only (26 lines)
-  adef/run_slice.py           orchestrator: runs every adapter on every target file
-  tests/run_tests.py          T1-T12, measured, printed below (438 lines)
+  adef/core/envelope.py       canonical item, deterministic encoding, coverage math (182 lines)
+  adef/core/registry.py       adapter registration, nothing manufacturer-specific (44 lines)
+  adef/adapters/              5 shims, 605 lines total (see below)
+  adef/consumer.py            reads canonical content + run metadata only (34 lines)
+  adef/run_slice.py           orchestrator: dispatches every target file through
+                               the generic adapter registry (131 lines)
+  tests/run_tests.py          T1-T12 + N1-N4, measured, printed below (805 lines)
   fixtures/sample.synthwidget the one non-real, invented input (synthetic adapter)
-  out/                        26 canonical JSON envelopes + a run-log manifest
+  out/                        24 canonical JSON envelopes + a run-log manifest
 ```
 
-Core (`envelope.py` + `registry.py`) is 175 lines and contains no manufacturer,
+`run_slice.py` processes 25 source files but writes 24 output files: one of
+the twenty `.e35` tunes is byte-for-byte identical to the baseline tune (same
+SHA-256) — a genuine finding about this corpus, not a bug. "files processed"
+(25), "unique content hashes" (24) and "output files written" (24) are kept
+as three distinct, separately-reported numbers rather than one count that
+would hide which of those three a reader is actually getting (see §11).
+
+Core (`envelope.py` + `registry.py`) is 226 lines and contains no manufacturer,
 format, or parser name — verified mechanically (T3). Five adapters, each a
 thin shim that imports one existing Garage parser **unmodified** and maps its
 output to canonical items at levels the adapter itself declares:
@@ -55,26 +63,34 @@ pass with the shims present (T1). This is the first good sign, but it is
 **agreement with a pre-existing test's pass/fail outcome**, not new evidence
 of accuracy — see section 4.
 
-## 3. Measured test results (T1-T12)
+## 3. Measured test results (T1-T12, plus N1-N4 added in E1.1)
 
-All 12 pass, after two real bugs were found and fixed during this exercise
-(not before — see section 5). Numbers below are from the actual run
-(`python tests/run_tests.py`), not estimates.
+All 16 pass. T1-T12 are the proposal's own tests; N1-N4 are negative/mutation
+tests added during the E1.1 correction (§11) to demonstrate that T5, T8, T10
+and the exit-code logic actually detect a deliberately injected defect, not
+just happen to pass. Several real bugs were found and fixed during the
+original build (section 6) and during the E1.1 correction (section 11).
+Numbers below are from the actual run (`python tests/run_tests.py`), not
+estimates.
 
 | # | Result | Measured |
 | --- | --- | --- |
 | T1 | PASS | all 5 Garage suites unchanged: 178/55/37/15/270 |
 | T2 | PASS | 25 source files hashed before+after; 0 changed |
-| T3 | PASS | 0 forbidden tokens in core (word-boundary check); core byte-hash identical across 1/2/3/4/5-adapter combinations |
-| T4 | PASS | identical content hash across 3 runs x 3 adapters; identical per-file hash across 2 processing orders, 20 files |
-| T5 | PASS | **41,246** numeric items checked item-by-item against the parser's own in-memory value; 0 mismatches, 100.000% exact |
-| T6 | PASS (two different claims — see §4) | structural: 20/20 files read 8/8 tables with 0 warnings. Accuracy: 6 screenshot-pinned values across the 3 files that actually have a screenshot anchor (baseline, factory, 4.0-litre) match exactly |
-| T7 | PASS | 43,188/73,728 bytes = 58.58% (schema declares 58.6%, rounds equal); 25 conflicts_anchor records excluded; 0 of them promoted into an extracted item |
-| T8 | PASS | settings 9,699/9,699 and 8,918/8,918; tables 279/279 and 271/271 — independent XML element count equals the parser's own count exactly, both files, 0 divergence |
-| T9 | PASS | enumerations/scalars/tables extracted = declared = (14, 38, 257); catalog has 309 rows, 0 bound by position |
-| T10 | PASS | 0 of 25 files under `out/` — canonical JSON, `manifest.json`, and output filenames alike — contain the MaxxECU unit serial, a personal name, or any source filename. This was not true on the first build; see §6 |
-| T11 | PASS | canonical settings diff (2023→2024 MaxxECU) = +1,274 / −493 / ~160, exactly matching an independent diff computed straight off the raw XML text, bypassing the parser's own value coercion |
-| T12 | PASS | 25/25 files produce a working consumer view (what/how-sure/what's-missing) from canonical content + run metadata alone |
+| T3 | PASS | 0 forbidden tokens in core (word-boundary check); core byte-hash identical across 1/2/3/4/5-adapter combinations; all 24 actually-written envelopes (5 different adapters) share the identical content schema |
+| T4 | PASS | identical content hash across 3 runs x 3 adapters, dispatched generically through `registry.for_path()` each time (not a per-manufacturer call); identical per-file hash across 2 processing orders, 20 files |
+| T5 | PASS | **69,958** items checked via an actual `canonical_bytes()` → `json.loads()` round trip (not an in-memory comparison) — table cells, axis sites and typed schema blocks alike; 0 mismatches, 100.000% exact |
+| T6 | PASS (two different claims — see §4) | measured from the actual written envelopes under `out/`, not from calling the parser again: structural — 20/20 files show `coverage.tables` extracted=8/unknown=0 with no table warnings. Accuracy — 6 screenshot-pinned canonical item values across the 3 files that actually have a screenshot anchor (baseline, factory, 4.0-litre) match exactly |
+| T7 | PASS | 43,188/73,728 bytes = 58.58% (schema declares 58.6%, rounds equal); 25 conflicts_anchor records excluded; 0 of them promoted into an extracted item in the actual written envelope |
+| T8 | PASS | now a real pass/fail, not an unconditional one (§11): settings 9,699/9,699 and 8,918/8,918; tables 279/279 and 271/271 — ADEF's own declared `extracted+unknown` accounts for the independent XML element count exactly on both files, and would fail if it didn't |
+| T9 | PASS | measured from ADEF's own written coverage, not a fresh parser call: enumerations/scalars/tables extracted = declared = (14, 38, 257); catalog has 309 rows, 0 items at the catalog level (0 bound by position) |
+| T10 | PASS | widened in E1.1 (§11) to both MaxxECU files' serials, the PDM serial, and a real subprocess rerun's console output, not just files already on disk: 0 offenders across 25 json files under `out/` and the rerun's console text; both expected output directories and `manifest.json` confirmed present |
+| T11 | PASS | diff computed over ADEF's own written canonical output (2023→2024 MaxxECU) = +1,274 / −493 / ~160, exactly matching an independent diff computed straight off the raw XML text, bypassing both the parser's and the adapter's value coercion |
+| T12 | PASS | 24/24 written files produce a working consumer view, now including extraction status and verification scope, from canonical content + run metadata alone |
+| N1 | PASS | negative test: a scratch file with a deliberately injected forbidden token is caught by the privacy scan; a clean file next to it is not |
+| N2 | PASS | negative test: a deliberately corrupted canonical value (+1000 on one cell) is caught by the T5 round-trip comparison (recovered 1016.5 vs true 16.5) |
+| N3 | PASS | negative test: T8's accounting rule correctly flags a fabricated extracted+unknown≠independent case and accepts a fabricated case that does add up |
+| N4 | PASS | negative test: the exit-code helper `main()` uses returns 1 on a batch containing a deliberate failure and 0 on an all-passing batch |
 
 Full console output is reproducible with `python tests/run_tests.py` from
 `C:\Users\hadal\Documents\ADEF`.
@@ -189,16 +205,23 @@ hashes were not a substitute for checking.
 
 ## 8. Performance
 
-- `run_slice.py` (all 25 files, all 5 adapters): **0.74 s** wall time.
-- `tests/run_tests.py` (12 tests, including re-running Garage's 5 suites as
-  subprocesses and a 20-file double-order repeatability sweep): **2.93 s**.
-- Canonical JSON output: 26 files, **12 MB** total. Expansion ratio: `.e35`
-  (73,728 bytes binary) → ~377 KB canonical JSON (~5.1x, driven by 575
-  schema-record blocks at cell granularity). MaxxECU (786–848 KB XML) →
-  2.06–2.18 MB canonical JSON (~2.6x, driven by cell-level items for up to
-  279 tables and ~9,700 named settings per file).
-- Core itself: 175 lines. All 5 adapters: ~500 lines. Whole slice including
-  the test harness: 1,222 lines.
+- `run_slice.py` (25 files processed, dispatched generically through the
+  registry, all 5 adapters): **0.82 s** wall time.
+- `tests/run_tests.py` (16 tests, including re-running `run_slice.py` itself
+  and Garage's 5 suites as subprocesses, a 20-file double-order
+  repeatability sweep, and 4 negative/mutation tests): **5.62 s**.
+- Canonical JSON output: 25 files processed → 24 unique content hashes → 24
+  envelope files actually written (+1 `manifest.json`), **14 MB** total
+  (`motec-e35-shim/` 8.3 MB, `maxxecu-save-shim/` 4.6 MB,
+  `hp-tuners-htt-shim/` 652 KB, `motec-pdm-shim/` 32 KB,
+  `synthetic-widget-shim/` 4 KB). The total grew from the first build's 12 MB
+  because E1.1 added axis-site items, table/schema metadata items and the
+  per-run `verification`/`limitations` fields that were previously dropped
+  (§11) — more of each file's engineering metadata is now actually preserved,
+  not less.
+- Core itself: 226 lines (`envelope.py` + `registry.py`). All 5 adapters:
+  605 lines. Whole slice including `run_slice.py`, `consumer.py` and the
+  test harness: 1,806 lines.
 
 ## 9. What this slice did not attempt (by the proposal's own scope)
 
@@ -216,7 +239,7 @@ hashes were not a substitute for checking.
   part of the first slice; not attempted.
 - No application was driven (Haltech NSP, HP Tuners VCM Editor UI, etc.) —
   this slice is parser-only, matching ADEF-C Phase 0's own scope.
-- No specification was changed. ADEF-A/B/C remain v0.1 drafts, untouched.
+- No specification was changed. ADEF-A/B/C remain v0.3.1 drafts, untouched.
   This result does not by itself demonstrate a need to revise them, beyond
   what section 10 says about the determinism/levels fixes already proposed
   in the review rebuttal — this slice is consistent with those, not a
@@ -246,10 +269,90 @@ hashes were not a substitute for checking.
   leak (section 6) in the first build of this exact slice, on this exact
   corpus, not a hypothetical one from the specifications.
 
-## 11. Reproduce
+## 11. E1.1 correction (this revision)
+
+An independent static review (ChatGPT, against commit `5bd49a5a3124…`,
+tagged `v0.1.0-e1`) found ten specific defects in the E1 build above. All
+ten were corrected here, re-measured against the same real corpus, and the
+`v0.1.0-e1` milestone itself was left untouched — this section's work landed
+in new commits on top of it, not a rewrite of it.
+
+1. **Lossy canonical conversion.** Every adapter dropped engineering metadata
+   the parser it wraps already carries: axis values (RPM/load site positions
+   for `.e35` and MaxxECU tables — without these, a cell's row/column index
+   has no physical meaning), per-table scale and status flags, HP Tuners'
+   per-record text length/file offset and the raw pre-parse TSV text, the
+   file header/trailer bytes, and the MoTeC PDM device/operator metadata.
+   All of these are now separate canonical items or item `meta`, at the
+   adapter's declared level — nothing invented, nothing the parser did not
+   already expose.
+2. **T5 was not a round trip.** It compared the adapter's in-memory return
+   value to the parser's in-memory return value — two calls, no
+   serialization anywhere. T5 now builds the real envelope, serializes it
+   with `canonical_bytes()`, deserializes it with `json.loads()`, and
+   compares the *recovered* value against the parser's value — across table
+   cells, axis sites and typed schema blocks (69,958 items, 0 mismatches).
+3. **T8 reported `True` unconditionally.** It computed a real discrepancy
+   count and then ignored it. T8 now asserts ADEF's own declared
+   `extracted+unknown` equals the independent count, and that any shortfall
+   is explained by a warning — and N3 proves this accounting logic actually
+   flags a fabricated gap.
+4. **T10 checked one file and nothing that runs.** It checked only one of
+   the two MaxxECU serials, never the PDM serial, and only scanned files
+   already on disk — never the orchestrator's actual console output, which
+   is exactly where the original privacy leak (§6) was found. T10 now checks
+   both MaxxECU serials, the PDM serial, a real subprocess rerun's stdout
+   and stderr, and fails if any expected output directory or `manifest.json`
+   is missing.
+5. **Orchestration was manufacturer-specific, not generic.** `run_slice.py`
+   imported and called each of the 5 adapter modules by name. It now walks
+   a flat list of candidate files and dispatches every one of them through
+   `adef.core.registry.for_path()` / `AdapterManifest.extract()` — the same
+   call, regardless of format. `tests/run_tests.py`'s T4 and T5 now dispatch
+   the same way.
+6. **No consumer-visible status/provenance/confidence.** `build_envelope()`
+   now computes and includes `extractionStatus` (`complete`/`partial`/
+   `failed`, from the adapter's own counts), `verification` (the adapter's
+   explicit claim, or an honest "none supplied" default — previously this
+   distinction existed in code comments and REPORT.md prose only, never in
+   the data itself), and `limitations` (one plain-language line per
+   non-empty `unknown` count). `adef/consumer.py`'s `describe()` now prints
+   all three.
+7. **Duplicate-output accounting was one number.** `run_slice.py` now
+   reports "files processed" (25), "unique content hashes" (24) and "output
+   files written" (24) as three distinct numbers rather than one — which is
+   how the corpus's own duplicate `.e35` file (§1) was actually noticed.
+8. **T3/T6/T7/T9/T11/T12 re-called the parser instead of reading ADEF's
+   output.** Several of these tests' "ADEF side" was a fresh call into a
+   Garage parser function, not anything ADEF itself had written — meaning a
+   bug in the adapter's own mapping could not have been caught by them. All
+   six now read the actual canonical JSON `run_slice.py` wrote under `out/`
+   (T3 additionally checks that every written envelope, across 5 different
+   adapters, shares one content schema).
+9. **No exit code, no proof the tests detect anything.** `main()` printed a
+   summary and always exited 0. It now exits nonzero on any failure (via
+   `_exit_code_for`), and four new negative/mutation tests (N1-N4) each
+   inject a specific defect — a leaked token, a corrupted value, a dropped
+   count, a failing result batch — and confirm the relevant check or helper
+   actually catches it.
+10. **Stale version/count references.** README.md and REPORT.md said
+    "ADEF-A/B/C remain v0.1 drafts"; corrected to v0.3.1. The file counts in
+    §1/§3/§8 above are the re-measured, three-way (processed/unique/written)
+    numbers from this corrected build, not the prior build's single count.
+
+One new engineering discovery came directly out of item 7's accounting fix:
+one of the 20 committed `.e35` tunes is byte-for-byte identical (same
+SHA-256) to the baseline tune. That was invisible under the old single
+"N files processed" count and is now a visible, reported fact about this
+corpus rather than a silently-absorbed duplicate.
+
+All 16 tests (T1-T12, N1-N4) pass against the same real corpus after these
+corrections; see the table in §3 for the re-measured numbers.
+
+## 12. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF
 python -I adef/run_slice.py     # writes out/<adapter>/*.json + out/manifest.json
-python -I tests/run_tests.py    # T1-T12, prints every measured number
+python -I tests/run_tests.py    # T1-T12 + N1-N4, prints every measured number
 ```

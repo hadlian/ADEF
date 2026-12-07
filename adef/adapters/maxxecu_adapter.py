@@ -80,7 +80,13 @@ def extract(path: str):
                 items.append(CanonicalItem(
                     id=f"table/{t['name']}/axis/{axis_name}/{i}",
                     level="tables", kind="axis-site", provenance="named",
-                    value=v))
+                    value=v, meta={"source": axis["source"],
+                                   "step": axis["step"]}))
+        # Table-level metadata no single cell or axis site carries.
+        items.append(CanonicalItem(
+            id=f"table/{t['name']}/meta", level="tables", kind="table-meta",
+            provenance="named", value=None,
+            meta={"settingsBits": t["settings_bits"]}))
 
     n_settings_independent, n_tables_independent = _independent_counts(path)
     n_settings_extracted = len(parsed["settings"])
@@ -104,14 +110,15 @@ def extract(path: str):
             "unknown": n_tables_independent - ok_tables,
         },
     }
-    return items, level_counts, warnings
+    return items, level_counts, warnings, None
 
 
 def run(path: str) -> dict:
-    items, level_counts, warnings = extract(path)
+    items, level_counts, warnings, verification = extract(path)
     data = pathlib.Path(path).read_bytes()
     return build_envelope(ADAPTER_ID, ADAPTER_VERSION,
-                           sha256_hex(data), items, level_counts, warnings)
+                           sha256_hex(data), items, level_counts, warnings,
+                           verification=verification)
 
 
 register(AdapterManifest(

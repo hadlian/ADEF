@@ -35,8 +35,19 @@ def detect(path: str) -> bool:
     return pathlib.Path(path).suffix.lower() == ".htt"
 
 
-def extract(path: str, names_csv: str | None = None):
-    parsed = _htt.parse(path, names_csv=names_csv)
+def _sibling_names_csv(path: pathlib.Path) -> pathlib.Path | None:
+    """VCM Editor's convention on this corpus: `<stem>-names.csv` beside the
+    `.htt`. Kept inside the adapter (not the orchestrator) so the generic
+    registry dispatch (`extract(path)`, one argument) never needs to know
+    this format has a companion file at all - see REPORT.md item 5."""
+    candidate = path.with_name(path.stem + "-names.csv")
+    return candidate if candidate.exists() else None
+
+
+def extract(path: str):
+    path = pathlib.Path(path)
+    names_csv = _sibling_names_csv(path)
+    parsed = _htt.parse(path, names_csv=str(names_csv) if names_csv else None)
     warnings: list[str] = []
     items: list[CanonicalItem] = []
 
@@ -47,14 +58,33 @@ def extract(path: str, names_csv: str | None = None):
     for s in parsed["scalars"]:
         items.append(CanonicalItem(
             id=f"scalar/{s['parameter_id']}", level="scalars",
-            kind="scalar", provenance="typed-unknown", value=s["value"]))
+            kind="scalar", provenance="typed-unknown", value=s["value"],
+            meta={"encodingCode": s["encoding_code"]}))
     for t in parsed["tables"]:
         items.append(CanonicalItem(
             id=f"table/{t['parameter_id']}", level="tables",
-            kind="table", provenance="typed-unknown", value=t["rows"]))
+            kind="table", provenance="typed-unknown", value=t["rows"],
+            meta={"textLength": t["text_length"], "fileOffset": t["file_offset"]}))
+        # The exact raw TSV text, alongside the parsed rows: `rows` is a
+        # deterministic function of `text`, but keeping both means a round
+        # trip can be checked against the parser's un-reinterpreted output,
+        # not only against its own parsing of itself.
+        items.append(CanonicalItem(
+            id=f"table-text/{t['parameter_id']}", level="tables",
+            kind="table-raw-text", provenance="typed-unknown", value=t["text"]))
+
+    items.append(CanonicalItem(
+        id="file/header", level="file-metadata", kind="header-words",
+        provenance="typed-unknown", value=parsed["header_u32le_unknown"],
+        meta={"magic": parsed["magic"]}))
 
     post = parsed["post_table"]
     post_extracted = 1 if post["status"] == "standard" else 0
+    items.append(CanonicalItem(
+        id="file/trailer", level="file-metadata", kind="trailer",
+        provenance="named" if post_extracted else "typed-unknown",
+        value=post["raw_hex"],
+        meta={k: v for k, v in post.items() if k != "raw_hex"}))
     if post_extracted == 0:
         warnings.append(f"post-table trailer not the standard pattern: "
                          f"{post['status']} ({post['unmapped_entries']} entries)")
@@ -81,15 +111,17 @@ def extract(path: str, names_csv: str | None = None):
         # name string.
         "catalog": {"expected": catalog_count, "extracted": 0,
                     "unknown": catalog_count},
+        "file-metadata": {"expected": 2, "extracted": 2, "unknown": 0},
     }
-    return items, level_counts, warnings
+    return items, level_counts, warnings, None
 
 
-def run(path: str, names_csv: str | None = None) -> dict:
-    items, level_counts, warnings = extract(path, names_csv=names_csv)
+def run(path: str) -> dict:
+    items, level_counts, warnings, verification = extract(path)
     data = pathlib.Path(path).read_bytes()
     return build_envelope(ADAPTER_ID, ADAPTER_VERSION,
-                           sha256_hex(data), items, level_counts, warnings)
+                           sha256_hex(data), items, level_counts, warnings,
+                           verification=verification)
 
 
 register(AdapterManifest(

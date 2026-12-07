@@ -80,6 +80,13 @@ def extract(path: str):
     items.append(CanonicalItem(
         id="can-std/0", level="can-std", kind="standard-messages",
         provenance="named", value=parsed["std"]))
+    items.append(CanonicalItem(
+        id="device/pdmtype", level="device-info", kind="device-type",
+        provenance="named", value=parsed["pdmtype"]))
+    items.append(CanonicalItem(
+        id="device/used-operators", level="device-info",
+        kind="operator-set", provenance="named",
+        value=sorted(parsed["used_operators"])))
 
     indep = _independent_counts(path)
     level_counts = {
@@ -97,15 +104,17 @@ def extract(path: str):
         "keypads": {"expected": indep["keypads"], "extracted": len(parsed["keypads"]),
                     "unknown": indep["keypads"] - len(parsed["keypads"])},
         "can-std": {"expected": 1, "extracted": 1, "unknown": 0},
+        "device-info": {"expected": 2, "extracted": 2, "unknown": 0},
     }
-    return items, level_counts, warnings
+    return items, level_counts, warnings, None
 
 
 def run(path: str) -> dict:
-    items, level_counts, warnings = extract(path)
+    items, level_counts, warnings, verification = extract(path)
     data = pathlib.Path(path).read_bytes()
     return build_envelope(ADAPTER_ID, ADAPTER_VERSION,
-                           sha256_hex(data), items, level_counts, warnings)
+                           sha256_hex(data), items, level_counts, warnings,
+                           verification=verification)
 
 
 register(AdapterManifest(

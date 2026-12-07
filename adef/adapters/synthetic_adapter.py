@@ -54,14 +54,15 @@ def extract(path: str):
         "dials": {"expected": len(dials), "extracted": len(resolved),
                   "unknown": len(dials) - len(resolved)},
     }
-    return items, level_counts, []
+    return items, level_counts, [], None
 
 
 def run(path: str) -> dict:
-    items, level_counts, warnings = extract(path)
+    items, level_counts, warnings, verification = extract(path)
     data = pathlib.Path(path).read_bytes()
     return build_envelope(ADAPTER_ID, ADAPTER_VERSION,
-                           sha256_hex(data), items, level_counts, warnings)
+                           sha256_hex(data), items, level_counts, warnings,
+                           verification=verification)
 
 
 register(AdapterManifest(

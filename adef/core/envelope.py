@@ -39,6 +39,7 @@ class CanonicalItem:
     value: object = None
     unit: str | None = None
     warnings: tuple = ()
+    meta: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.provenance not in ("named", "typed-unknown", "unknown"):
@@ -97,11 +98,44 @@ def compute_coverage(level_counts: dict) -> dict:
     return out
 
 
+# ------------------------------------------------------- status / limitations
+
+def _extraction_status(coverage: dict) -> str:
+    """Generic, core-only judgement from the adapter's own counts - no level
+    name, manufacturer, or format is inspected. "complete": every declared
+    level has 0 unknown. "partial": at least one item was extracted but some
+    level has unknown > 0. "failed": nothing was extracted at all.
+    """
+    if not coverage:
+        return "failed"
+    total_extracted = sum(c["extracted"] for c in coverage.values())
+    total_unknown = sum(c["unknown"] for c in coverage.values())
+    if total_extracted == 0:
+        return "failed"
+    if total_unknown == 0:
+        return "complete"
+    return "partial"
+
+
+def _default_limitations(coverage: dict) -> list[str]:
+    """One plain-language line per level that has anything unknown, derived
+    only from the counts - this is what makes a PARTIAL status legible to a
+    consumer without it having to read the adapter's source."""
+    out = []
+    for name, c in sorted(coverage.items()):
+        if c["unknown"] > 0:
+            denom = f" of {c['expected']}" if c["expected"] is not None else ""
+            out.append(f"{name}: {c['unknown']} item(s){denom} not extracted "
+                       f"(unknown)")
+    return out
+
+
 # -------------------------------------------------------------------- envelope
 
 def build_envelope(adapter_id: str, adapter_version: str,
                     source_sha256: str, items: list[CanonicalItem],
-                    level_counts: dict, warnings: list[str] | None = None) -> dict:
+                    level_counts: dict, warnings: list[str] | None = None,
+                    verification: dict | None = None) -> dict:
     """Assemble one run's canonical content (deterministic) plus run metadata
     (not deterministic, kept separate on purpose - see CanonicalItem docstring
     and REPORT.md's note on the determinism-vs-evidence split).
@@ -113,14 +147,28 @@ def build_envelope(adapter_id: str, adapter_version: str,
     file keeps that mapping itself, outside the envelope - see
     run_slice.py's manifest.json and REPORT.md's note on where that mapping
     is allowed to live and where it was found leaking during this slice.
+
+    `verification` is the adapter's own, optional claim about how this
+    SPECIFIC run's accuracy was checked (e.g. "matched against a screenshot
+    anchor") - the core never invents one; the default below says plainly
+    that none was supplied, rather than implying verification happened.
     """
+    coverage = compute_coverage(level_counts)
     content = {
         "adapter": adapter_id,
         "adapterVersion": adapter_version,
         "sourceSha256": source_sha256,
-        "coverage": compute_coverage(level_counts),
+        "extractionStatus": _extraction_status(coverage),
+        "verification": verification or {
+            "scope": "none-supplied",
+            "note": "This adapter did not claim independent verification for "
+                     "this run; coverage above is parser/structural "
+                     "consistency only, not external accuracy proof.",
+        },
+        "coverage": coverage,
         "items": [asdict(i) for i in sorted(items, key=lambda x: x.id)],
         "warnings": sorted(warnings or []),
+        "limitations": _default_limitations(coverage) + sorted(warnings or []),
     }
     content_hash = sha256_hex(canonical_bytes(content))
     run_metadata = {

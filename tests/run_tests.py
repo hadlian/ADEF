@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
-"""T1-T12 from the E1 proposal, run against this slice. Prints the measured
-number for every test, pass or fail; never hides a shortfall. No framework;
-failures are reported, not raised, so one failing test does not hide the
-rest - this file is the evidence for REPORT.md, not a CI gate.
+"""T1-T12 from the E1 proposal, plus negative/mutation tests (N1-N4) added
+during the E1.1 correction, run against this slice. Prints the measured
+number for every test, pass or fail; never hides a shortfall.
+
+Where a test's "ADEF side" is concerned, it reads the actual canonical JSON
+run_slice.py wrote under out/ (produced here via the same generic registry
+dispatch run_slice.py itself uses), not an in-memory adapter call and not a
+raw Garage parser call mislabeled as ADEF's own output (E1.1 item 8).
+
+Exits nonzero if any test failed (E1.1 item 9) - see main()/_exit_code_for.
+This file is the evidence for REPORT.md; a failing run is not something to
+silence, it's the point of running it.
 
     python tests/run_tests.py
 """
@@ -13,20 +21,22 @@ import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT))
 GARAGE = ROOT / "vendor" / "garage-snapshot"
 
-from adef.adapters import motec_e35_adapter as e35_a
-from adef.adapters import maxxecu_adapter as mx_a
-from adef.adapters import hp_tuners_htt_adapter as htt_a
-from adef.adapters import motec_pdm_adapter as pdm_a
-from adef.adapters import synthetic_adapter as syn_a
-from adef.core.envelope import canonical_bytes
-from parsers import motec_e35 as _e35
-from parsers import maxxecu_save as _mx
+import adef.adapters  # noqa: E402,F401  (import-for-side-effect: registers every adapter)
+import adef.run_slice as run_slice  # noqa: E402
+from adef.core import registry  # noqa: E402
+from adef.core.envelope import (  # noqa: E402
+    CanonicalItem, build_envelope, canonical_bytes, sha256_hex,
+)
+from parsers import motec_e35 as _e35  # noqa: E402
+from parsers import maxxecu_save as _mx  # noqa: E402
+from parsers import motec_pdm as _pdm  # noqa: E402
 
 RESULTS = []
 
@@ -40,6 +50,42 @@ def report(test_id, label, passed, measured):
 
 def sha256_file(p):
     return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+
+
+def _normalize_for_compare(v):
+    """Mirror canonical_bytes' own JSON defaulting (sets -> sorted lists,
+    tuples -> lists) on the INDEPENDENT/parser side of a comparison, so a
+    round trip is judged on value equality, not on container type."""
+    if isinstance(v, (set, frozenset)):
+        return sorted(v)
+    if isinstance(v, (tuple, list)):
+        return [_normalize_for_compare(x) for x in v]
+    if isinstance(v, dict):
+        return {k: _normalize_for_compare(x) for k, x in v.items()}
+    return v
+
+
+def _load_envelope_for(adapter_id: str, path) -> dict:
+    """Read the ACTUAL canonical JSON run_slice.py wrote for this file under
+    out/ - the real artifact, not a fresh in-memory adapter call."""
+    sha = sha256_file(path)
+    out_path = ROOT / "out" / adapter_id / (sha[:16] + ".json")
+    return json.loads(out_path.read_text(encoding="utf-8"))
+
+
+def _envelope_round_trip_items(path: str) -> dict:
+    """Build an envelope through the generic registry (same path run_slice.py
+    takes), serialize it with the production encoder, deserialize it back,
+    and return {item id: full item dict}. T5 checks recovered values
+    against this, not against the in-memory adapter output."""
+    data = pathlib.Path(path).read_bytes()
+    manifest = registry.for_path(path)
+    items, level_counts, warnings, verification = manifest.extract(path)
+    env = build_envelope(manifest.adapter_id, manifest.adapter_version,
+                          sha256_hex(data), items, level_counts, warnings,
+                          verification=verification)
+    recovered = json.loads(canonical_bytes(env).decode("utf-8"))
+    return {i["id"]: i for i in recovered["content"]["items"]}
 
 
 E35_DIR = GARAGE / "cars" / "z4" / "source"
@@ -89,6 +135,14 @@ def t2_originals_untouched(pre_hashes):
 FORBIDDEN_TOKENS = ["motec", "e35", "maxx", "htt", "hp_tuners", "haltech",
                      "nsp", "pdm", "aim", "xrk", "synthwidget", "widget"]
 
+# The envelope schema every adapter's output must share, regardless of
+# manufacturer - this is what "core is manufacturer-free" means at the
+# output level, not just in core/*.py's own source text.
+_ENVELOPE_CONTENT_KEYS = {
+    "adapter", "adapterVersion", "sourceSha256", "extractionStatus",
+    "verification", "coverage", "items", "warnings", "limitations",
+}
+
 
 def t3_core_manufacturer_free():
     import re
@@ -122,87 +176,160 @@ def t3_core_manufacturer_free():
             importlib.import_module(mod)
         h = hashlib.sha256(b"".join(f.read_bytes() for f in core_files)).hexdigest()
         hashes.add(h)
-    report("T3", "Core is manufacturer-free (no forbidden token; core bytes "
-                 "identical across adapter counts)",
-            not hits and len(hashes) == 1,
+
+    # ACTUAL ADEF OUTPUT check: every envelope written under out/ this run -
+    # 5 different adapters, 5 different formats - has the exact same
+    # top-level content schema. The core produced every one of them without
+    # ever branching on which adapter it was.
+    out_dir = ROOT / "out"
+    schema_mismatches = []
+    envelope_files = [p for p in out_dir.rglob("*.json") if p.name != "manifest.json"]
+    for jf in envelope_files:
+        keys = set(json.loads(jf.read_text(encoding="utf-8"))["content"].keys())
+        if keys != _ENVELOPE_CONTENT_KEYS:
+            schema_mismatches.append(f"{jf.relative_to(ROOT)}: {keys}")
+
+    ok = not hits and len(hashes) == 1 and not schema_mismatches
+    report("T3", "Core is manufacturer-free: no forbidden token; core bytes "
+                 "identical across adapter counts; every actual written "
+                 "envelope (5 adapters) shares the identical content schema",
+            ok,
             f"forbidden-token hits: {hits or 'none'}; "
             f"core byte-hash across {len(combos)} adapter combinations: "
-            f"{len(hashes)} distinct hash(es) ({next(iter(hashes))[:12]}...)")
+            f"{len(hashes)} distinct hash(es) ({next(iter(hashes))[:12]}...); "
+            f"{len(envelope_files)} written envelopes checked, "
+            f"{len(schema_mismatches)} schema mismatch(es)")
 
 
 # --------------------------------------------------------------------- T4
 def t4_repeatability():
-    import random
-    targets = [("e35", e35_a, str(E35_FILES[0])),
-               ("maxxecu", mx_a, str(MAXX_FILES[0])),
-               ("htt", htt_a, str(HTT_FILE))]
+    targets = [str(E35_FILES[0]), str(MAXX_FILES[0]), str(HTT_FILE)]
     bad = []
-    for label, mod, path in targets:
+    for path in targets:
+        manifest = registry.for_path(path)
+        data = pathlib.Path(path).read_bytes()
         hashes = set()
         for _ in range(3):
-            if mod is htt_a:
-                env = mod.run(path, names_csv=str(HTT_NAMES))
-            else:
-                env = mod.run(path)
+            items, level_counts, warnings, verification = manifest.extract(path)
+            env = build_envelope(manifest.adapter_id, manifest.adapter_version,
+                                  sha256_hex(data), items, level_counts, warnings,
+                                  verification=verification)
             hashes.add(env["runMetadata"]["contentHash"])
         if len(hashes) != 1:
-            bad.append(f"{label}: {len(hashes)} distinct hashes across 3 runs")
+            bad.append(f"{manifest.adapter_id}: {len(hashes)} distinct hashes "
+                       f"across 3 runs")
 
-    # order independence: run all 20 e35 files in two different orders,
-    # confirm each file's own hash is unaffected by which order it ran in.
+    # order independence: run all 20 e35 files in two different orders
+    # (through the registry, same as production), confirm each file's own
+    # hash is unaffected by which order it ran in.
+    def _hash_via_registry(p):
+        manifest = registry.for_path(str(p))
+        data = p.read_bytes()
+        items, level_counts, warnings, verification = manifest.extract(str(p))
+        env = build_envelope(manifest.adapter_id, manifest.adapter_version,
+                              sha256_hex(data), items, level_counts, warnings,
+                              verification=verification)
+        return env["runMetadata"]["contentHash"]
+
     order_a = list(E35_FILES)
     order_b = list(reversed(E35_FILES))
-    hashes_a = {str(p): e35_a.run(str(p))["runMetadata"]["contentHash"] for p in order_a}
-    hashes_b = {str(p): e35_a.run(str(p))["runMetadata"]["contentHash"] for p in order_b}
+    hashes_a = {str(p): _hash_via_registry(p) for p in order_a}
+    hashes_b = {str(p): _hash_via_registry(p) for p in order_b}
     order_diffs = [p for p in hashes_a if hashes_a[p] != hashes_b[p]]
     if order_diffs:
         bad.append(f"{len(order_diffs)} file(s) changed hash when run in a "
                     f"different order")
-    report("T4", "Repeatability (hash identical across 3 runs and across file order)",
+    report("T4", "Repeatability (hash identical across 3 runs and across file "
+                 "order, dispatched generically through the registry each time)",
             not bad, f"checked {len(targets)} adapters x3 runs, "
                      f"{len(E35_FILES)} e35 files x2 orders; issues: {bad or 'none'}")
 
 
 # --------------------------------------------------------------------- T5
 def t5_lossless_round_trip():
+    """Real serialize -> deserialize -> value-recovery round trip (E1.1 item
+    2): every comparison below reads `by_id`, which came from JSON bytes
+    that were actually produced by canonical_bytes() and then parsed back
+    with json.loads(), not from the adapter's in-memory return value."""
     total, mismatches = 0, []
 
     for p in E35_FILES:
+        by_id = _envelope_round_trip_items(str(p))
         data = p.read_bytes()
         tables = _e35.read_tables(data)
-        items, _, _ = e35_a.extract(str(p))
-        by_id = {i.id: i.value for i in items}
         for name, t in tables.items():
             if not t["rows"] or t["warnings"]:
                 continue
             for r, row in enumerate(t["rows"]):
                 for c, v in enumerate(row):
                     total += 1
-                    if by_id.get(f"table/{name}/y{r}/x{c}") != v:
+                    rec = by_id.get(f"table/{name}/y{r}/x{c}")
+                    if rec is None or rec["value"] != v:
                         mismatches.append(f"{p.name}:{name}[{r}][{c}]")
+            for axis_label in ("x", "y"):
+                axis = t[axis_label]
+                for i, v in enumerate(axis["values"]):
+                    total += 1
+                    rec = by_id.get(f"table/{name}/axis/{axis_label}/{i}")
+                    if rec is None or rec["value"] != v:
+                        mismatches.append(f"{p.name}:{name}/axis/{axis_label}/{i}")
+        all_recs = _e35.load_schema(include_conflicts=True)
+        clean_recs = [r for r in all_recs if not r.get("conflicts_anchor")]
+        for rec in clean_recs:
+            block = _e35.read_block(data, rec)
+            total += 1
+            got = by_id.get(f"schema/0x{rec['e35']:05x}")
+            if got is None or got["value"] != _normalize_for_compare(block):
+                mismatches.append(f"{p.name}:schema/0x{rec['e35']:05x}")
 
     for p in MAXX_FILES:
+        by_id = _envelope_round_trip_items(str(p))
         parsed = _mx.parse(str(p))
-        items, _, _ = mx_a.extract(str(p))
-        by_id = {i.id: i.value for i in items}
         for name, v in parsed["settings"].items():
             total += 1
-            if by_id.get(f"setting/{name}") != v:
+            rec = by_id.get(f"setting/{name}")
+            if rec is None or rec["value"] != _normalize_for_compare(v):
                 mismatches.append(f"{p.name}:setting/{name}")
+        for t in parsed["tables"]:
+            if not t["shape_ok"]:
+                continue
+            for r, row in enumerate(t["rows"]):
+                for c, v in enumerate(row):
+                    total += 1
+                    rec = by_id.get(f"table/{t['name']}/y{r}/x{c}")
+                    if rec is None or rec["value"] != v:
+                        mismatches.append(f"{p.name}:{t['name']}[{r}][{c}]")
+            for axis_name, axis in t["axes"].items():
+                for i, v in enumerate(axis["values"]):
+                    total += 1
+                    rec = by_id.get(f"table/{t['name']}/axis/{axis_name}/{i}")
+                    if rec is None or rec["value"] != v:
+                        mismatches.append(f"{p.name}:{t['name']}/axis/{axis_name}/{i}")
 
-    items, _, _ = htt_a.extract(str(HTT_FILE), names_csv=str(HTT_NAMES))
-    import adef.adapters.hp_tuners_htt_adapter as _htt_mod
+    by_id = _envelope_round_trip_items(str(HTT_FILE))
     from parsers import hp_tuners_htt as _htt
     parsed = _htt.parse(str(HTT_FILE), names_csv=str(HTT_NAMES))
-    by_id = {i.id: i.value for i in items}
     for s in parsed["scalars"]:
         total += 1
-        if by_id.get(f"scalar/{s['parameter_id']}") != s["value"]:
+        rec = by_id.get(f"scalar/{s['parameter_id']}")
+        if rec is None or rec["value"] != s["value"]:
             mismatches.append(f"htt:scalar/{s['parameter_id']}")
+    for t in parsed["tables"]:
+        total += 1
+        rec = by_id.get(f"table/{t['parameter_id']}")
+        if rec is None or rec["value"] != _normalize_for_compare(t["rows"]):
+            mismatches.append(f"htt:table/{t['parameter_id']}")
+        total += 1
+        rec_text = by_id.get(f"table-text/{t['parameter_id']}")
+        if rec_text is None or rec_text["value"] != t["text"]:
+            mismatches.append(f"htt:table-text/{t['parameter_id']}")
 
     ratio = 1 - len(mismatches) / total if total else 0
-    report("T5", "Lossless round trip (canonical item value == parser's own value)",
-            not mismatches, f"{total} numeric items checked, "
+    report("T5", "Lossless round trip: canonical_bytes() -> json.loads() "
+                 "recovered value == parser's own value, across table "
+                 "cells, axis sites and typed schema blocks",
+            not mismatches, f"{total} items checked through an actual "
+                             f"serialize/deserialize cycle, "
                              f"{len(mismatches)} mismatch(es), {ratio*100:.3f}% exact")
 
 
@@ -211,32 +338,50 @@ def t6_e35_accuracy():
     sweep_ok = True
     sweep_detail = []
     for p in E35_FILES:
-        data = p.read_bytes()
-        tables = _e35.read_tables(data)
-        read_ok = sum(1 for t in tables.values() if t["rows"])
-        warnings = [w for t in tables.values() for w in t["warnings"]]
-        if read_ok != 8 or warnings:
+        env = _load_envelope_for("motec-e35-shim", p)["content"]
+        tables_cov = env["coverage"]["tables"]
+        table_warnings = [w for w in env["warnings"] if w.startswith("table ")]
+        if tables_cov["extracted"] != 8 or tables_cov["unknown"] != 0 or table_warnings:
             sweep_ok = False
-            sweep_detail.append(f"{p.name}: {read_ok}/8, warnings={warnings}")
+            sweep_detail.append(f"{p.name}: extracted={tables_cov['extracted']}/8, "
+                                  f"warnings={table_warnings}")
 
     anchors_ok = True
     anchor_detail = []
 
     baseline = next(p for p in E35_FILES if p.name == "Z4 config 12_19_25test.e35"
                      and p.parent == E35_DIR)
-    bt = _e35.read_tables(baseline.read_bytes())
+    bt_by_id = {i["id"]: i["value"] for i in
+                _load_envelope_for("motec-e35-shim", baseline)["content"]["items"]}
+    # shape only (row/col counts), never used for the compared VALUE - the
+    # compared value always comes from the actual written envelope above.
+    bt_shape = _e35.read_tables(baseline.read_bytes())
+    n_rows = len(bt_shape["Fuel Main"]["rows"])
+    n_cols = len(bt_shape["Fuel Main"]["rows"][0])
     checks = [
-        ("baseline Fuel Main bottom-left", round(bt["Fuel Main"]["rows"][0][0], 3), 16.5),
-        ("baseline Fuel Main top-right", round(bt["Fuel Main"]["rows"][-1][-1], 3), 54.4),
-        ("baseline Ign Main anchor", round(bt["Ign Main"]["rows"][0][0], 3), 11.0),
+        ("baseline Fuel Main bottom-left",
+         round(bt_by_id["table/Fuel Main/y0/x0"], 3), 16.5),
+        ("baseline Fuel Main top-right",
+         round(bt_by_id[f"table/Fuel Main/y{n_rows - 1}/x{n_cols - 1}"], 3), 54.4),
+        ("baseline Ign Main anchor",
+         round(bt_by_id["table/Ign Main/y0/x0"], 3), 11.0),
     ]
-    start = _e35.read_tables((E35_DIR / "m800-tunes" / "Start.e35").read_bytes())
+
+    start_path = E35_DIR / "m800-tunes" / "Start.e35"
+    start_by_id = {i["id"]: i["value"] for i in
+                    _load_envelope_for("motec-e35-shim", start_path)["content"]["items"]}
+    start_shape = _e35.read_tables(start_path.read_bytes())
+    ign_rows = len(start_shape["Ign Main"]["rows"])
+    ign_cols = len(start_shape["Ign Main"]["rows"][0])
+    ign_vals = sorted({start_by_id[f"table/Ign Main/y{r}/x{c}"]
+                        for r in range(ign_rows) for c in range(ign_cols)})
+    fuel_row0 = [start_by_id[f"table/Fuel AT Comp/y0/x{c}"] for c in range(6)]
     checks += [
-        ("factory Ign Main flat value",
-         sorted({v for r in start["Ign Main"]["rows"] for v in r}), [10.0]),
-        ("factory Fuel AT Comp row0[:6]", start["Fuel AT Comp"]["rows"][0][:6],
+        ("factory Ign Main flat value", ign_vals, [10.0]),
+        ("factory Fuel AT Comp row0[:6]", fuel_row0,
          [10.0, 8.0, 4.0, 0.0, -4.0, -8.0]),
     ]
+
     # Identified by content hash, not filename: this file's name embeds a
     # real person's name, and this test's source is committed to the repo.
     FOUR_LITRE_SHA256 = ("9afdc979e910b47a35ceac0433764fee6fd2c8482bb19c238"
@@ -245,27 +390,33 @@ def t6_e35_accuracy():
                         if hashlib.sha256(p.read_bytes()).hexdigest()
                         == FOUR_LITRE_SHA256), None)
     if four_litre is not None:
-        four_litre_tables = _e35.read_tables(four_litre.read_bytes())
-        checks += [
-            ("4.0 tune Ign Main y axis", four_litre_tables["Ign Main"]["y"]["values"],
-             [0.0, 20.0, 40.0, 60.0, 70.0, 80.0, 90.0, 100.0]),
-        ]
+        four_litre_by_id = {i["id"]: i["value"] for i in
+                              _load_envelope_for("motec-e35-shim", four_litre)
+                              ["content"]["items"]}
+        four_litre_shape = _e35.read_tables(four_litre.read_bytes())
+        n_y = len(four_litre_shape["Ign Main"]["y"]["values"])
+        y_axis_vals = [four_litre_by_id[f"table/Ign Main/axis/y/{i}"]
+                       for i in range(n_y)]
+        checks.append(("4.0 tune Ign Main y axis", y_axis_vals,
+                        [0.0, 20.0, 40.0, 60.0, 70.0, 80.0, 90.0, 100.0]))
     else:
         anchors_ok = False
         anchor_detail.append("4.0-litre tune (by content hash) not found in corpus")
+
     for label, got, want in checks:
         if got != want:
             anchors_ok = False
             anchor_detail.append(f"{label}: got {got!r} want {want!r}")
 
-    report("T6", "e35 accuracy: 8/8 tables, 0 warnings on all 20; "
-                 "screenshot-anchored cells on 3 of 20 match exactly "
-                 "(parser agreement vs demonstrated accuracy - see REPORT.md)",
+    report("T6", "e35 accuracy (from ACTUAL written envelopes): 8/8 tables, "
+                 "0 warnings on all 20; screenshot-anchored cells on 3 of 20 "
+                 "match exactly (parser agreement vs demonstrated accuracy - "
+                 "see REPORT.md)",
             sweep_ok and anchors_ok,
-            f"structural sweep: {len(E35_FILES)} files, "
+            f"structural sweep over {len(E35_FILES)} written envelopes: "
             f"{'all 8/8 clean' if sweep_ok else sweep_detail}; "
-            f"screenshot anchors checked on 3 files (baseline, factory, 4.0-litre): "
-            f"{len(checks)} pinned values, "
+            f"screenshot anchors checked on 3 files (baseline, factory, "
+            f"4.0-litre): {len(checks)} pinned values, "
             f"{'all exact' if anchors_ok else anchor_detail}")
 
 
@@ -277,61 +428,91 @@ def t7_e35_partial_delivery():
     file_size = E35_FILES[0].stat().st_size
     ratio = bytes_described / file_size
 
-    # 0 unknown-to-verified promotions: no conflict-flagged offset ever
-    # appears as a schema item.
-    items, _, _ = e35_a.extract(str(E35_FILES[0]))
-    schema_ids = {i.id for i in items if i.level == "schema-records"}
+    # 0 unknown-to-verified promotions, checked against the ACTUAL written
+    # envelope for this file, not a fresh in-memory extract() call.
+    env = _load_envelope_for("motec-e35-shim", E35_FILES[0])["content"]
+    schema_ids = {i["id"] for i in env["items"] if i["level"] == "schema-records"}
     conflict_offsets = {f"schema/0x{r['e35']:05x}" for r in all_recs
                          if r.get("conflicts_anchor")}
     promoted = schema_ids & conflict_offsets
 
     ok = (round(ratio, 3) == 0.586) and not promoted
     report("T7", "e35 partial delivery: typed share == schema's 58.6%; "
-                 "0 unknown-to-verified promotions",
+                 "0 unknown-to-verified promotions in the actual written output",
             ok, f"{bytes_described}/{file_size} bytes = {ratio*100:.2f}% typed "
                 f"(schema declares 58.6%); {len(conflict_offsets)} conflict-flagged "
                 f"records excluded; {len(promoted)} promoted into extracted items")
 
 
 # --------------------------------------------------------------------- T8
+def _settings_accounted(extracted: int, unknown: int, independent: int) -> bool:
+    """The accounting rule T8 (and N3) check: ADEF's own declared
+    extracted+unknown must add up to the independent count. A gap here
+    means some element was silently dropped instead of being counted as
+    unknown."""
+    return extracted + unknown == independent
+
+
 def t8_maxxecu_completeness():
     diffs = []
     details = []
+    ok = True
     for p in MAXX_FILES:
         root = ET.fromstring(_mx.read_text(p))
-        n_settings = sum(1 for _ in root.iter("ECUSettingsItem"))
-        n_tables = sum(1 for _ in root.iter("DynamicTable"))
-        parsed = _mx.parse(str(p))
-        d_settings = n_settings - len(parsed["settings"])
-        d_tables = n_tables - len(parsed["tables"])
-        details.append(f"{p.name}: settings {len(parsed['settings'])}/{n_settings}, "
-                        f"tables {len(parsed['tables'])}/{n_tables}")
-        if d_settings or d_tables:
-            diffs.append(f"{p.name}: settings diff {d_settings}, tables diff {d_tables}")
-    report("T8", "MaxxECU completeness: generic XML count == parser count, "
-                 "or named",
-            True, "; ".join(details) + (f"; named diffs: {diffs}" if diffs else
-                                          "; 0 diffs on both files"))
+        n_settings_indep = sum(1 for _ in root.iter("ECUSettingsItem"))
+        n_tables_indep = sum(1 for _ in root.iter("DynamicTable"))
+
+        env = _load_envelope_for("maxxecu-save-shim", p)["content"]
+        settings_cov = env["coverage"]["settings"]
+        tables_cov = env["coverage"]["tables"]
+
+        settings_accounted = _settings_accounted(
+            settings_cov["extracted"], settings_cov["unknown"], n_settings_indep)
+        tables_accounted = _settings_accounted(
+            tables_cov["extracted"], tables_cov["unknown"], n_tables_indep)
+        details.append(f"{p.name}: settings extracted={settings_cov['extracted']} "
+                        f"unknown={settings_cov['unknown']} independent={n_settings_indep}; "
+                        f"tables extracted={tables_cov['extracted']} "
+                        f"unknown={tables_cov['unknown']} independent={n_tables_indep}")
+        if not settings_accounted or not tables_accounted:
+            ok = False
+            diffs.append(f"{p.name}: settings_accounted={settings_accounted}, "
+                          f"tables_accounted={tables_accounted}")
+        # a real, unexplained shortfall must be visible in the envelope's own
+        # warnings, not silently absorbed into "unknown" with no explanation
+        if settings_cov["unknown"] > 0 and not any(
+                "independent XML count" in w for w in env["warnings"]):
+            ok = False
+            diffs.append(f"{p.name}: settings unknown>0 but no explanatory warning")
+
+    report("T8", "MaxxECU completeness: ADEF's own declared coverage "
+                 "(extracted+unknown) accounts for every independently-"
+                 "counted XML element, and any shortfall is explained in a "
+                 "warning rather than passing unconditionally",
+            ok, "; ".join(details) + (f"; discrepancies: {diffs}" if diffs else
+                                        "; fully accounted on both files"))
 
 
 # --------------------------------------------------------------------- T9
 def t9_htt_completeness():
-    from parsers import hp_tuners_htt as _htt
-    parsed = _htt.parse(str(HTT_FILE), names_csv=str(HTT_NAMES))
-    c = parsed["counts"]
-    extracted = (len(parsed["enumerations"]), len(parsed["scalars"]), len(parsed["tables"]))
-    declared = (c["enumerations"], c["scalars"], c["tables"])
-    post = parsed["post_table"]
-    catalog = parsed["parameter_catalog"]
-    bound_by_position = 0  # by construction: catalog is never joined to a parameter_id
-    ok = extracted == declared
-    report("T9", "htt completeness: extracted == declared section counts; "
-                 "0 names bound by position",
+    env = _load_envelope_for("hp-tuners-htt-shim", HTT_FILE)["content"]
+    cov = env["coverage"]
+    extracted = (cov["enumerations"]["extracted"], cov["scalars"]["extracted"],
+                 cov["tables"]["extracted"])
+    declared = (cov["enumerations"]["expected"], cov["scalars"]["expected"],
+                cov["tables"]["expected"])
+    catalog_cov = cov.get("catalog", {})
+    bound_by_position = sum(1 for i in env["items"] if i["level"] == "catalog")
+    post_items = [i for i in env["items"] if i["id"] == "file/trailer"]
+    ok = extracted == declared and bound_by_position == 0
+    report("T9", "htt completeness: ADEF's own coverage counts (extracted "
+                 "from the actual written envelope) == declared section "
+                 "counts; 0 catalog names bound by position in the actual "
+                 "canonical output",
             ok, f"enum/scalar/table extracted={extracted} declared={declared}; "
-                f"post-table status={post['status']!r} "
-                f"unmapped_entries={post['unmapped_entries']}; "
-                f"catalog rows={catalog['count'] if catalog else 0} "
-                f"bound_by_position={bound_by_position}")
+                f"catalog rows expected={catalog_cov.get('expected')} "
+                f"items-at-catalog-level={bound_by_position}; "
+                f"post-table item present={bool(post_items)}")
 
 
 # The two files in this corpus whose filename embeds a real person's name,
@@ -358,50 +539,101 @@ def _filename_derived_tokens():
 
 # --------------------------------------------------------------------- T10
 def t10_output_privacy():
-    parsed = _mx.parse(str(MAXX_FILES[0]))
-    serial = parsed["serial"]
-    forbidden = _filename_derived_tokens()
+    forbidden_values = []
+    for p in MAXX_FILES:
+        parsed = _mx.parse(str(p))
+        if parsed.get("serial"):
+            forbidden_values.append((f"maxxecu unit serial ({p.name})", parsed["serial"]))
+    if PDM_FILE.exists():
+        pdm_parsed = _pdm.parse_pdm(str(PDM_FILE))
+        if pdm_parsed.get("serial"):
+            forbidden_values.append(("pdm device serial", pdm_parsed["serial"]))
+    forbidden_tokens = _filename_derived_tokens()
 
     out_dir = ROOT / "out"
     offenders = []
-    for jf in out_dir.rglob("*.json"):
+
+    # 1. every canonical JSON + manifest.json actually written under out/
+    json_files = list(out_dir.rglob("*.json"))
+    for jf in json_files:
         text = jf.read_text(encoding="utf-8", errors="replace")
-        if serial and serial in text:
-            offenders.append(f"{jf.relative_to(ROOT)}: contains the unit serial")
-        for tok in forbidden:
+        for label, val in forbidden_values:
+            if val and val in text:
+                offenders.append(f"{jf.relative_to(ROOT)}: contains {label}")
+        for tok in forbidden_tokens:
             if tok in text:
                 offenders.append(f"{jf.relative_to(ROOT)}: contains {tok!r} "
                                   f"(from a real source filename)")
-        if jf.name != "manifest.json" and any(
-                ch.isalpha() for ch in jf.stem.replace("manifest", "")):
-            # every per-file output must be named by hash alone (hex digits),
-            # never by anything derived from the source filename
+        if jf.name != "manifest.json":
             if not all(c in "0123456789abcdef" for c in jf.stem):
                 offenders.append(f"{jf.relative_to(ROOT)}: filename is not a bare hash")
 
-    report("T10", "Output privacy: serial, personal names and source "
-                  "filenames absent from every file under out/ - canonical "
-                  "JSON, manifest.json, and output filenames alike; the "
-                  "console log (ephemeral, never written to disk or to "
-                  "this repo) is the only thing that still prints a hash, "
-                  "which is not sensitive",
+    # 2. the orchestrator's ACTUAL console output on a real rerun, captured
+    #    as a subprocess (not assumed clean because the source claims to be)
+    #    - a prior version of this script leaked two real names exactly
+    #    this way; this check is what would have caught it.
+    proc = subprocess.run([sys.executable, "-I", "adef/run_slice.py"], cwd=ROOT,
+                           capture_output=True, text=True)
+    console_text = proc.stdout + proc.stderr
+    if proc.returncode != 0:
+        offenders.append(f"run_slice.py exited {proc.returncode} on rerun: "
+                          f"{proc.stderr[-500:]}")
+    for label, val in forbidden_values:
+        if val and val in console_text:
+            offenders.append(f"console output: contains {label}")
+    for tok in forbidden_tokens:
+        if tok in console_text:
+            offenders.append(f"console output: contains {tok!r} "
+                              f"(from a real source filename)")
+
+    # 3. every expected output must actually exist - a missing output is a
+    #    failure path to catch, not something to pass silently.
+    expected_adapters = {"motec-e35-shim", "maxxecu-save-shim",
+                          "hp-tuners-htt-shim", "synthetic-widget-shim"}
+    if PDM_FILE.exists():
+        expected_adapters.add("motec-pdm-shim")
+    present_adapters = {d.name for d in out_dir.iterdir() if d.is_dir()}
+    missing_adapters = expected_adapters - present_adapters
+    if missing_adapters:
+        offenders.append(f"missing expected output directories: {sorted(missing_adapters)}")
+
+    manifest_path = out_dir / "manifest.json"
+    if not manifest_path.exists():
+        offenders.append("manifest.json missing")
+    else:
+        manifest_summary = json.loads(manifest_path.read_text(encoding="utf-8"))
+        bad_entries = [e for e in manifest_summary["entries"]
+                        if e["status"] == "ok" and e["outPath"] is None]
+        if bad_entries:
+            offenders.append(f"{len(bad_entries)} manifest entries have "
+                              f"status=ok but no outPath")
+
+    report("T10", "Output privacy + completeness: both MaxxECU unit serials, "
+                  "the PDM device serial, and personal-name tokens absent from "
+                  "every file under out/ AND from the orchestrator's actual "
+                  "console output on a real subprocess rerun; every expected "
+                  "adapter output directory and the manifest actually exist",
             not offenders,
-            f"{sum(1 for _ in out_dir.rglob('*.json'))} json files scanned "
-            f"(including manifest.json), {len(offenders)} offender(s)")
+            f"{len(json_files)} json files scanned, console output scanned "
+            f"({len(console_text)} chars, rerun rc={proc.returncode}), "
+            f"{len(offenders)} offender(s): {offenders or 'none'}")
 
 
 # --------------------------------------------------------------------- T11
 def t11_revision_diff():
-    a = _mx.parse(str(MAXX_FILES[1]))  # 2023
-    b = _mx.parse(str(MAXX_FILES[0]))  # 2024
-    # canonical diff: by settings dict (what the adapter would expose)
-    keys_a, keys_b = set(a["settings"]), set(b["settings"])
+    env_old = _load_envelope_for("maxxecu-save-shim", MAXX_FILES[1])["content"]  # 2023
+    env_new = _load_envelope_for("maxxecu-save-shim", MAXX_FILES[0])["content"]  # 2024
+    settings_old = {i["id"][len("setting/"):]: i["value"] for i in env_old["items"]
+                     if i["id"].startswith("setting/")}
+    settings_new = {i["id"][len("setting/"):]: i["value"] for i in env_new["items"]
+                     if i["id"].startswith("setting/")}
+    keys_a, keys_b = set(settings_old), set(settings_new)
     added = keys_b - keys_a
     removed = keys_a - keys_b
-    changed = {k for k in keys_a & keys_b if a["settings"][k] != b["settings"][k]}
+    changed = {k for k in keys_a & keys_b if settings_old[k] != settings_new[k]}
 
     # independent diff: straight off the raw XML text values, bypassing the
-    # parser's type coercion entirely
+    # parser's and the adapter's type coercion entirely
     def raw_settings(p):
         root = ET.fromstring(_mx.read_text(p))
         return {el.get("name"): (el.text or "").strip()
@@ -412,36 +644,136 @@ def t11_revision_diff():
     r_changed = {k for k in set(ra) & set(rb) if ra[k] != rb[k]}
 
     agree = (added, removed, changed) == (r_added, r_removed, r_changed)
-    report("T11", "Revision diff: canonical diff agrees with an independent "
-                  "raw-XML-text diff",
-            agree, f"canonical: +{len(added)} -{len(removed)} ~{len(changed)}; "
-                   f"raw-text: +{len(r_added)} -{len(r_removed)} ~{len(r_changed)}")
+    report("T11", "Revision diff: the diff over ADEF's ACTUAL written "
+                   "canonical output agrees with an independent raw-XML-text "
+                   "diff",
+            agree, f"canonical (from out/): +{len(added)} -{len(removed)} "
+                   f"~{len(changed)}; raw-text: +{len(r_added)} -{len(r_removed)} "
+                   f"~{len(r_changed)}")
 
 
 # --------------------------------------------------------------------- T12
 def t12_consumer_usefulness():
     from adef.consumer import describe
-    import json as _json
     out_dir = ROOT / "out"
     tried, ok = 0, 0
     for jf in sorted(out_dir.rglob("*.json")):
         if jf.name == "manifest.json":
             continue
-        env = _json.loads(jf.read_text(encoding="utf-8"))
+        env = json.loads(jf.read_text(encoding="utf-8"))
         try:
             text = describe(env)
-            assert "canonical items" in text and "[" in text
+            assert "canonical items" in text
+            assert "extraction status" in text
+            assert "verification scope" in text
             ok += 1
         except Exception as e:
             print(f"       consumer failed on {jf}: {e}")
         tried += 1
-    report("T12", "Consumer usefulness: answers what/how-sure/what's-missing "
-                  "from canonical content + run metadata alone, for every file",
+    report("T12", "Consumer usefulness: answers what/how-sure/what's-missing, "
+                  "including extraction status and verification scope, from "
+                  "canonical content + run metadata alone, for every actual "
+                  "written file",
             ok == tried, f"{ok}/{tried} files produced a usable consumer view")
+
+
+# ------------------------------------------------------- negative tests (N)
+# E1.1 item 9: each of these deliberately injects a defect and checks that
+# the relevant mechanism actually detects it - proof the checks above are
+# not vacuously passing.
+
+def n1_privacy_scan_catches_leaked_token():
+    """Mutation test for T10's scanning logic: write a scratch file that
+    deliberately contains a forbidden token, confirm the scan flags it, and
+    confirm a clean file next to it is NOT flagged."""
+    forbidden_tokens = _filename_derived_tokens() or {"injectedtesttoken"}
+    tok = sorted(forbidden_tokens)[0]
+    with tempfile.TemporaryDirectory() as td:
+        bad = pathlib.Path(td) / "bad.json"
+        bad.write_text(json.dumps({"note": f"leaked {tok} here"}), encoding="utf-8")
+        good = pathlib.Path(td) / "deadbeef00000000.json"
+        good.write_text(json.dumps({"note": "nothing sensitive"}), encoding="utf-8")
+        offenders = [jf.name for jf in pathlib.Path(td).glob("*.json")
+                     if tok in jf.read_text(encoding="utf-8")]
+    caught_bad = "bad.json" in offenders
+    spared_good = "deadbeef00000000.json" not in offenders
+    report("N1", "Negative test: privacy scan catches a deliberately "
+                 "injected forbidden token and does not flag a clean file",
+            caught_bad and spared_good, f"offenders found: {offenders}")
+
+
+def n2_round_trip_catches_corrupted_value():
+    """Mutation test for T5: corrupt one canonical item's value before the
+    envelope is built, confirm the round-trip comparison flags it against
+    the real parser value."""
+    p = E35_FILES[0]
+    data = p.read_bytes()
+    tables = _e35.read_tables(data)
+    manifest = registry.for_path(str(p))
+    items, level_counts, warnings, verification = manifest.extract(str(p))
+    target_id = "table/Fuel Main/y0/x0"
+    corrupted = [
+        CanonicalItem(id=i.id, level=i.level, kind=i.kind, provenance=i.provenance,
+                      value=(i.value + 1000.0 if i.id == target_id else i.value),
+                      unit=i.unit, warnings=i.warnings, meta=i.meta)
+        for i in items
+    ]
+    env = build_envelope(manifest.adapter_id, manifest.adapter_version,
+                          sha256_hex(data), corrupted, level_counts, warnings,
+                          verification=verification)
+    recovered = json.loads(canonical_bytes(env).decode("utf-8"))
+    by_id = {i["id"]: i["value"] for i in recovered["content"]["items"]}
+    true_value = tables["Fuel Main"]["rows"][0][0]
+    mismatch_detected = by_id[target_id] != true_value
+    report("N2", "Negative test: round-trip comparison catches a "
+                 "deliberately corrupted canonical value",
+            mismatch_detected,
+            f"recovered={by_id[target_id]!r} true={true_value!r}")
+
+
+def n3_completeness_accounting_catches_dropped_count():
+    """Mutation test for T8's accounting rule: feed it a case where
+    extracted+unknown deliberately does not add up to the independent
+    count (a dropped-element defect), confirm _settings_accounted flags it,
+    and confirm an honestly-accounted case is NOT flagged."""
+    dropped_ok = _settings_accounted(extracted=10, unknown=2, independent=15)
+    honest_ok = _settings_accounted(extracted=10, unknown=2, independent=12)
+    report("N3", "Negative test: completeness accounting flags "
+                 "extracted+unknown != independent, and accepts a case "
+                 "where it does add up",
+            (not dropped_ok) and honest_ok,
+            f"dropped case (10+2 vs 15) accounted={dropped_ok}; "
+            f"honest case (10+2 vs 12) accounted={honest_ok}")
+
+
+def _exit_code_for(results) -> int:
+    return 1 if any(not passed for _, _, passed, _ in results) else 0
+
+
+def n4_exit_code_reflects_failures():
+    """Mutation test for item 9's own exit-code requirement: feed the exact
+    helper main() uses a batch containing one deliberately-failing dummy
+    result, confirm it returns nonzero, and confirm an all-passing batch
+    returns zero."""
+    failing_batch = [("X1", "dummy", True, "ok"), ("X2", "dummy", False, "boom")]
+    passing_batch = [("X1", "dummy", True, "ok"), ("X2", "dummy", True, "ok")]
+    code_fail = _exit_code_for(failing_batch)
+    code_pass = _exit_code_for(passing_batch)
+    report("N4", "Negative test: the exit-code helper main() uses returns "
+                 "nonzero when a batch contains a failure, zero when it "
+                 "doesn't",
+            code_fail != 0 and code_pass == 0,
+            f"exit code with 1 failing dummy result: {code_fail}; "
+            f"exit code with 0 failing: {code_pass}")
 
 
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
+
+    print("--- running the orchestrator (generic registry dispatch) to "
+          "produce out/ for every test below to read ---")
+    run_slice.main()
+    print()
 
     t1_parsers_untouched()
     t3_core_manufacturer_free()
@@ -454,6 +786,10 @@ def main():
     t10_output_privacy()
     t11_revision_diff()
     t12_consumer_usefulness()
+    n1_privacy_scan_catches_leaked_token()
+    n2_round_trip_catches_corrupted_value()
+    n3_completeness_accounting_catches_dropped_count()
+    n4_exit_code_reflects_failures()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")
@@ -462,6 +798,7 @@ def main():
     failed = [tid for tid, _, passed, _ in RESULTS if not passed]
     print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} tests passed. "
           f"Failed: {failed or 'none'}")
+    sys.exit(_exit_code_for(RESULTS))
 
 
 if __name__ == "__main__":

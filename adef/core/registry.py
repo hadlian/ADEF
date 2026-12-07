@@ -18,7 +18,10 @@ class AdapterManifest:
     method: str  # how the adapter got the data, e.g. "native-parser"
     read_only: bool
     detect: Callable[[str], bool]
-    extract: Callable[[str], tuple]  # path -> (items, level_counts, warnings)
+    # path -> (items, level_counts, warnings, verification). `verification` is
+    # None unless the adapter claims independent verification for this exact
+    # run (see adef/core/envelope.py build_envelope's `verification` param).
+    extract: Callable[[str], tuple]
 
 
 _REGISTRY: dict[str, AdapterManifest] = {}
