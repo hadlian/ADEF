@@ -16,7 +16,9 @@ silence, it's the point of running it.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import pathlib
 import subprocess
@@ -31,8 +33,9 @@ GARAGE = ROOT / "vendor" / "garage-snapshot"
 import adef.adapters  # noqa: E402,F401  (import-for-side-effect: registers every adapter)
 import adef.run_slice as run_slice  # noqa: E402
 from adef.core import registry  # noqa: E402
+from adef.core.registry import AdapterManifest  # noqa: E402
 from adef.core.envelope import (  # noqa: E402
-    CanonicalItem, build_envelope, canonical_bytes, sha256_hex,
+    CanonicalItem, build_envelope, canonical_bytes, sha256_hex, _extraction_status,
 )
 from parsers import motec_e35 as _e35  # noqa: E402
 from parsers import maxxecu_save as _mx  # noqa: E402
@@ -677,6 +680,48 @@ def t12_consumer_usefulness():
             ok == tried, f"{ok}/{tried} files produced a usable consumer view")
 
 
+# --------------------------------------------------------------------- T13
+HALTECH_NSP_FILE = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-axis-table-copies.json"
+
+
+def t13_haltech_nsp_axis_copy():
+    """E2: the NEW application-driven adapter (haltech_nsp_adapter.py), read
+    from ADEF's ACTUAL written output under out/ (E1.1 item 8), not a fresh
+    extract() call. Real evidence under local/ is machine-local and
+    git-ignored (README's E2 reproduction instructions say how to recapture
+    it) - absent, this reports PASS with 0 tables checked rather than
+    failing a machine that has not captured it, the same way T10 treats an
+    absent PDM_FILE."""
+    if not HALTECH_NSP_FILE.exists():
+        report("T13", "Haltech NSP axis-copy adapter: every captured table's "
+                      "shape matches map-ids.json and every cell agrees "
+                      "exactly with Garage's own unlocked map.xml decode",
+                True, "no local/haltech-nsp evidence on this machine - "
+                      "skipped, not failed (see README)")
+        return
+    env = _load_envelope_for("haltech-nsp-axis-copy-shim", HALTECH_NSP_FILE)
+    c = env["content"]
+    table_items = [i for i in c["items"] if i["kind"] == "axis-table"]
+    shapes_agree = all(i["value"]["shapeAgreesWithMapIds"] for i in table_items)
+    v = c["verification"] or {}
+    fully_verified = sorted(v.get("fullyVerifiedTables", []))
+    expected_tables = sorted(i["id"].split("/", 1)[1] for i in table_items)
+    all_cells_agree = (v.get("cellsChecked", 0) > 0
+                       and v.get("cellsAgree") == v.get("cellsChecked"))
+    all_tables_verified = fully_verified == expected_tables
+    status_ok = c["extractionStatus"] == "complete" and not c["warnings"]
+    ok = (len(table_items) == 3 and shapes_agree and all_cells_agree
+          and all_tables_verified and status_ok)
+    report("T13", "Haltech NSP axis-copy adapter: every captured table's "
+                  "shape matches map-ids.json and every cell agrees "
+                  "exactly with Garage's own unlocked map.xml decode",
+            ok, f"{len(table_items)} table(s): {expected_tables}; shapes "
+                f"agree: {shapes_agree}; cells agree: {v.get('cellsAgree')}/"
+                f"{v.get('cellsChecked')}; fully verified: {fully_verified}; "
+                f"extractionStatus={c['extractionStatus']!r} "
+                f"warnings={c['warnings']}")
+
+
 # ------------------------------------------------------- negative tests (N)
 # E1.1 item 9: each of these deliberately injects a defect and checks that
 # the relevant mechanism actually detects it - proof the checks above are
@@ -767,6 +812,139 @@ def n4_exit_code_reflects_failures():
             f"exit code with 0 failing: {code_pass}")
 
 
+def n5_completeness_status_honors_unknown_denominators():
+    """Mutation test for E1.1 review follow-up item 1: a level with
+    unknown=0 but no independent denominator (expected=None) must not make
+    the overall status COMPLETE - that is "we didn't check", not "we got
+    everything". Confirms the real _extraction_status() the core uses."""
+    all_known = {"a": {"expected": 10, "extracted": 10, "unknown": 0}}
+    one_unknown_denominator = {
+        "a": {"expected": 10, "extracted": 10, "unknown": 0},
+        "b": {"expected": None, "extracted": 3, "unknown": 0},
+    }
+    still_partial = {"a": {"expected": 10, "extracted": 8, "unknown": 2}}
+    status_all_known = _extraction_status(all_known)
+    status_unknown_denom = _extraction_status(one_unknown_denominator)
+    status_partial = _extraction_status(still_partial)
+    ok = (status_all_known == "complete" and status_unknown_denom == "partial"
+          and status_partial == "partial")
+    report("N5", "Negative test: a level with an unknown independent "
+                 "denominator (expected=None) does not produce a COMPLETE "
+                 "extraction status even when its own unknown count is 0",
+            ok,
+            f"all levels with a known denominator, 0 unknown -> "
+            f"{status_all_known!r}; one level with no denominator -> "
+            f"{status_unknown_denom!r}; a real shortfall -> {status_partial!r}")
+
+
+def n6_duplicate_scoped_to_adapter_identity():
+    """Mutation test for E1.1 review follow-up item 2: two DIFFERENT
+    adapters that happen to see byte-identical source content must not
+    collide on one output path - keying dedup on sourceSha256 alone would
+    make the second adapter's result silently reuse the first's file.
+    Exercises the real run_slice._process(), with two throwaway adapters
+    registered only for the duration of this test."""
+    same_bytes = b"duplicate-detection-fixture: identical content on purpose"
+    with tempfile.TemporaryDirectory() as td:
+        path_a = pathlib.Path(td) / "fixture.alpha"
+        path_b = pathlib.Path(td) / "fixture.beta"
+        path_a.write_bytes(same_bytes)
+        path_b.write_bytes(same_bytes)
+
+        def make_extract(level_name):
+            def extract(path):
+                items = [CanonicalItem(id="x", level=level_name, kind="x",
+                                        provenance="named", value=1)]
+                return items, {level_name: {"expected": 1, "extracted": 1, "unknown": 0}}, [], None
+            return extract
+
+        m_alpha = AdapterManifest(
+            adapter_id="n6-fixture-alpha", adapter_version="0.1.0",
+            formats=(".alpha",), method="native-parser", read_only=True,
+            detect=lambda p: p.endswith(".alpha"), extract=make_extract("alpha"))
+        m_beta = AdapterManifest(
+            adapter_id="n6-fixture-beta", adapter_version="0.1.0",
+            formats=(".beta",), method="native-parser", read_only=True,
+            detect=lambda p: p.endswith(".beta"), extract=make_extract("beta"))
+        registry.register(m_alpha)
+        registry.register(m_beta)
+        try:
+            manifest, seen_outputs = [], {}
+            run_slice._process(path_a, manifest, seen_outputs)
+            run_slice._process(path_b, manifest, seen_outputs)
+        finally:
+            registry._REGISTRY.pop("n6-fixture-alpha", None)
+            registry._REGISTRY.pop("n6-fixture-beta", None)
+            for name in ("n6-fixture-alpha", "n6-fixture-beta"):
+                d = ROOT / "out" / name
+                if d.is_dir():
+                    for f in d.iterdir():
+                        f.unlink()
+                    d.rmdir()
+
+    both_written = (manifest[0]["status"] == "ok" and manifest[1]["status"] == "ok"
+                    and not manifest[0]["duplicateContent"]
+                    and not manifest[1]["duplicateContent"])
+    different_paths = manifest[0]["outPath"] != manifest[1]["outPath"]
+    same_hash = manifest[0]["sourceSha256"] == manifest[1]["sourceSha256"]
+    ok = both_written and different_paths and same_hash
+    report("N6", "Negative test: two different adapters that see "
+                 "byte-identical source content each get their own output "
+                 "file, not collapsed as a duplicate of each other",
+            ok,
+            f"same sourceSha256: {same_hash}; "
+            f"alpha duplicateContent={manifest[0]['duplicateContent']} "
+            f"outPath={manifest[0]['outPath']}; "
+            f"beta duplicateContent={manifest[1]['duplicateContent']} "
+            f"outPath={manifest[1]['outPath']}")
+
+
+def n7_extraction_failure_does_not_leak_source_name():
+    """Mutation test for E1.1 review follow-up item 3: a parser exception
+    during extract() must not put the source path/filename into the
+    manifest entry or onto the console - exactly the shape of leak T10
+    already checks for successful runs, but for a FAILING extraction, which
+    T10's scan of out/ and a clean rerun's console would not exercise.
+    Exercises the real run_slice._process()."""
+    secret_marker = "PersonalName_n7_secret_9f3c"
+    with tempfile.TemporaryDirectory() as td:
+        path = pathlib.Path(td) / f"{secret_marker}.gamma"
+        path.write_bytes(b"irrelevant content")
+
+        def failing_extract(p):
+            # A realistic failure: the parser's own message interpolates the
+            # path it was given, the way several real Garage parsers do.
+            raise ValueError(f"{p}: not a recognised gamma file")
+
+        m_gamma = AdapterManifest(
+            adapter_id="n7-fixture-gamma", adapter_version="0.1.0",
+            formats=(".gamma",), method="native-parser", read_only=True,
+            detect=lambda p: p.endswith(".gamma"), extract=failing_extract)
+        registry.register(m_gamma)
+        buf = io.StringIO()
+        try:
+            manifest, seen_outputs = [], {}
+            with contextlib.redirect_stdout(buf):
+                run_slice._process(path, manifest, seen_outputs)
+        finally:
+            registry._REGISTRY.pop("n7-fixture-gamma", None)
+
+    entry = manifest[0]
+    entry_text = json.dumps(entry)
+    console_text = buf.getvalue()
+    failed_as_expected = entry["status"] == "extraction-failed" and entry["outPath"] is None
+    clean_manifest = secret_marker not in entry_text
+    clean_console = secret_marker not in console_text
+    ok = failed_as_expected and clean_manifest and clean_console
+    report("N7", "Negative test: a parser exception during extraction is "
+                 "reported by type only - the source path/filename in its "
+                 "message never reaches the manifest entry or the console",
+            ok,
+            f"status={entry.get('status')!r} errorType={entry.get('errorType')!r}; "
+            f"secret in manifest entry: {not clean_manifest}; "
+            f"secret in console output: {not clean_console}")
+
+
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
 
@@ -786,10 +964,14 @@ def main():
     t10_output_privacy()
     t11_revision_diff()
     t12_consumer_usefulness()
+    t13_haltech_nsp_axis_copy()
     n1_privacy_scan_catches_leaked_token()
     n2_round_trip_catches_corrupted_value()
     n3_completeness_accounting_catches_dropped_count()
     n4_exit_code_reflects_failures()
+    n5_completeness_status_honors_unknown_denominators()
+    n6_duplicate_scoped_to_adapter_identity()
+    n7_extraction_failure_does_not_leak_source_name()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")

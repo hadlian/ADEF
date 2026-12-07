@@ -103,8 +103,13 @@ def compute_coverage(level_counts: dict) -> dict:
 def _extraction_status(coverage: dict) -> str:
     """Generic, core-only judgement from the adapter's own counts - no level
     name, manufacturer, or format is inspected. "complete": every declared
-    level has 0 unknown. "partial": at least one item was extracted but some
-    level has unknown > 0. "failed": nothing was extracted at all.
+    level has 0 unknown AND a known independent denominator (expected is not
+    None) - zero unknown against an undeclared denominator means "we did not
+    check how many there should be", not "we got everything", so it cannot
+    be reported as complete (E1.1 review follow-up item 1: an unknown
+    completeness denominator must not produce a COMPLETE status). "partial":
+    at least one item was extracted but some level has unknown > 0, or has
+    no independent denominator at all. "failed": nothing was extracted.
     """
     if not coverage:
         return "failed"
@@ -112,7 +117,7 @@ def _extraction_status(coverage: dict) -> str:
     total_unknown = sum(c["unknown"] for c in coverage.values())
     if total_extracted == 0:
         return "failed"
-    if total_unknown == 0:
+    if total_unknown == 0 and all(c["expected"] is not None for c in coverage.values()):
         return "complete"
     return "partial"
 

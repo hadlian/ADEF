@@ -12,7 +12,8 @@ def describe(envelope: dict) -> str:
              f"  extraction status: {c['extractionStatus']}"]
     v = c["verification"]
     lines.append(f"  verification scope: {v['scope']}")
-    lines.append(f"    {v['note']}")
+    if v.get("note"):
+        lines.append(f"    {v['note']}")
     for level, cov in sorted(c["coverage"].items()):
         pct = (f"{cov['extractedOfExpected']*100:.1f}%"
                if cov["extractedOfExpected"] is not None else "n/a (no independent denominator)")

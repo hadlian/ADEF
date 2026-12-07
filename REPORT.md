@@ -349,10 +349,193 @@ corpus rather than a silently-absorbed duplicate.
 All 16 tests (T1-T12, N1-N4) pass against the same real corpus after these
 corrections; see the table in §3 for the re-measured numbers.
 
-## 12. Reproduce
+## 13. E2 (this revision) — Haltech NSP, application-driven: first pass
+
+E2's objective (per the engineering prompt) is to demonstrate
+application-driven extraction — reading an ECU tuning application's own UI,
+not a file format — through the same manufacturer-blind core, and to carry
+forward three findings an independent (ChatGPT) review of E1.1 left open.
+Both are done here; E2's later objectives (a full configuration subtree, the
+whole Maserati calibration, cross-model generalization against the FP
+Miata) are **not** — see `ENGINEERING_BACKLOG.md` for what's next and why
+this pass stopped where it did.
+
+### 13.1 Baseline confirmed before starting
+
+Same commit (`748b593`), same branch (`main`), clean working tree, Garage
+still pinned at `c10fcb1`, all 16 E1.1 tests still passing, on a second
+computer from the one E1/E1.1 were built on. Haltech NSP found installed
+(not on PATH); REA and Ghidra were not searched for further once their
+owner confirmed they run separately, through a different tool entirely —
+not needed for anything this pass actually did.
+
+### 13.2 E2.1 — what NSP's own UI can actually do, measured
+
+The already-documented method (`formats/haltech_nsp_map.json`'s
+`table_copy`) is Ctrl+A/Ctrl+C of a table's cells: tab-separated numbers,
+nothing else — explicitly, "copying the axis headers was not tried." NSP's
+right-click menu has a second command neither this repo nor Garage's notes
+had used before: **Copy Entire Table (Including Axis Setup)**. Investigated
+and measured, offline, against the Maserati's real `dyno run.e750-3-07-1
+.nexmap` (the `.nexmap` itself stays encrypted and unopened, same as
+Garage's own `haltech_nsp.py` module says it must):
+
+- **Clipboard formats.** Read directly with Win32 (`ctypes`, no
+  third-party library — `GetClipboardData`/`GlobalLock` with explicit
+  64-bit-safe `argtypes`/`restype`; the first attempt silently truncated
+  every handle to 32 bits and reported every format as 0 bytes until that
+  was fixed). The copy puts **four equivalent text encodings** on the
+  clipboard at once — `CF_UNICODETEXT`, `CF_TEXT`, `CF_OEMTEXT`, and a
+  .NET-typed `System.String` duplicate (NSP is evidently a WPF/.NET app) —
+  plus boilerplate `DataObject`/`Ole Private Data`/`CF_LOCALE` entries that
+  carry no table data. **No richer or manufacturer-specific format exists**
+  beyond the text already read by `AxisChannel1/2`, `AxisValues1/2`,
+  `TableUnits`, `CellValues` parsing — all four text formats are
+  byte-identical in content.
+- **Precision.** The raw integers in `CellValues` are MORE precise than
+  either NSP's on-screen display or the OLD copy method. Measured example,
+  Target Lambda row 0 col 0: OLD copy (`target-lambda.txt`, already in
+  Garage) reads `0.86`; this copy's raw `857` / the car's own
+  `divide_by: 1000` (from Garage's `haltech-elite750-3.07.1-map-ids.json`)
+  is `0.857` — which is also the EXACT value independently decoded from the
+  unlocked map (§13.3). The OLD method's 2-decimal rounding is provably
+  losing precision the ECU's own stored value has.
+- **Active-table reliability.** Across 4 clean switch-then-copy trials
+  (tree selection → immediate right-click copy, no pause), all 4 returned
+  the table actually on screen (confirmed by `AxisChannel2` and row/column
+  counts). One earlier attempt, made during a confused run of UI
+  troubleshooting (a stuck context menu, several blind clicks, three
+  Escape presses), DID return a different table's data than what was
+  displayed — reproducible exactly once, not on any of the 4 controlled
+  retries after. Reported as a real, demonstrated risk for anyone using
+  this copy method interactively (**verify `AxisChannel`/row/column counts
+  against what you expect before trusting a copy** — don't trust the screen
+  alone), not as "the copy command is unreliable" — the clean-trial
+  evidence does not support that stronger claim.
+- **Freshness.** `GetClipboardSequenceNumber()` confirmed each copy command
+  actually changed the clipboard (new sequence number every time); reading
+  the same clipboard content twice without re-copying is, trivially,
+  identical both times (checked).
+- Windows UI Automation, OCR, and disabled/hidden-function enumeration were
+  not investigated this pass — deferred, see `ENGINEERING_BACKLOG.md`.
+- One Windows-specific environmental limitation hit and not resolved: a
+  persistent cosmetic compositing glitch (a stale Diagnostics-tab overlay)
+  and an unresponsive "Table Axis Setup" dialog. Neither blocked the actual
+  extraction method above.
+
+### 13.3 E2.2 — three tables, independently verified cell-for-cell
+
+Target Lambda (15×16), Base Fuel (19×16), and Base Ignition Angle (19×22)
+were each copied with the new method and checked against Garage's own
+**already-vendored, unlocked** `dyno run.e750-3-07-1.map.xml` for this car,
+reusing `parsers/haltech_map_xml.table()`/`compare()` completely unmodified
+— not reimplemented here. Result: **962/962 cells agree exactly**, across
+all three tables, at full stored precision (not the old method's rounded
+precision). This also independently nails down two things this pass had
+been uncertain about:
+
+- **Row order**: the new copy's row 0 is the LOWEST axis-1 breakpoint
+  (ascending), the opposite of the OLD method's documented screen-order
+  (top row, i.e. highest, first) — confirmed by the exact match only after
+  reversing rows; an off-by-direction error would have shown as 0 cells
+  agreeing, not some.
+- **Per-table channel IDs**: `AxisChannel2` was **224** for Target Lambda,
+  **385** for Base Fuel, and **407** for Base Ignition Angle — three
+  different internal ids for what `map-ids.json` calls the same physical
+  axis on three different tables. A consumer must resolve units by the
+  table's own name, never by assuming one `AxisChannel` number means one
+  fixed unit everywhere. (`TableUnits` is similarly not a fixed per-table
+  unit: Target Lambda's `TableUnits` was `6` while NSP's on-screen display
+  happened to be in AFR, a per-session NSP display choice, not the
+  dimensionless lambda `map-ids.json`'s own schema names for that table.)
+
+The axis-2 (pressure) conversion to psi uses the same constants Garage's
+own `haltech_map_xml.CONVERT` table already uses for a cell value under the
+identical units label (`"kPa absolute x10, shown in psi gauge"`: `(raw/10 -
+101.3) / 6.89476`) and lands on the documented psi range for both Base Fuel
+(±14.5) and Target Lambda (-14.5…+29.0) to the fourth decimal. It is still
+reported **provisional** on every item it touches (`...ConvertedPsiGauge
+Provisional` fields) — it assumes the standard atmospheric constant, not
+one read from any file, and `map-ids.json`'s own `convert` field only
+documents conversions for cell values, not axes.
+
+### 13.4 The new adapter
+
+`adef/adapters/haltech_nsp_adapter.py` (sixth adapter, `haltech-nsp-axis-
+copy-shim`) parses the new copy format (new code — Garage's own
+`haltech_nsp.read_cells()` only reads the OLD axis-less grid), resolves
+units/shape via the car's existing `map-ids.json` by table NAME, and — when
+the car's unlocked `map.xml` is present — reuses Garage's own
+`compare()` for a real, measured `verification` claim (962/962 cells, see
+above), not an invented one. Its source identity (for `run_slice.py`'s
+generic dispatch) is the bytes of its own manifest file,
+`local/haltech-nsp/maserati/maserati.nsp-axis-table-copies.json` — the
+manifest and its sibling `.copytable.txt` files are real, captured
+evidence, kept under `local/` (git-ignored, same reasoning as `vendor/` and
+`out/`), never committed; README documents how to recreate them.
+`run_slice.py` and T13 both skip this adapter gracefully when that local
+evidence is absent, so the rest of the suite is unaffected on a machine
+that has not captured it.
+
+### 13.5 Three remaining E1.1 review findings, corrected
+
+Carried forward as instructed, in core code (not the new adapter), each
+with a dedicated negative test proving the fix actually catches the defect
+described:
+
+1. **Unknown denominators could read as COMPLETE.**
+   `adef/core/envelope.py`'s `_extraction_status()` now requires every
+   declared level to have a KNOWN independent denominator (`expected is not
+   None`), not just `unknown == 0`, before reporting `"complete"` — zero
+   unknown against a denominator nobody checked means "we didn't check",
+   not "we got everything." **N5** proves this: a level with
+   `expected=None` and `unknown=0` now yields `"partial"`, not
+   `"complete"`.
+2. **Duplicate-output detection didn't account for adapter identity.**
+   `run_slice.py` keyed "already seen this content" on `sourceSha256`
+   alone — two different adapters (or two versions of the same adapter)
+   that happened to see byte-identical input would collide and silently
+   reuse the first one's output path for the second. Dedup is now keyed on
+   `(adapter_id, adapter_version, sourceSha256)`. **N6** proves this: two
+   throwaway adapters fed byte-identical content each get their own output
+   file, neither marked a duplicate of the other.
+3. **A failing extraction could leak a source filename.** Several Garage
+   parsers' own exceptions interpolate the path they were given (e.g.
+   `f"{path.name}: not a ... manifest"`); `run_slice.py` previously let any
+   exception from `extract()` propagate uncaught. It now catches it,
+   records only the exception's TYPE (`errorType`) and the source hash, and
+   discards the message entirely. **N7** proves this: a deliberately
+   path-embedding exception from a throwaway adapter reaches neither the
+   manifest entry nor the console.
+
+### 13.6 Measured result
+
+**20/20 tests pass** (T1–T13, plus N1–N7): the original 16 unchanged, plus
+T13 (the new adapter, cell-for-cell against map.xml) and N5–N7 (the three
+fixes above). `run_slice.py` now processes 26 files (25 without the
+optional, machine-local Haltech evidence) across 6 adapters. No Garage or
+AEL file was modified; the Maserati's own source files are unchanged
+(checked the same way T2 already checks every other car's source files).
+
+### 13.7 What this pass did not attempt
+
+E2.3 (a whole configuration subtree, with scalars/enums/relationships),
+E2.4 (the full Maserati calibration, enabled vs. disabled vs. conditional
+pages), E2.5 (the FP Miata, cross-model generalization), Windows UI
+Automation, OCR, and a REA/Ghidra research prompt (no concrete need
+surfaced this pass — everything above was resolved through NSP's own UI
+plus Garage's already-vendored evidence) are all deferred, not attempted.
+See `ENGINEERING_BACKLOG.md`.
+
+## 14. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF
 python -I adef/run_slice.py     # writes out/<adapter>/*.json + out/manifest.json
-python -I tests/run_tests.py    # T1-T12 + N1-N4, prints every measured number
+python -I tests/run_tests.py    # T1-T13 + N1-N7, prints every measured number
 ```
+
+The Haltech NSP table (T13) needs real evidence under `local/`, which is
+not shipped (git-ignored, same as `vendor/garage-snapshot/`) — see README's
+"Haltech NSP evidence" section for how to recreate it. Its absence does not
+fail the suite.

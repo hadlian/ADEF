@@ -5,6 +5,11 @@ vendor/
 # Regenerate locally with adef/run_slice.py; never commit it.
 out/
 
+# Real, private source material captured from an application (e.g. Haltech
+# NSP clipboard copies), not a Garage file and not invented: same reason as
+# vendor/ and out/ above. Recreate locally per README's E2 instructions.
+local/
+
 # Local Claude Code session config, not a project deliverable
 .claude/
 

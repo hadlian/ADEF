@@ -7,6 +7,7 @@ never imports a specific adapter module itself - see run_slice.py.
 from __future__ import annotations
 
 from adef.adapters import (  # noqa: F401  (imported for registration side effect)
+    haltech_nsp_adapter,
     hp_tuners_htt_adapter,
     maxxecu_adapter,
     motec_e35_adapter,

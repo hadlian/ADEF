@@ -18,7 +18,11 @@ Every label this script prints or writes - console, output filename,
 manifest.json - is the adapter id plus a SHA-256 prefix, never the source
 filename or path. An earlier version printed and stored real paths here,
 including two whose filenames carry a real person's name; T10 caught it.
-This script no longer has a code path that can reproduce that leak.
+This script no longer has a code path that can reproduce that leak. A
+parser exception during extract() is caught here too (E1.1 review
+follow-up item 3): only the exception's TYPE is recorded, never its
+message, because a parser's own ValueError often interpolates the path or
+filename it was given.
 
 Output accounting (E1.1 item 7): a file processed more than once, or two
 source files that happen to be byte-identical, hash to the same
@@ -27,7 +31,11 @@ sourceSha256 and so would write the same out/<adapter>/<hash>.json path.
 hashes" (distinct sourceSha256 values seen) and "output files written"
 (distinct JSON files actually created on disk this run) are three
 different numbers, kept distinct in the manifest and the printed summary
-rather than collapsed into one "N files" count.
+rather than collapsed into one "N files" count. "Duplicate" is scoped to
+(adapter id, adapter version, sourceSha256) (E1.1 review follow-up item 2),
+not sourceSha256 alone - two different adapters, or two versions of one
+adapter, that happen to see the same bytes are not the same result and
+must not collide on one output path.
 """
 from __future__ import annotations
 
@@ -56,14 +64,20 @@ MAXX_FILES = [
 HTT_FILE = GARAGE / "cars" / "c7-corvette" / "source" / "c7-corvette-torque-management.htt"
 PDM_FILE = GARAGE / "cars" / "z4" / "source" / "BMW_Z4_18_2026_01_01_diff-pump_reverse.pdm"
 SYNTH_FILE = ROOT / "fixtures" / "sample.synthwidget"
+# Real, application-driven evidence (Haltech NSP clipboard copies), not a
+# Garage file: lives under local/ (git-ignored, machine-local - see E2's
+# REPORT.md section on how to recreate it). Optional: skipped, not an error,
+# on a machine that has not captured it.
+HALTECH_NSP_FILE = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-axis-table-copies.json"
 
 
 def _candidate_paths() -> list[pathlib.Path]:
-    paths = sorted(E35_DIR.rglob("*.e35")) + list(MAXX_FILES) + [HTT_FILE, PDM_FILE, SYNTH_FILE]
+    paths = (sorted(E35_DIR.rglob("*.e35")) + list(MAXX_FILES)
+             + [HTT_FILE, PDM_FILE, SYNTH_FILE, HALTECH_NSP_FILE])
     return [p for p in paths if p.exists()]
 
 
-def _process(path: pathlib.Path, manifest: list, seen_hashes: dict) -> None:
+def _process(path: pathlib.Path, manifest: list, seen_outputs: dict) -> None:
     data = path.read_bytes()
     source_sha256 = sha256_hex(data)
 
@@ -75,19 +89,44 @@ def _process(path: pathlib.Path, manifest: list, seen_hashes: dict) -> None:
         print(f"{'(none)':20s} sha256:{source_sha256[:12]}... -> no adapter detected")
         return
 
-    items, level_counts, warnings, verification = adapter_manifest.extract(str(path))
+    # Extraction can fail on a real file (a malformed companion file, an
+    # unexpected shape). A parser's own ValueError often interpolates the
+    # path or filename it was given (e.g. "{path.name}: not a ... manifest")
+    # - propagating that message here would print a real car's filename to
+    # the console and into this function's return value (E1.1 review
+    # follow-up item 3). Only the exception's TYPE and the source hash are
+    # reported; the message itself is discarded, unconditionally, win or lose.
+    try:
+        items, level_counts, warnings, verification = adapter_manifest.extract(str(path))
+    except Exception as exc:
+        manifest.append({
+            "adapter": adapter_manifest.adapter_id, "sourceSha256": source_sha256,
+            "outPath": None, "duplicateContent": False,
+            "status": "extraction-failed", "errorType": type(exc).__name__,
+        })
+        print(f"{adapter_manifest.adapter_id:20s} sha256:{source_sha256[:12]}... -> "
+              f"extraction failed ({type(exc).__name__})")
+        return
+
     env = build_envelope(adapter_manifest.adapter_id, adapter_manifest.adapter_version,
                           source_sha256, items, level_counts, warnings,
                           verification=verification)
 
+    # "Duplicate" means this exact adapter, at this exact version, already
+    # produced output for these exact source bytes - not "some adapter saw
+    # these bytes before" (E1.1 review follow-up item 2). Keying on
+    # source_sha256 alone let two different adapters, or two versions of the
+    # same adapter, collide on a coincidental byte match and silently reuse
+    # the wrong file's output path.
+    dedup_key = (adapter_manifest.adapter_id, adapter_manifest.adapter_version, source_sha256)
     out_path = OUT / adapter_manifest.adapter_id / (source_sha256[:16] + ".json")
-    duplicate = source_sha256 in seen_hashes
+    duplicate = dedup_key in seen_outputs
     if duplicate:
-        out_path = seen_hashes[source_sha256]
+        out_path = seen_outputs[dedup_key]
     else:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(canonical_bytes(env))
-        seen_hashes[source_sha256] = out_path
+        seen_outputs[dedup_key] = out_path
 
     manifest.append({
         "adapter": adapter_manifest.adapter_id,
@@ -104,14 +143,14 @@ def _process(path: pathlib.Path, manifest: list, seen_hashes: dict) -> None:
 def main() -> dict:
     OUT.mkdir(exist_ok=True)
     manifest: list = []
-    seen_hashes: dict[str, pathlib.Path] = {}
+    seen_outputs: dict[tuple, pathlib.Path] = {}
 
     for p in _candidate_paths():
-        _process(p, manifest, seen_hashes)
+        _process(p, manifest, seen_outputs)
 
     files_processed = len(manifest)
     unique_hashes = len({m["sourceSha256"] for m in manifest})
-    output_files_written = len(seen_hashes)
+    output_files_written = len(seen_outputs)
 
     summary = {
         "filesProcessed": files_processed,
