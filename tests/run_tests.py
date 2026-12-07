@@ -718,6 +718,7 @@ def t13_haltech_nsp_axis_copy():
         return
     env = _load_envelope_for("haltech-nsp-axis-copy-shim", HALTECH_NSP_FILE)
     c = env["content"]
+    manifest_table_count = len(json.loads(HALTECH_NSP_FILE.read_text(encoding="utf-8-sig"))["tables"])
     table_items = [i for i in c["items"] if i["kind"] == "axis-table"]
     shapes_agree = all(i["value"]["shapeAgreesWithMapIds"] for i in table_items)
     v = c["verification"] or {}
@@ -738,7 +739,7 @@ def t13_haltech_nsp_axis_copy():
     # reads "partial" here is the correction working, not a regression.
     status_honest = (c["extractionStatus"] == "partial"
                       and calibration_cov.get("unknown", 0) > 0)
-    ok = (len(table_items) == 3 and shapes_agree and all_cells_agree
+    ok = (len(table_items) == manifest_table_count and shapes_agree and all_cells_agree
           and all_cells_exact and all_tables_verified and status_honest)
     report("T13", "Haltech NSP axis-copy adapter: every captured table's "
                   "shape matches map-ids.json and every cell/axis agrees "
@@ -769,10 +770,10 @@ def t14_haltech_nsp_synthetic_fixture():
     exact = v.get("exactIntegerCompare", {})
     table_b_axis1 = by_id["table/Synthetic Table B/axis1"]
     checks = [
-        ("both tables extracted, 0 unknown",
-         c["coverage"]["tables"]["extracted"] == 2 and c["coverage"]["tables"]["unknown"] == 0),
-        ("calibration coverage complete (2/2 located tables captured)",
-         c["coverage"]["calibration"]["extracted"] == 2
+        ("all three tables extracted, 0 unknown",
+         c["coverage"]["tables"]["extracted"] == 3 and c["coverage"]["tables"]["unknown"] == 0),
+        ("calibration coverage complete (3/3 located tables captured)",
+         c["coverage"]["calibration"]["extracted"] == 3
          and c["coverage"]["calibration"]["unknown"] == 0),
         ("overall extraction status complete", c["extractionStatus"] == "complete"),
         ("not_located count surfaced as a warning, not silently dropped",
@@ -782,12 +783,18 @@ def t14_haltech_nsp_synthetic_fixture():
         ("Table B axis1's unit (absent from map-ids.json) reported unknown, not guessed",
          table_b_axis1["value"]["sourceUnitLabel"] is None
          and table_b_axis1["provenance"] == "typed-unknown"),
-        ("all 6 cells exact-integer verified against the synthetic map, no rounding",
-         exact.get("cellsChecked") == 6 and exact.get("cellsExactMatch") == 6),
+        ("all 8 cells exact-integer verified against the synthetic map, no rounding",
+         exact.get("cellsChecked") == 8 and exact.get("cellsExactMatch") == 8),
         ("every present axis breakpoint exact-matched the synthetic map",
          all(r["axis1ExactMatch"] in (None, "ascending")
              and r["axis2ExactMatch"] == "ascending"
              for r in exact.get("axesChecked", []))),
+        ("Table C (no AxisChannel1 section at all) extracted with no row axis "
+         "item, not a crash or a fabricated one",
+         "table/Synthetic Table C/axis1" not in by_id
+         and "table/Synthetic Table C/axis2" in by_id
+         and by_id["table/Synthetic Table C"]["value"]["axisChannel1"] is None
+         and by_id["table/Synthetic Table C"]["value"]["cellsConverted"][0] == [32.1, 64.2]),
     ]
     ok = all(result for _, result in checks)
     report("T14", "Haltech NSP adapter, synthetic fixture (always runs, no "
@@ -1060,6 +1067,49 @@ def n8_identity_changes_with_companion_file():
                 f"after={id_after[:12]}... (changed: {identity_changed})")
 
 
+def n9_single_row_table_without_axis1_section():
+    """Mutation test for the E2.3-continuation defect found live against the
+    Maserati's 'Fuel Prime Pulse' and 'Cranking' tables: a real single-row
+    table's clipboard copy omits the AxisChannel1:/AxisBehaviour1:/
+    AxisValues1: lines ENTIRELY, not just with an empty/trivial value -
+    before this fix, parse_copy_entire_table() unconditionally required
+    'AxisChannel1:' and raised ValueError on every such table. Checks both
+    that the now-legitimate case parses (no row axis reported, exactly one
+    row of cells) AND that a genuinely malformed copy - more than one row of
+    cells with no axis1 section to justify it - is still rejected, not
+    silently accepted."""
+    from adef.adapters import haltech_nsp_adapter as _hnsp
+    good_text = (
+        "AxisChannel2: 229\n"
+        "AxisBehaviour2: 1\n"
+        "AxisValues2:\t2331\t2531\n"
+        "\n"
+        "TableUnits: 2\n"
+        "\n"
+        "CellValues:\n"
+        "\n"
+        "9000\t7500"
+    )
+    parsed = _hnsp.parse_copy_entire_table(good_text)
+    parses_ok = (parsed["has_axis1"] is False
+                 and parsed["axis1_channel"] is None
+                 and parsed["axis1_values"] == []
+                 and parsed["cells"] == [[9000.0, 7500.0]])
+    bad_text = good_text.replace("9000\t7500", "9000\t7500\n9000\t7500")
+    rejected_ragged = False
+    try:
+        _hnsp.parse_copy_entire_table(bad_text)
+    except ValueError:
+        rejected_ragged = True
+    ok = parses_ok and rejected_ragged
+    report("N9", "Negative test: a single-row table's clipboard copy with no "
+                 "AxisChannel1 section at all parses correctly (no row axis "
+                 "reported), but a 2-row grid with no axis1 section to "
+                 "justify it is still rejected, not silently accepted",
+            ok, f"single-row-no-axis1 parses correctly: {parses_ok}; "
+                f"2-row-no-axis1 rejected: {rejected_ragged}")
+
+
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
 
@@ -1089,6 +1139,7 @@ def main():
     n6_duplicate_scoped_to_adapter_identity()
     n7_extraction_failure_does_not_leak_source_name()
     n8_identity_changes_with_companion_file()
+    n9_single_row_table_without_axis1_section()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")

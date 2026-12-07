@@ -5,6 +5,7 @@
   "map_xml": "synthetic-map.xml",
   "tables": [
     {"name": "Synthetic Table", "file": "synthetic-table.copytable.txt"},
-    {"name": "Synthetic Table B", "file": "synthetic-table-b.copytable.txt"}
+    {"name": "Synthetic Table B", "file": "synthetic-table-b.copytable.txt"},
+    {"name": "Synthetic Table C", "file": "synthetic-table-c.copytable.txt"}
   ]
 }

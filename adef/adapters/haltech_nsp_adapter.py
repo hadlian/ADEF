@@ -54,6 +54,18 @@ own table()/compare() - not reimplemented here:
    not AFR - this adapter therefore NEVER tries to interpret TableUnits
    itself; it only trusts map-ids.json's divide_by/convert for the table by
    NAME. TableUnits is kept on the item as a raw, unexplained field.
+5a. SINGLE-ROW TABLES OMIT THE AXIS1 SECTION ENTIRELY (found live against the
+   Maserati's "Fuel Prime Pulse" and "Cranking" tables, both 1x14): the
+   AxisChannel1:/AxisBehaviour1:/AxisValues1: lines are not merely empty,
+   they are ABSENT from the clipboard text altogether when a table has only
+   one row. This matches map-ids.json's own convention for the same two
+   tables: their axis_check objects have a "cols" key but no "rows" key at
+   all - the schema and the clipboard format agree that a one-row table has
+   no row axis, not a degenerate one-value axis. parse_copy_entire_table()
+   treats the whole AxisChannel1/AxisBehaviour1/AxisValues1 section as
+   optional for this reason, requiring the grid to have exactly one row
+   when the section is absent; no axis1 CanonicalItem is emitted for such a
+   table (there is nothing to report).
 5. CLIPBOARD FORMATS. Windows carries this copy as four equivalent textual
    encodings at once (CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT, and a .NET
    "System.String"-typed duplicate for apps written in WPF/.NET, which NSP
@@ -149,7 +161,7 @@ from adef.core.envelope import CanonicalItem, build_envelope, sha256_hex
 from adef.core.registry import AdapterManifest, register
 
 ADAPTER_ID = "haltech-nsp-axis-copy-shim"
-ADAPTER_VERSION = "0.2.0"
+ADAPTER_VERSION = "0.2.1"
 
 #: axis unit labels (map-ids.json's axis_check.<side>.units) this adapter
 #: knows how to convert to an engineering value, and how. "as stored" is the
@@ -194,9 +206,15 @@ def parse_copy_entire_table(text: str) -> dict:
                 return [float(t) for t in l[len(prefix):].split("\t") if t.strip()]
         raise ValueError(f"missing {prefix!r} line")
 
-    axis1_channel = int(_value_line("AxisChannel1:"))
-    axis1_behaviour = int(_value_line("AxisBehaviour1:"))
-    axis1_values = _tab_values("AxisValues1:")
+    has_axis1 = any(l.startswith("AxisChannel1:") for l in lines)
+    if has_axis1:
+        axis1_channel = int(_value_line("AxisChannel1:"))
+        axis1_behaviour = int(_value_line("AxisBehaviour1:"))
+        axis1_values = _tab_values("AxisValues1:")
+    else:
+        axis1_channel = None
+        axis1_behaviour = None
+        axis1_values = []
     axis2_channel = int(_value_line("AxisChannel2:"))
     axis2_behaviour = int(_value_line("AxisBehaviour2:"))
     axis2_values = _tab_values("AxisValues2:")
@@ -223,13 +241,19 @@ def parse_copy_entire_table(text: str) -> dict:
     widths = {len(r) for r in cells}
     if len(widths) != 1:
         raise ValueError(f"ragged CellValues grid: row widths {sorted(widths)}")
-    if len(cells) != len(axis1_values):
-        raise ValueError(f"CellValues has {len(cells)} rows but AxisValues1 "
-                          f"has {len(axis1_values)} breakpoints")
+    if has_axis1:
+        if len(cells) != len(axis1_values):
+            raise ValueError(f"CellValues has {len(cells)} rows but AxisValues1 "
+                              f"has {len(axis1_values)} breakpoints")
+    elif len(cells) != 1:
+        raise ValueError(f"CellValues has {len(cells)} rows but no AxisValues1 "
+                          f"section was present (a table with no row axis "
+                          f"must have exactly 1 row)")
     if next(iter(widths)) != len(axis2_values):
         raise ValueError(f"CellValues has {next(iter(widths))} columns but "
                           f"AxisValues2 has {len(axis2_values)} breakpoints")
     return {
+        "has_axis1": has_axis1,
         "axis1_channel": axis1_channel, "axis1_behaviour": axis1_behaviour,
         "axis1_values": axis1_values,
         "axis2_channel": axis2_channel, "axis2_behaviour": axis2_behaviour,
@@ -392,7 +416,11 @@ def extract(path: str):
     warnings: list[str] = []
     level_counts = {
         "tables": {"expected": len(m["tables"]), "extracted": 0, "unknown": 0},
-        "axes": {"expected": len(m["tables"]) * 2, "extracted": 0, "unknown": 0},
+        # "expected" accumulates per table below, as 1 or 2 depending on
+        # whether that table's own copy carries an axis1 section (E2.3
+        # continuation: a 1-row table has no row axis at all - see module
+        # docstring point 5a) - not assumed to be 2 for every table upfront.
+        "axes": {"expected": 0, "extracted": 0, "unknown": 0},
         # Capture-set completeness (above) vs. calibration completeness
         # (below) are DIFFERENT questions (E2.3 review, finding 3): this one
         # is measured against map-ids.json's own independent list of every
@@ -420,6 +448,11 @@ def extract(path: str):
         except ValueError as e:
             warnings.append(f"{name}: could not parse copy ({e})")
             level_counts["tables"]["unknown"] += 1
+            # Whether a table that failed to parse would have had one axis or
+            # two is unknown; 2 is the conservative (never-undercounting)
+            # assumption, matching this level's pre-E2.3-continuation default.
+            level_counts["axes"]["expected"] += 2
+            level_counts["axes"]["unknown"] += 2
             continue
 
         spec = specs_by_name.get(name)
@@ -496,6 +529,7 @@ def extract(path: str):
                 exact_axis_results.append({"name": name, "axis1ExactMatch": axis1_orientation,
                                             "axis2ExactMatch": axis2_orientation})
 
+        has_axis1 = parsed["has_axis1"]
         value = {
             "axisChannel1": parsed["axis1_channel"],
             "axisValues1Raw": parsed["axis1_values"],
@@ -506,7 +540,9 @@ def extract(path: str):
             "cellsConverted": converted_cells,
             "divideBy": divide_by,
             "convertName": convert_name,
-            "rowOrder": "ascending (axisValues1[0] first); see adapter module docstring",
+            "rowOrder": ("ascending (axisValues1[0] first); see adapter module docstring"
+                         if has_axis1 else
+                         "single row; table has no row axis (see module docstring point 5a)"),
             "shapeAgreesWithMapIds": shape_agrees if spec else None,
             "exactCellVerification": cell_exact,
         }
@@ -521,15 +557,18 @@ def extract(path: str):
         level_counts["tables"]["extracted"] += 1
         if spec is not None:
             level_counts["calibration"]["extracted"] += 1
-        items.append(CanonicalItem(
-            id=f"table/{name}/axis1", level="axes", kind="axis",
-            provenance="named" if axis1_conv else "typed-unknown",
-            value={"channel": parsed["axis1_channel"],
-                   "behaviourRaw": parsed["axis1_behaviour"],
-                   "valuesRaw": parsed["axis1_values"],
-                   "valuesConvertedProvisional": (axis1_converted if axis1_label != "as stored" else None),
-                   "sourceUnitLabel": axis1_label,
-                   "exactMatchAgainstMap": axis1_orientation}))
+        level_counts["axes"]["expected"] += 2 if has_axis1 else 1
+        if has_axis1:
+            items.append(CanonicalItem(
+                id=f"table/{name}/axis1", level="axes", kind="axis",
+                provenance="named" if axis1_conv else "typed-unknown",
+                value={"channel": parsed["axis1_channel"],
+                       "behaviourRaw": parsed["axis1_behaviour"],
+                       "valuesRaw": parsed["axis1_values"],
+                       "valuesConvertedProvisional": (axis1_converted if axis1_label != "as stored" else None),
+                       "sourceUnitLabel": axis1_label,
+                       "exactMatchAgainstMap": axis1_orientation}))
+            level_counts["axes"]["extracted"] += 1
         items.append(CanonicalItem(
             id=f"table/{name}/axis2", level="axes", kind="axis",
             provenance="named" if axis2_conv else "typed-unknown",
@@ -539,7 +578,7 @@ def extract(path: str):
                    "valuesConvertedProvisional": (axis2_converted if axis2_label != "as stored" else None),
                    "sourceUnitLabel": axis2_label,
                    "exactMatchAgainstMap": axis2_orientation}))
-        level_counts["axes"]["extracted"] += 2
+        level_counts["axes"]["extracted"] += 1
 
     level_counts["calibration"]["unknown"] = (
         level_counts["calibration"]["expected"] - level_counts["calibration"]["extracted"]

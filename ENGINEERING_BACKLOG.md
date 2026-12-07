@@ -34,17 +34,28 @@ REPORT.md keeps the history, this file doesn't need to.
   on screen in that same column. Where those values actually live in the
   DataGrid's automation tree (a pinned column outside the reported
   `ColumnCount`? a separate sibling control?) was not resolved.
+- **A genuinely conditional configuration page was not found or inspected**
+  (E2.3 continuation) — the one scalar page investigated (`Engine
+  Configuration`) had no fields that appear/disappear based on another
+  field's value. Worth a deliberate search before calling "conditional
+  configuration pages" investigated.
+- **"kelvin x10, shown in F" now has two corroborating data points** (Fuel
+  Prime Pulse's and Cranking's shared axis-2 breakpoints, both channel 229)
+  but no verified `_AXIS_CONVERT` entry was added for it yet — still
+  provisional pending a third independent check, per this project's
+  practice of not converting until adequately verified.
 
 ## Deferred E2 objectives
 
-- **E2.3 — a whole configuration subtree**, beyond the three tables
-  captured so far: scalars, enumerations, function states, and the
-  relationships between them, for one NSP page tree (e.g. all of Fuel
-  Tuning). The UI Automation investigation (below) gives a candidate path
-  for the cell/axis-2 and active-page parts; the tree-navigation and
-  scalar/enumeration/relationship parts are still unstarted. Would also
-  need to establish whether NSP can enumerate its own expected content (vs.
-  only showing what a human has already navigated to).
+- **E2.3 — a whole configuration subtree**, beyond the five tables captured
+  so far (Target Lambda, Base Fuel, Base Ignition Angle, Fuel Prime Pulse,
+  Cranking): function states and the relationships between pages are still
+  unstarted; scalars and enumerations have a working reading method
+  (below) but only one page has actually been read that way. The remaining
+  Fuel Tuning children (Corrections, Lambda Corrections, O2 Control,
+  Transient Throttle) are not yet captured. Would also need to establish
+  whether NSP can enumerate its own expected content (vs. only showing what
+  a human has already navigated to).
 - **E2.4 — the full Maserati calibration**, with enabled-vs-disabled vs.
   conditional-page accounting. Needs the F4 function list (already read for
   the OLD copy method, `nsp-functions.json` in Garage) cross-referenced
@@ -66,38 +77,51 @@ REPORT.md keeps the history, this file doesn't need to.
   itself ever becomes necessary (e.g. to get TableUnits' real legend
   without more NSP screenshots).
 
-## Windows UI Automation (E2.3) — investigated, partially usable
+## Windows UI Automation (E2.3 / E2.3 continuation) — investigated, partially usable
 
 Probed read-only via PowerShell's built-in `System.Windows.Automation`
 against the live, offline Maserati session (no pip install, no click sent
-to NSP). Full writeup: REPORT.md §14.2. Summary:
+to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
 
 - **Usable now**: an open table's grid is a real `DataGrid`
   (`GridPattern`/`TablePattern`) — every cell's displayed value and every
   axis-2 column-header breakpoint are readable by (row, col) without pixel
   coordinates. The page tabs (Main/Idle Control/...) are real `TabItem`s,
   selectable via `SelectionItemPattern`. The bottom-left description panel
-  reliably names the currently active page via `ValuePattern`.
-- **Not usable**: the left navigation tree (where every tuning table
-  actually lives) is entirely custom-drawn — no `Tree`/`TreeItem` control
-  type anywhere in the window's automation tree. Programmatic, non-pixel
-  tree-item selection is **not achievable this way** for this NSP build.
-  Keyboard navigation (existing `Down`×N + `Return` method) or pixel
-  coordinates remain necessary for selecting a table in the first place.
-- Cell values read this way are at **display precision only** — no better
-  than the OLD copy method, and worse than "Copy Entire Table"'s raw
+  reliably names the currently active page via `ValuePattern` — live-tested
+  twice as a before/after check around a real "Copy Entire Table" (§15.1),
+  confirming page-selection/clipboard synchronization rather than assuming
+  it.
+- **Also usable now (E2.3 continuation, §15.2)**: scalar settings fields
+  (`Edit` controls), dropdown enumerations (`ComboBox`, `ValuePattern`
+  already returns the resolved display string, not a numeric code) and
+  checkboxes (`CheckBox`/`TogglePattern`) on a non-table settings page are
+  all directly readable with no clipboard step at all — a cleaner, simpler
+  capability than the table case.
+- **Not usable, now confirmed two independent ways (§15.3)**: the left
+  navigation tree (where every tuning table actually lives) is entirely
+  custom-drawn — no `Tree`/`TreeItem` control anywhere in the UI Automation
+  tree, AND (checked this continuation, since the first finding alone
+  wasn't treated as proof) no native `TreeView`/`ListView` HWND underneath
+  the custom painting either, confirmed via raw Win32 `EnumChildWindows`.
+  Programmatic, non-pixel tree-item selection by *position* is not
+  achievable either way for this NSP build. The tree's own **search/filter
+  box**, however, IS a real, UIA-addressable `Edit` control and filters the
+  tree deterministically by name (§15.1) — a reusable, reliable navigation
+  primitive discovered this continuation, better than counting `Down`×N or
+  using pixel coordinates.
+- Cell values read via `GridPattern` are at **display precision only** — no
+  better than the OLD copy method, and worse than "Copy Entire Table"'s raw
   stored integers. UI Automation is a candidate *complement* (active-table
-  verification, structural cross-check) to the clipboard method, not a
-  replacement for it.
+  verification, structural cross-check, scalar/enum reading) to the
+  clipboard method, not a replacement for it on tables.
 
 ## Proposed experiments, not yet run
 
-- **Active-table cross-check via the description panel.** Read the
-  bottom-left `RichEdit` control's text (confirmed reliable, see above)
-  immediately before AND after invoking "Copy Entire Table", and compare
-  both reads plus the clipboard's own `AxisChannel`/shape against what was
-  expected — a concrete, cheap test of the clipboard-sync anomaly, not yet
-  run against a live copy this pass.
+- **A deliberate search for a genuinely conditional configuration page**
+  (fields that appear/disappear based on another field's or enumeration's
+  value) — the one scalar page investigated so far (`Engine Configuration`)
+  did not have one.
 - **Where the RPM column actually lives in the DataGrid's automation
   tree** — would complete the "read an open table via UI Automation
   alone" capability (currently missing only the row axis).
@@ -107,6 +131,9 @@ to NSP). Full writeup: REPORT.md §14.2. Summary:
   the OLD method — would add a second, independent confirmation of the new
   format's orientation and resolution beyond the map.xml cross-check
   already done.
+- **A third independent data point for "kelvin x10, shown in F"** before
+  promoting it into `_AXIS_CONVERT` — two tables' breakpoints agree so far,
+  both sharing the same axis channel (229).
 
 ## Deferred improvements
 

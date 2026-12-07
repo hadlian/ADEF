@@ -36,9 +36,25 @@
       "axis_check": {
         "cols": {"entry": 2003, "units": "as stored"}
       }
+    },
+    {
+      "name": "Synthetic Table C",
+      "id": 3001,
+      "type": "int16",
+      "divide_by": 10,
+      "convert": null,
+      "rows": 1,
+      "cols": 2,
+      "row_stride": 2,
+      "rows_stored": "as shown",
+      "entry_bytes": 4,
+      "note": "mirrors a real single-row table (e.g. the Maserati's 'Fuel Prime Pulse'/'Cranking', E2.3 continuation finding 5a): its own .copytable.txt has NO AxisChannel1/AxisBehaviour1/AxisValues1 lines at all, not merely a trivial one-value axis1 (that case is Synthetic Table B, above) - exercises parse_copy_entire_table()'s optional-axis1 path end to end.",
+      "axis_check": {
+        "cols": {"entry": 3003, "units": "as stored"}
+      }
     }
   ],
   "not_located": [
-    {"name": "Synthetic Table C", "why": "invented placeholder, never captured - tests the not_located informational count only"}
+    {"name": "Synthetic Table D", "why": "invented placeholder, never captured - tests the not_located informational count only"}
   ]
 }

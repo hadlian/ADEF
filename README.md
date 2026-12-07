@@ -13,13 +13,15 @@ project found and verified, cell-for-cell, against Garage's own evidence.
 
 **Status: E1 implemented and measured; E1.1 corrected and re-measured; E2
 in progress (application-driven adapter demonstrated, independently
-reviewed and corrected, Windows UI Automation investigated for E2.3).**
-This is not a finished framework. See **[REPORT.md](REPORT.md)** for the
-full account — what was built, what 22 measured tests (T1–T14, plus eight
-negative/mutation tests N1–N8) show, real bugs found and fixed along the
-way, places an engineering proposal's own "observed" facts didn't hold up
-under checking, and what was deliberately not attempted yet (time-series
-logs, further specification work, the rest of E2's objectives — see
+reviewed and corrected, Windows UI Automation investigated for E2.3, a
+reusable capture workflow demonstrated live, not yet tagged complete — the
+Fuel Tuning subtree is not fully extracted).** This is not a finished
+framework. See **[REPORT.md](REPORT.md)** for the full account — what was
+built, what 23 measured tests (T1–T14, plus nine negative/mutation tests
+N1–N9) show, real bugs found and fixed along the way, places an
+engineering proposal's own "observed" facts didn't hold up under checking,
+and what was deliberately not attempted yet (time-series logs, further
+specification work, the rest of E2's objectives — see
 **[ENGINEERING_BACKLOG.md](ENGINEERING_BACKLOG.md)**).
 
 `hadlian/Garage` and `hadlian/Automotive-Engineering-Lab` (AEL) are separate
@@ -36,7 +38,7 @@ adef/adapters/     6 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
-tests/run_tests.py T1–T14 + N1–N8, measured and printed, no framework
+tests/run_tests.py T1–T14 + N1–N9, measured and printed, no framework
 fixtures/          one invented, non-automotive fixture for the synthetic
                    adapter; one invented, non-sensitive Haltech NSP fixture
                    (fixtures/haltech_nsp_synthetic/) for T14
@@ -66,7 +68,7 @@ git clone https://github.com/hadlian/Garage.git vendor/garage-snapshot
 cd vendor/garage-snapshot && git checkout c10fcb13383a873ff591b8ab302998dc2facc661
 cd ../..
 python -I adef/run_slice.py     # -> out/<adapter>/<sha256-prefix>.json
-python -I tests/run_tests.py    # T1-T14 + N1-N8
+python -I tests/run_tests.py    # T1-T14 + N1-N9
 ```
 
 `vendor/garage-snapshot/` and `out/` are git-ignored: the first because it is
@@ -94,15 +96,22 @@ local/haltech-nsp/maserati/maserati.nsp-axis-table-copies.json   (manifest)
 local/haltech-nsp/maserati/target-lambda.copytable.txt
 local/haltech-nsp/maserati/base-fuel.copytable.txt
 local/haltech-nsp/maserati/base-ignition.copytable.txt
+local/haltech-nsp/maserati/fuel-prime-pulse.copytable.txt
+local/haltech-nsp/maserati/fuel-cranking.copytable.txt
 ```
 
 In Haltech NSP, open `vendor/garage-snapshot/cars/maserati-biturbo/source/
 dyno run.e750-3-07-1.nexmap` as a working copy, offline (no ECU connected).
-For each table (Target Lambda; Fuel Tuning → Base; Ignition Tuning → Base):
-right-click a cell → **Copy Entire Table (Including Axis Setup)** → paste
-into a plain-text editor → save as the file named above (UTF-8). The
-manifest already points at Garage's existing `map-ids.json`/`map.xml`/
-`.nsptables` for this car for unit resolution and independent cell-for-cell
+For each table (Target Lambda; Fuel Tuning → Base; Ignition Tuning → Base;
+Fuel Tuning → Fuel Prime Pulse; Fuel Tuning → Cranking): right-click a cell
+→ **Copy Entire Table (Including Axis Setup)** → paste into a plain-text
+editor → save as the file named above (UTF-8). Typing a table's name into
+the nav tree's own search box is a more reliable way to find it than
+counting arrow-key presses (REPORT.md §15.1); a single-row table's copy
+(e.g. Fuel Prime Pulse, Cranking) has no `AxisChannel1:` section at all —
+this is expected, not a capture error (REPORT.md §15.4). The manifest
+already points at Garage's existing `map-ids.json`/`map.xml`/`.nsptables`
+for this car for unit resolution and independent cell-for-cell
 verification.
 
 ## What this is not
