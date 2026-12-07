@@ -61,13 +61,65 @@ own table()/compare() - not reimplemented here:
    richer or more precise manufacturer-specific format was found; all four
    text encodings carry byte-identical decimal text. See REPORT.md.
 
+AXIS UNITS ARE RESOLVED GENERICALLY (E2.3 review, finding 4), never assumed:
+each axis's unit LABEL comes from map-ids.json's own axis_check.rows/cols
+.units for the table by name; this adapter does not hardcode "RPM" or any
+other physical quantity for axis 1. A label this adapter knows how to turn
+into an engineering value (_AXIS_CONVERT, below) gets a converted value
+alongside the untouched raw one; an unrecognised or absent label is kept as
+"unknown" and left unconverted - the raw value is always preserved either
+way. AxisBehaviour1/2 (parsed from the copy, meaning not established by any
+evidence seen so far) are preserved on each axis item, unexamined.
+
+CELL CONVERSION (E2.3 review, finding 5) reuses Garage's own
+haltech_map_xml.CONVERT dict directly, by the `convert` name map-ids.json
+gives for the table - not a private reimplementation, and not limited to
+the one "kPa absolute (101.3) to psi gauge" case this adapter happened to
+need first. A `convert` name not present in CONVERT is reported as a
+warning and left unconverted beyond divide_by, rather than guessed at.
+Raw cell integers (`cellsRaw`) are always preserved independently of
+`cellsConverted`.
+
+EXACT VERIFICATION (E2.3 review, finding 1): Garage's own compare() rounds
+the unlocked map's decoded value HALF-UP to the NSP copy's own decimal
+count before comparing - adequate for confirming engineering-unit agreement,
+but not as strong as it could be. This adapter also runs its own, stricter
+check: the RAW STORED INTEGER this copy reports (before any divide_by) is
+compared directly against the raw big-endian int16/int32 Garage's own
+unlocked map stores for that cell/axis entry - zero rounding anywhere in
+that comparison, because both sides are the same ECU-native integer. Axis
+breakpoints are checked the same way (compare() never checks axes at all -
+only cells). See `_raw_stored_cells`/`_raw_stored_axis`/`_match_orientation`
+and the "exactIntegerCompare" section of this adapter's verification output.
+
+CAPTURE-SET VS. CALIBRATION COMPLETENESS (E2.3 review, finding 3): the
+"tables"/"axes" coverage levels below measure this adapter's OWN manifest
+(did it parse every file it was told to) - a capture-set completeness, not
+a calibration completeness. A separate "calibration" level compares the
+captured table names against map-ids.json's full list of LOCATED tables (a
+genuinely independent, larger denominator) so an overall COMPLETE status
+cannot be produced while only a handful of the actual calibration's tables
+have been captured. map-ids.json's own `not_located` list (named tables
+whose storage was not found at all) is reported as an informational count,
+not folded into that denominator - the true number of tables the firmware
+defines is still unknown (the .hdef is encrypted and not opened), so even
+`not_located` is itself a lower bound, not a total.
+
+EXTRACTION IDENTITY (E2.3 review, finding 2): see `identity()`, registered
+as this adapter's AdapterManifest.identity hook. Companion files actually
+read (the per-table clipboard-copy files, map_ids, map_xml, and the legacy
+units file if present) are hashed and folded into the identity run_slice.py
+uses for dedup and the output path - changing any of them changes the
+identity, so two different inputs can never silently share one output file.
+
 The psi conversion for a "kPa absolute x10, shown in psi gauge" axis uses
 the SAME constants Garage's own haltech_map_xml.CONVERT table already uses
 for cell values under that name (101.3 kPa, 6.89476) - but this adapter
-still marks every axis conversion "provisional": Haltech's actual baro
-reference inside the ECU is not read from any file here, only assumed to be
-the standard constant, and this is an AXIS value (map-ids.json's `convert`
-field only documents conversions for CELL values).
+still marks every axis conversion "provisional" (except the trivial "as
+stored" identity case): Haltech's actual baro reference inside the ECU is
+not read from any file here, only assumed to be the standard constant, and
+this is an AXIS value (map-ids.json's `convert` field only documents
+conversions for CELL values).
 
 The one car that matters for privacy: the car's name, serial, and any
 owner-identifying string are NEVER read by this module - everything it
@@ -75,11 +127,16 @@ touches is the raw clipboard-copy text, the table NAME (Haltech's, generic
 across every Elite 750), and the shared map-ids.json schema. No per-car
 identity leaves the manifest's own path, and the manifest itself lives in
 `local/` (git-ignored, outside the Garage snapshot), not in a canonical item.
+Failure paths (finding 8) are privacy-safe end to end: identity()/extract()
+exceptions are allowed to propagate to run_slice.py, which (per its own
+docstring) reports only the exception TYPE, never its message - a message
+built from `{path}: ...` would otherwise carry a real local file path.
 """
 from __future__ import annotations
 
 import json
 import pathlib
+import struct
 import sys
 
 _GARAGE = pathlib.Path(__file__).parents[2] / "vendor" / "garage-snapshot"
@@ -92,13 +149,17 @@ from adef.core.envelope import CanonicalItem, build_envelope, sha256_hex
 from adef.core.registry import AdapterManifest, register
 
 ADAPTER_ID = "haltech-nsp-axis-copy-shim"
-ADAPTER_VERSION = "0.1.0"
+ADAPTER_VERSION = "0.2.0"
 
-#: axis-2 unit labels (map-ids.json's axis_check.cols.units) this adapter
-#: knows how to convert, and how. Never applied to a cell value - only to
-#: an axis breakpoint - and always reported alongside the untouched raw
-#: value, flagged provisional (see module docstring, point above).
+#: axis unit labels (map-ids.json's axis_check.<side>.units) this adapter
+#: knows how to convert to an engineering value, and how. "as stored" is the
+#: trivial, non-provisional identity case (the raw value already IS the
+#: engineering value, per map-ids.json's own documented convention); every
+#: other entry here is marked provisional on the item (see module docstring).
+#: An axis whose label is not a key here is left unconverted - raw only,
+#: never guessed at.
 _AXIS_CONVERT = {
+    "as stored": lambda raw: raw,
     "kPa absolute x10, shown in psi gauge":
         lambda raw: (raw / 10 - 101.3) / 6.89476,
 }
@@ -189,6 +250,116 @@ def _load_manifest(path: pathlib.Path) -> dict:
     return d
 
 
+def _companion_paths(path: pathlib.Path, m: dict) -> list[tuple[str, pathlib.Path]]:
+    """Every file this adapter actually reads for this manifest, besides the
+    manifest itself, each with a label that comes from the MANIFEST's own
+    text (a table's declared "file" name, or the fixed key it was named
+    under) rather than from path arithmetic - the real local/ evidence
+    points at companion files OUTSIDE its own directory (Garage's vendored
+    map_ids/map_xml, three "../" up), so a relative-to-the-manifest label
+    would fail there; labelling by manifest text instead sidesteps that
+    entirely and needs no assumption about where a companion file lives.
+    Used by both extract() and identity() so the two never drift apart
+    about what counts as "this run's input"."""
+    base = path.parent
+    paths = [(t["file"], base / t["file"]) for t in m["tables"]]
+    for key in ("map_ids", "map_xml", "legacy_nsptables_for_units"):
+        rel = m.get(key)
+        if rel:
+            paths.append((key, _resolve(base, rel)))
+    return paths
+
+
+def identity(path: str) -> str:
+    """This run's extraction identity (E2.3 review, finding 2): the manifest
+    bytes PLUS the bytes of every companion file it points at (the per-table
+    clipboard copies, map_ids, map_xml, and the legacy units file if given).
+    Changing any one of those changes this hash, so run_slice.py's dedup and
+    output path can never silently collapse two different inputs - a bare
+    content hash of the manifest alone would miss a companion file changing
+    underneath an unchanged manifest. A companion file that does not exist
+    is simply left out (extract() will warn or fail on that separately -
+    identity() does not duplicate that judgement)."""
+    p = pathlib.Path(path)
+    m = _load_manifest(p)
+    parts = [("manifest", sha256_hex(p.read_bytes()))]
+    for label, cp in _companion_paths(p, m):
+        if cp.exists():
+            parts.append((label, sha256_hex(cp.read_bytes())))
+    parts.sort()
+    combined = "\n".join(f"{label}:{digest}" for label, digest in parts)
+    return sha256_hex(combined.encode("utf-8"))
+
+
+def _axis_label(spec: dict | None, side: str) -> str | None:
+    if spec is None:
+        return None
+    axis_check = spec.get("axis_check") or {}
+    entry = axis_check.get(side)
+    return entry.get("units") if entry else None
+
+
+def _axis_entry_id(spec: dict | None, side: str) -> int | None:
+    if spec is None:
+        return None
+    axis_check = spec.get("axis_check") or {}
+    entry = axis_check.get(side)
+    return entry.get("entry") if entry else None
+
+
+def _raw_stored_cells(m: dict, spec: dict) -> list | None:
+    """The table's RAW stored integers (no divide_by, no convert), in NSP's
+    screen orientation (first row on screen first) - the same orientation
+    haltech_map_xml.table() returns, deliberately NOT reusing table() itself
+    (which always applies divide_by/convert) so this stays an independent,
+    unrounded check (E2.3 review, finding 1)."""
+    b = m["entries"].get((spec["id"], 0))
+    if b is None:
+        return None
+    fmt, size = {"int16": ("h", 2), "int32": ("i", 4)}[spec["type"]]
+    R, C, s = spec["rows"], spec["cols"], spec["row_stride"]
+    if ((R - 1) * s + C) * size > len(b):
+        return None
+    stored = [[struct.unpack_from(">" + fmt, b, (r * s + c) * size)[0]
+               for c in range(C)] for r in range(R)]
+    return stored[::-1] if spec["rows_stored"] == "reversed" else stored
+
+
+def _raw_stored_axis(m: dict, entry_id: int | None, count: int) -> list | None:
+    """An axis's RAW stored int32 breakpoints from the entry map-ids.json's
+    axis_check names - no existing Garage function decodes an axis at all
+    (table() only ever handles cells); this is new, ADEF-side code reading
+    the same already-vendored m["entries"] dict unlocked_map.read() returns.
+    Order relative to the clipboard copy's own order is NOT assumed -
+    _match_orientation tries both."""
+    if entry_id is None:
+        return None
+    b = m["entries"].get((entry_id, 0))
+    if b is None or len(b) < count * 4:
+        return None
+    return [struct.unpack_from(">i", b, i * 4)[0] for i in range(count)]
+
+
+def _match_orientation(mine: list, raw: list | None) -> str | None:
+    """Whether this adapter's own (float, but integer-valued) axis
+    breakpoints equal the map's raw stored int32 breakpoints directly,
+    ascending as given or reversed - never assumed, always checked both
+    ways, because no Garage function establishes axis storage order."""
+    if raw is None:
+        return None
+    try:
+        mine_i = [int(v) for v in mine]
+    except (TypeError, ValueError):
+        return "not-integer"
+    if any(float(i) != v for i, v in zip(mine_i, mine)):
+        return "not-integer"
+    if mine_i == raw:
+        return "ascending"
+    if mine_i == list(reversed(raw)):
+        return "reversed-relative-to-clipboard"
+    return "no-exact-match"
+
+
 def extract(path: str):
     path = pathlib.Path(path)
     m = _load_manifest(path)
@@ -196,6 +367,7 @@ def extract(path: str):
 
     map_ids = _hmx.read_ids(_resolve(base, m["map_ids"])) if m.get("map_ids") else None
     specs_by_name = {t["name"]: t for t in map_ids["tables"]} if map_ids else {}
+    not_located_count = len(map_ids.get("not_located", [])) if map_ids else None
 
     # Only a unit NAME ("lambda", "%", BTDC degree sign) - map-ids.json itself
     # has no such field (it names kPa/kelvin/stored-code axis units, not a
@@ -221,13 +393,24 @@ def extract(path: str):
     level_counts = {
         "tables": {"expected": len(m["tables"]), "extracted": 0, "unknown": 0},
         "axes": {"expected": len(m["tables"]) * 2, "extracted": 0, "unknown": 0},
+        # Capture-set completeness (above) vs. calibration completeness
+        # (below) are DIFFERENT questions (E2.3 review, finding 3): this one
+        # is measured against map-ids.json's own independent list of every
+        # table it has located in the unlocked map, not against this
+        # manifest's own table list (which would be circular - "did I get
+        # everything I set out to get" is not "how much of the calibration
+        # exists"). None when map_ids itself is unavailable - that is a
+        # missing denominator, not a complete one (see envelope.py).
+        "calibration": {
+            "expected": len(map_ids["tables"]) if map_ids else None,
+            "extracted": 0, "unknown": 0,
+        },
     }
-    verified_cells = 0
-    checked_cells = 0
-    verified_tables = []
 
     nsp_for_compare = {}  # name -> cells in SCREEN order, for hm.compare() reuse
-    parsed_by_name = {}
+    exact_cell_results = []   # per table: dict for the exactIntegerCompare section
+    exact_axis_results = []
+    rounded_max_extra = {}    # name -> max_stored_extra from hm.compare()
 
     for t in m["tables"]:
         name = t["name"]
@@ -238,7 +421,6 @@ def extract(path: str):
             warnings.append(f"{name}: could not parse copy ({e})")
             level_counts["tables"]["unknown"] += 1
             continue
-        parsed_by_name[name] = parsed
 
         spec = specs_by_name.get(name)
         divide_by = spec["divide_by"] if spec else None
@@ -249,7 +431,20 @@ def extract(path: str):
                              f"{len(parsed['axis2_values'])} does not match "
                              f"map-ids.json's {spec['rows']}x{spec['cols']}")
 
-        converted_cells = ([[c / divide_by for c in row] for row in parsed["cells"]]
+        # Cell conversion (E2.3 review, finding 5): reuse Garage's own
+        # CONVERT dict by the name map-ids.json gives, not a private
+        # reimplementation limited to the one case this adapter met first.
+        convert_name = spec.get("convert") if spec else None
+        if spec is None:
+            conv_fn = None
+        elif convert_name in _hmx.CONVERT:
+            conv_fn = _hmx.CONVERT[convert_name]
+        else:
+            conv_fn = lambda v: v  # noqa: E731
+            warnings.append(f"{name}: convert name {convert_name!r} is not in "
+                             f"Garage's CONVERT table; cells left at divide_by "
+                             f"only, not fully converted")
+        converted_cells = ([[conv_fn(c / divide_by) for c in row] for row in parsed["cells"]]
                             if divide_by else None)
         if converted_cells is not None:
             # hm.compare() expects the "NSP copy" in engineering units, in
@@ -257,24 +452,63 @@ def extract(path: str):
             # Ctrl+A/Ctrl+C copy's nsp_copies() would have supplied.
             nsp_for_compare[name] = list(reversed(converted_cells))
 
-        col_unit_label = ((spec.get("axis_check") or {}).get("cols") or {}).get("units") \
-            if spec else None
-        axis2_convert = _AXIS_CONVERT.get(col_unit_label)
-        axis2_converted = ([axis2_convert(v) for v in parsed["axis2_values"]]
-                            if axis2_convert else None)
+        # Axis unit resolution (E2.3 review, finding 4): both axes resolved
+        # generically from map-ids.json's own axis_check labels, never
+        # assumed. An unrecognised or absent label stays "unknown" / raw-only.
+        axis1_label = _axis_label(spec, "rows")
+        axis2_label = _axis_label(spec, "cols")
+        axis1_conv = _AXIS_CONVERT.get(axis1_label)
+        axis2_conv = _AXIS_CONVERT.get(axis2_label)
+        axis1_converted = [axis1_conv(v) for v in parsed["axis1_values"]] if axis1_conv else None
+        axis2_converted = [axis2_conv(v) for v in parsed["axis2_values"]] if axis2_conv else None
+
+        # Exact, unrounded verification against the unlocked map's raw
+        # stored integers (E2.3 review, finding 1) - independent of, and
+        # stricter than, hm.compare()'s HALF-UP rounded check further below.
+        cell_exact = None
+        if unlocked_map is not None and spec is not None and shape_agrees:
+            raw_screen = _raw_stored_cells(unlocked_map, spec)
+            if raw_screen is not None:
+                mine_screen = list(reversed(parsed["cells"]))
+                try:
+                    mine_screen_i = [[int(v) for v in row] for row in mine_screen]
+                    exact_integers = all(float(v) == i for row, irow in
+                                          zip(mine_screen, mine_screen_i)
+                                          for v, i in zip(row, irow))
+                except (TypeError, ValueError):
+                    mine_screen_i, exact_integers = None, False
+                if exact_integers:
+                    total = spec["rows"] * spec["cols"]
+                    matched = sum(1 for i in range(spec["rows"]) for j in range(spec["cols"])
+                                  if mine_screen_i[i][j] == raw_screen[i][j])
+                    cell_exact = {"name": name, "cellsChecked": total, "cellsExactMatch": matched}
+                    exact_cell_results.append(cell_exact)
+
+        axis1_entry = _axis_entry_id(spec, "rows")
+        axis2_entry = _axis_entry_id(spec, "cols")
+        axis1_orientation = axis2_orientation = None
+        if unlocked_map is not None and spec is not None:
+            raw_axis1 = _raw_stored_axis(unlocked_map, axis1_entry, len(parsed["axis1_values"]))
+            raw_axis2 = _raw_stored_axis(unlocked_map, axis2_entry, len(parsed["axis2_values"]))
+            axis1_orientation = _match_orientation(parsed["axis1_values"], raw_axis1)
+            axis2_orientation = _match_orientation(parsed["axis2_values"], raw_axis2)
+            if axis1_orientation is not None or axis2_orientation is not None:
+                exact_axis_results.append({"name": name, "axis1ExactMatch": axis1_orientation,
+                                            "axis2ExactMatch": axis2_orientation})
 
         value = {
             "axisChannel1": parsed["axis1_channel"],
             "axisValues1Raw": parsed["axis1_values"],
             "axisChannel2": parsed["axis2_channel"],
             "axisValues2Raw": parsed["axis2_values"],
-            "axisValues2ConvertedPsiGaugeProvisional": axis2_converted,
             "tableUnitsRaw": parsed["table_units"],
             "cellsRaw": parsed["cells"],
             "cellsConverted": converted_cells,
             "divideBy": divide_by,
+            "convertName": convert_name,
             "rowOrder": "ascending (axisValues1[0] first); see adapter module docstring",
             "shapeAgreesWithMapIds": shape_agrees if spec else None,
+            "exactCellVerification": cell_exact,
         }
         items.append(CanonicalItem(
             id=f"table/{name}", level="tables", kind="axis-table",
@@ -285,19 +519,37 @@ def extract(path: str):
                      (f"shape mismatch against map-ids.json",),
         ))
         level_counts["tables"]["extracted"] += 1
+        if spec is not None:
+            level_counts["calibration"]["extracted"] += 1
         items.append(CanonicalItem(
             id=f"table/{name}/axis1", level="axes", kind="axis",
-            provenance="named", value={"channel": parsed["axis1_channel"],
-                                        "values": parsed["axis1_values"],
-                                        "unit": "RPM (as stored)"}))
+            provenance="named" if axis1_conv else "typed-unknown",
+            value={"channel": parsed["axis1_channel"],
+                   "behaviourRaw": parsed["axis1_behaviour"],
+                   "valuesRaw": parsed["axis1_values"],
+                   "valuesConvertedProvisional": (axis1_converted if axis1_label != "as stored" else None),
+                   "sourceUnitLabel": axis1_label,
+                   "exactMatchAgainstMap": axis1_orientation}))
         items.append(CanonicalItem(
             id=f"table/{name}/axis2", level="axes", kind="axis",
-            provenance="named" if axis2_convert else "typed-unknown",
+            provenance="named" if axis2_conv else "typed-unknown",
             value={"channel": parsed["axis2_channel"],
+                   "behaviourRaw": parsed["axis2_behaviour"],
                    "valuesRaw": parsed["axis2_values"],
-                   "valuesConvertedPsiGaugeProvisional": axis2_converted,
-                   "sourceUnitLabel": col_unit_label}))
+                   "valuesConvertedProvisional": (axis2_converted if axis2_label != "as stored" else None),
+                   "sourceUnitLabel": axis2_label,
+                   "exactMatchAgainstMap": axis2_orientation}))
         level_counts["axes"]["extracted"] += 2
+
+    level_counts["calibration"]["unknown"] = (
+        level_counts["calibration"]["expected"] - level_counts["calibration"]["extracted"]
+        if level_counts["calibration"]["expected"] is not None else 0)
+    if not_located_count:
+        warnings.append(f"map-ids.json also lists {not_located_count} table(s) "
+                         f"its own search never located in the unlocked map at "
+                         f"all; the true size of the full calibration is still "
+                         f"unknown (the .hdef table list was not opened), so "
+                         f"even that count is a lower bound, not a total")
 
     verification = None
     if unlocked_map is not None and map_ids is not None and nsp_for_compare:
@@ -306,6 +558,9 @@ def extract(path: str):
         checked_cells = sum(r["cells"] for r in relevant)
         verified_cells = sum(r["agree"] or 0 for r in relevant)
         verified_tables = [r["name"] for r in relevant if r["agree"] == r["cells"]]
+        rounded_max_extra = {r["name"]: r["max_stored_extra"] for r in relevant}
+        exact_cells_checked = sum(r["cellsChecked"] for r in exact_cell_results)
+        exact_cells_match = sum(r["cellsExactMatch"] for r in exact_cell_results)
         verification = {
             "scope": "cell-for-cell against the unlocked map.xml already "
                      "vendored in Garage for this car (parsers/"
@@ -313,16 +568,43 @@ def extract(path: str):
             "note": f"{verified_cells}/{checked_cells} cells from this "
                     f"adapter's clipboard-copy extraction, converted via "
                     f"map-ids.json's own divide_by, match the unlocked "
-                    f"map's decode exactly - an independent oracle this "
+                    f"map's decode exactly after HALF-UP rounding to the "
+                    f"copy's own decimals - an independent oracle this "
                     f"adapter did not itself decode the binary for.",
-            "tablesChecked": [r["name"] for r in relevant],
-            "cellsAgree": verified_cells,
-            "cellsChecked": checked_cells,
-            "fullyVerifiedTables": verified_tables,
+            "roundedCompare": {
+                "tablesChecked": [r["name"] for r in relevant],
+                "cellsAgree": verified_cells,
+                "cellsChecked": checked_cells,
+                "fullyVerifiedTables": verified_tables,
+                "maxStoredExtraByTable": rounded_max_extra,
+            },
+            "exactIntegerCompare": {
+                "note": "Raw stored integers (no divide_by, no rounding "
+                        "anywhere) compared directly against this adapter's "
+                        "raw CellValues/AxisValues - the stricter check "
+                        "E2.3's review asked for, independent of "
+                        "roundedCompare above.",
+                "cellsChecked": exact_cells_checked,
+                "cellsExactMatch": exact_cells_match,
+                "perTable": exact_cell_results,
+                "axesChecked": exact_axis_results,
+            },
         }
         if verified_cells < checked_cells:
             warnings.append(f"{checked_cells - verified_cells} cell(s) did not "
-                             f"match the unlocked map.xml decode")
+                             f"match the unlocked map.xml decode (rounded compare)")
+        if exact_cells_checked and exact_cells_match < exact_cells_checked:
+            warnings.append(f"{exact_cells_checked - exact_cells_match} cell(s) "
+                             f"did not match the unlocked map.xml decode exactly "
+                             f"(raw integer compare)")
+        bad_axes = [r for r in exact_axis_results
+                    if r["axis1ExactMatch"] not in (None, "ascending", "reversed-relative-to-clipboard")
+                    or r["axis2ExactMatch"] not in (None, "ascending", "reversed-relative-to-clipboard")]
+        if bad_axes:
+            warnings.append(f"{len(bad_axes)} table(s) had an axis breakpoint "
+                             f"that did not exactly match the unlocked map in "
+                             f"either orientation: "
+                             f"{[r['name'] for r in bad_axes]}")
 
     return items, level_counts, warnings, verification
 
@@ -338,4 +620,4 @@ def run(path: str) -> dict:
 register(AdapterManifest(
     adapter_id=ADAPTER_ID, adapter_version=ADAPTER_VERSION,
     formats=(".json",), method="application-driven (NSP clipboard copy)",
-    read_only=True, detect=detect, extract=extract))
+    read_only=True, detect=detect, extract=extract, identity=identity))

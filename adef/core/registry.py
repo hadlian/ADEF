@@ -22,6 +22,15 @@ class AdapterManifest:
     # None unless the adapter claims independent verification for this exact
     # run (see adef/core/envelope.py build_envelope's `verification` param).
     extract: Callable[[str], tuple]
+    # Optional: path -> a richer extraction-identity hash than the source
+    # file's own bytes, for an adapter whose real input spans companion
+    # files run_slice.py never sees directly (e.g. haltech_nsp_adapter.py's
+    # manifest + its per-table clipboard copies + map-ids.json). None (the
+    # default) means "identity is just sha256(source bytes)", unchanged from
+    # every adapter before this field existed - this is additive, not a
+    # per-manufacturer branch in run_slice.py (it calls the hook generically,
+    # never checking which adapter supplied it).
+    identity: Callable[[str], str] | None = None
 
 
 _REGISTRY: dict[str, AdapterManifest] = {}

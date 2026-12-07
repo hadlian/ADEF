@@ -12,10 +12,11 @@ application-driven, not a file parser — via a clipboard-copy command this
 project found and verified, cell-for-cell, against Garage's own evidence.
 
 **Status: E1 implemented and measured; E1.1 corrected and re-measured; E2
-in progress (first application-driven adapter demonstrated).** This is not
-a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
-what was built, what 20 measured tests (T1–T13, plus seven
-negative/mutation tests N1–N7) show, real bugs found and fixed along the
+in progress (application-driven adapter demonstrated, independently
+reviewed and corrected, Windows UI Automation investigated for E2.3).**
+This is not a finished framework. See **[REPORT.md](REPORT.md)** for the
+full account — what was built, what 22 measured tests (T1–T14, plus eight
+negative/mutation tests N1–N8) show, real bugs found and fixed along the
 way, places an engineering proposal's own "observed" facts didn't hold up
 under checking, and what was deliberately not attempted yet (time-series
 logs, further specification work, the rest of E2's objectives — see
@@ -35,8 +36,10 @@ adef/adapters/     6 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
-tests/run_tests.py T1–T13 + N1–N7, measured and printed, no framework
-fixtures/          one invented, non-automotive fixture for the synthetic adapter
+tests/run_tests.py T1–T14 + N1–N8, measured and printed, no framework
+fixtures/          one invented, non-automotive fixture for the synthetic
+                   adapter; one invented, non-sensitive Haltech NSP fixture
+                   (fixtures/haltech_nsp_synthetic/) for T14
 local/             real, application-captured evidence (Haltech NSP
                    clipboard copies) — git-ignored, machine-local; see below
 REPORT.md          the results note — read this first
@@ -63,7 +66,7 @@ git clone https://github.com/hadlian/Garage.git vendor/garage-snapshot
 cd vendor/garage-snapshot && git checkout c10fcb13383a873ff591b8ab302998dc2facc661
 cd ../..
 python -I adef/run_slice.py     # -> out/<adapter>/<sha256-prefix>.json
-python -I tests/run_tests.py    # T1-T13 + N1-N7
+python -I tests/run_tests.py    # T1-T14 + N1-N8
 ```
 
 `vendor/garage-snapshot/` and `out/` are git-ignored: the first because it is
@@ -79,9 +82,12 @@ The Haltech adapter (`adef/adapters/haltech_nsp_adapter.py`) needs real
 clipboard-copy text, which is not a Garage file and is not shipped here —
 see REPORT.md's Haltech NSP section for why, and `local/.gitignore` in
 spirit with `vendor/` and `out/`. `tests/run_tests.py`'s T13 and
-`run_slice.py` both skip it gracefully if absent (no failure on a machine
-that has not captured it). To recreate it against the Maserati calibration
-already in Garage:
+`run_slice.py` both skip it gracefully if absent (T13 reports SKIPPED, not
+a failure, on a machine that has not captured it) — T14 exercises the same
+adapter unconditionally against a committed, invented, non-sensitive
+fixture (`fixtures/haltech_nsp_synthetic/`), so the adapter's own
+correctness is still checked on every machine. To recreate the real
+evidence against the Maserati calibration already in Garage:
 
 ```
 local/haltech-nsp/maserati/maserati.nsp-axis-table-copies.json   (manifest)

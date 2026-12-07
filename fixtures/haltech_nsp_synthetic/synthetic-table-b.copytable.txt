@@ -1,0 +1,13 @@
+AxisChannel1: 3
+AxisBehaviour1: 1
+AxisValues1:	0
+
+AxisChannel2: 4
+AxisBehaviour2: 1
+AxisValues2:	50	150
+
+TableUnits: 2
+
+CellValues:
+
+690	1379

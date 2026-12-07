@@ -1,0 +1,14 @@
+AxisChannel1: 1
+AxisBehaviour1: 1
+AxisValues1:	0	1000
+
+AxisChannel2: 2
+AxisBehaviour2: 1
+AxisValues2:	1013	1703
+
+TableUnits: 1
+
+CellValues:
+
+100	110
+200	210

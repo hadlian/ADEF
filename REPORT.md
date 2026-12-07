@@ -527,15 +527,173 @@ surfaced this pass — everything above was resolved through NSP's own UI
 plus Garage's already-vendored evidence) are all deferred, not attempted.
 See `ENGINEERING_BACKLOG.md`.
 
-## 14. Reproduce
+## 14. E2.3 — independent review findings addressed; UI Automation investigated
+
+ChatGPT's independent review of commit `ebeaf18` (§13) raised 8 findings
+and set E2.3 (a whole configuration subtree, plus a Windows UI Automation
+feasibility check) as the next objective. This section covers both; no
+Garage, AEL or DSSS file was touched, and the Maserati's own source files
+are unchanged (T2 confirms).
+
+### 14.1 Review findings — resolved in `haltech_nsp_adapter.py` (v0.2.0) and `run_slice.py`
+
+1. **Exact, unrounded verification.** Garage's `compare()` HALF-UP-rounds
+   the map's decoded value to the copy's own decimal count before
+   comparing — adequate for confirming engineering-unit agreement, but not
+   as strong as possible. The adapter now ALSO runs its own stricter check:
+   `_raw_stored_cells()`/`_raw_stored_axis()` read the map's raw big-endian
+   int16/int32 bytes directly (mirroring, not reusing, `table()`'s own
+   unpack logic, but skipping its `/divide_by` and `convert` step), and
+   compares them to this adapter's own raw `CellValues`/`AxisValues`
+   integers — zero rounding anywhere, because both sides are the same
+   ECU-native integer. Axis breakpoints are checked too (`compare()` never
+   checked axes at all). Measured: **962/962 cells exact-integer match**,
+   same as the rounded compare, across all three tables; every axis
+   breakpoint matches exactly, in the "ascending" orientation (same
+   direction as the clipboard's own row-0-is-lowest convention) for every
+   axis checked this pass — the orientation is still *discovered*, not
+   assumed, per axis (`_match_orientation` tries both ways).
+2. **Companion-file hashes in extraction identity.** `AdapterManifest`
+   gained an optional `identity` hook (`adef/core/registry.py`); when an
+   adapter supplies one, `run_slice.py` uses it instead of the plain
+   source-bytes hash for both the dedup key and the output filename. The
+   Haltech adapter's `identity()` hashes the manifest plus every companion
+   file it actually reads (the three `.copytable.txt` files, `map_ids`,
+   `map_xml`) and combines them. **N8** proves it: changing one companion
+   file's bytes changes the identity even though the manifest file's own
+   bytes stay byte-identical.
+3. **Capture-set vs. calibration completeness.** A new `"calibration"`
+   coverage level compares the names actually captured against
+   map-ids.json's own independent list of every table it has *located* in
+   the unlocked map (50 tables for this car) — not against this adapter's
+   own manifest (which would be circular). Measured: **3/50**, so
+   `extractionStatus` now reads `"partial"`, not `"complete"` — exactly the
+   point. The map's own `not_located` list (28 more named tables it never
+   found storage for) is surfaced as an informational warning, explicitly
+   *not* folded into the denominator, because the true total the firmware
+   defines is still unknown (the `.hdef` is encrypted and was not opened) —
+   even 50+28=78 is a lower bound, not a total.
+4. **No more hardcoded RPM axis.** Both axes now resolve their unit label
+   generically from map-ids.json's own `axis_check.rows`/`.cols.units` for
+   the table by name (`_axis_label()`); an absent or unrecognised label is
+   left `"unknown"`/unconverted rather than guessed. `AxisBehaviour1`/`2`
+   (meaning still not established by any evidence) are now preserved on
+   each axis item instead of being parsed and discarded.
+5. **Other Garage `CONVERT` rules supported.** Cell conversion now calls
+   `haltech_map_xml.CONVERT[spec["convert"]]` directly (not a private
+   reimplementation), covering every named rule Garage defines, not just
+   the one `"kPa absolute (101.3) to psi gauge"` case this adapter met
+   first; an unrecognised `convert` name is warned about and left at
+   `divide_by` only. Raw cells (`cellsRaw`) stay independent of
+   `cellsConverted` either way.
+6. **SKIPPED, not PASS; synthetic fixtures.** `tests/run_tests.py`'s
+   `report()` now accepts a `status` override; `_exit_code_for()` fails
+   only on `"FAIL"`, never `"SKIPPED"` (**N4** extended to prove it). T13
+   now reports `SKIPPED` when `local/`'s real evidence is absent, instead
+   of `PASS`. A new, invented, non-sensitive, **committed**
+   `fixtures/haltech_nsp_synthetic/` (two small tables, one exercising a
+   non-null `convert`, one deliberately missing its row axis to exercise
+   the "unknown unit" fallback, plus a hand-built unlocked-map-equivalent
+   XML and a `not_located` entry) backs a new **T14**, which always runs —
+   this adapter's own correctness no longer depends on any machine having
+   captured real Maserati evidence.
+7. **Clipboard sync / active-table identification** — see §14.2.
+8. **Privacy-safe failure handling, end to end.** `run_slice.py`'s
+   `_process()` previously wrapped only `extract()`. `path.read_bytes()`
+   and `registry.for_path()` are now wrapped the same way (type-only
+   `errorType`, never the exception's message), and the new `identity()`
+   call is wrapped identically.
+
+### 14.2 Windows UI Automation — investigated against the live, offline NSP session
+
+Probed read-only, via PowerShell's built-in `System.Windows.Automation`
+(`UIAutomationClient`/`UIAutomationTypes` — no new dependency, no pip
+install) against the Maserati's `.nexmap` already open offline in NSP (no
+ECU connected; `Connect/Disconnect (currently disconnected)` confirmed in
+the toolbar). No click, keystroke, copy or paste was sent to NSP for this
+investigation — every result below came from reading element properties.
+
+**What IS exposed**, concretely confirmed:
+
+- The open table's grid is a genuine `DataGrid` control (`GridPattern` +
+  `TablePattern`), independent of any particular table. `GridPattern`
+  reports exact row/column counts (19x22 for Base Ignition Angle, matching
+  map-ids.json); each cell's `ValuePattern.Value` returns its *displayed*
+  text (confirmed cell (0,0) = `"34.0"`, exactly the on-screen value) —
+  this is a genuinely programmatic, non-pixel way to read a table's
+  **currently-displayed** cells, at **display precision only** (the same
+  limitation as the OLD Ctrl+A/Ctrl+C method, not the superior raw-integer
+  precision "Copy Entire Table" already provides — see §13's finding 2).
+  `TablePattern.GetColumnHeaders()` exposes axis-2's breakpoints as text
+  (e.g. `"-29.5"`); `GetRowHeaders()` returns 19 headers but they are
+  generic placeholders (`"Row 1"`..`"Row 19"`), **not** the RPM axis-1
+  values — where those are actually exposed (a separate pinned column,
+  outside `GridPattern`'s reported column range?) was not resolved this
+  pass.
+- The top-level page tabs (Main / Idle Control / Boost Control / ... ) are
+  real `TabItem` controls with `SelectionItemPattern` — genuinely
+  programmatically selectable, no pixel coordinates needed.
+- The bottom-left description panel (a `RichEdit`/`Document` control) is
+  readable via `ValuePattern.Value` and names the **currently active
+  page**, e.g. `"Ignition Tuning - BaseMinimum: -60.0, Maximum: 60.0The
+  amount of..."` (concatenated, but unambiguous) — confirmed to read back
+  exactly the page shown on screen. This is a concrete, low-cost,
+  non-pixel way to confirm *which page NSP currently has open* — directly
+  relevant to finding 7/the once-reproduced wrong-table anomaly, as a
+  before/after check around a clipboard copy.
+
+**What is NOT exposed**, equally concretely:
+
+- The left navigation tree — where every tuning table actually lives
+  (`Fuel Tuning > Target Lambda`, `Ignition Tuning > Base`, etc.) — is
+  entirely custom-drawn. Its containing pane has no `Tree`/`TreeItem`
+  children at all in the UI Automation tree (confirmed by walking its full
+  subtree and by an exhaustive `ControlType` scan of the whole window: no
+  `ControlType.Tree` exists anywhere). Programmatic, non-pixel tree-item
+  selection is therefore **not achievable via standard UI Automation** for
+  this NSP build — keyboard navigation (this project's existing
+  `Down`×N + `Return` method) or pixel coordinates remain necessary there.
+
+**Net assessment**: UI Automation is a real, concrete, zero-new-dependency
+capability for reading an *already-displayed* table's cells and axis-2
+programmatically, and for confirming which page is active without reading
+pixels — worth building on for a "read what's currently open, verify it is
+what we think it is" capability. It does **not**, on its own, remove the
+need for navigating the tree, and its cell precision is no better than the
+OLD method's. It does not replace "Copy Entire Table" as the accuracy
+source; it is a candidate complement for active-table verification and for
+cross-checking shape/column-axis independently of the clipboard. Not
+pursued further this pass (time-boxed); concrete next experiments are in
+`ENGINEERING_BACKLOG.md`.
+
+### 14.3 Measured result
+
+**22/22 tests pass** (T1–T14, N1–N8) with the real Maserati evidence
+present — T13 now honestly reports `extractionStatus="partial"` (3/50
+calibration coverage) rather than `"complete"`, and T14 (synthetic, always
+on) passes independent of any machine's local evidence. Confirmed
+separately that removing the local evidence makes T13 report `SKIPPED`
+(not `PASS`, not `FAIL`) with exit code 0, then restored it.
+
+### 14.4 What this pass did not attempt
+
+The Fuel Tuning subtree extraction beyond the three tables already
+captured, E2.4, E2.5, and a REA/Ghidra prompt (no specific limitation
+surfaced that reverse-engineering the `.hdef`/`.nexmap` container itself
+would resolve — everything above was answered through NSP's own UI
+Automation surface and Garage's already-vendored evidence). See
+`ENGINEERING_BACKLOG.md`.
+
+## 15. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF
 python -I adef/run_slice.py     # writes out/<adapter>/*.json + out/manifest.json
-python -I tests/run_tests.py    # T1-T13 + N1-N7, prints every measured number
+python -I tests/run_tests.py    # T1-T14 + N1-N8, prints every measured number
 ```
 
 The Haltech NSP table (T13) needs real evidence under `local/`, which is
 not shipped (git-ignored, same as `vendor/garage-snapshot/`) — see README's
-"Haltech NSP evidence" section for how to recreate it. Its absence does not
-fail the suite.
+"Haltech NSP evidence" section for how to recreate it. Its absence reports
+SKIPPED, not a failure (T14 exercises the same adapter unconditionally via
+a committed synthetic fixture).

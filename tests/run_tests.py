@@ -44,10 +44,16 @@ from parsers import motec_pdm as _pdm  # noqa: E402
 RESULTS = []
 
 
-def report(test_id, label, passed, measured):
-    RESULTS.append((test_id, label, passed, measured))
-    mark = "PASS" if passed else "FAIL"
-    print(f"[{mark}] {test_id}  {label}")
+def report(test_id, label, passed, measured, status=None):
+    """`status` lets a test report SKIPPED - distinct from PASS, and not a
+    failure either (E2.3 review, finding 6: missing evidence must be
+    reported as SKIPPED, not silently folded into PASS). Every existing
+    caller that does not pass `status` keeps its old PASS/FAIL behaviour
+    unchanged, derived from `passed` exactly as before."""
+    if status is None:
+        status = "PASS" if passed else "FAIL"
+    RESULTS.append((test_id, label, status, measured))
+    print(f"[{status}] {test_id}  {label}")
     print(f"       {measured}")
 
 
@@ -70,8 +76,16 @@ def _normalize_for_compare(v):
 
 def _load_envelope_for(adapter_id: str, path) -> dict:
     """Read the ACTUAL canonical JSON run_slice.py wrote for this file under
-    out/ - the real artifact, not a fresh in-memory adapter call."""
-    sha = sha256_file(path)
+    out/ - the real artifact, not a fresh in-memory adapter call. Mirrors
+    run_slice.py's own identity choice (E2.3 review, finding 2): an adapter
+    that supplies AdapterManifest.identity is keyed by that hash, not the
+    plain source-bytes hash, because that is what run_slice.py actually
+    named the output file with."""
+    manifest = registry.for_path(str(path))
+    if manifest is not None and manifest.identity is not None:
+        sha = manifest.identity(str(path))
+    else:
+        sha = sha256_file(path)
     out_path = ROOT / "out" / adapter_id / (sha[:16] + ".json")
     return json.loads(out_path.read_text(encoding="utf-8"))
 
@@ -592,7 +606,8 @@ def t10_output_privacy():
     # 3. every expected output must actually exist - a missing output is a
     #    failure path to catch, not something to pass silently.
     expected_adapters = {"motec-e35-shim", "maxxecu-save-shim",
-                          "hp-tuners-htt-shim", "synthetic-widget-shim"}
+                          "hp-tuners-htt-shim", "synthetic-widget-shim",
+                          "haltech-nsp-axis-copy-shim"}  # synthetic fixture always present
     if PDM_FILE.exists():
         expected_adapters.add("motec-pdm-shim")
     present_adapters = {d.name for d in out_dir.iterdir() if d.is_dir()}
@@ -682,44 +697,105 @@ def t12_consumer_usefulness():
 
 # --------------------------------------------------------------------- T13
 HALTECH_NSP_FILE = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-axis-table-copies.json"
+HALTECH_NSP_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_synthetic"
+                               / "synthetic.nsp-axis-table-copies.json")
 
 
 def t13_haltech_nsp_axis_copy():
-    """E2: the NEW application-driven adapter (haltech_nsp_adapter.py), read
-    from ADEF's ACTUAL written output under out/ (E1.1 item 8), not a fresh
-    extract() call. Real evidence under local/ is machine-local and
+    """E2/E2.3: the application-driven adapter (haltech_nsp_adapter.py),
+    read from ADEF's ACTUAL written output under out/ (E1.1 item 8), not a
+    fresh extract() call. Real evidence under local/ is machine-local and
     git-ignored (README's E2 reproduction instructions say how to recapture
-    it) - absent, this reports PASS with 0 tables checked rather than
-    failing a machine that has not captured it, the same way T10 treats an
-    absent PDM_FILE."""
+    it) - absent, this reports SKIPPED, not PASS (E2.3 review, finding 6:
+    T14 below is the always-on counterpart that needs no real evidence)."""
     if not HALTECH_NSP_FILE.exists():
         report("T13", "Haltech NSP axis-copy adapter: every captured table's "
-                      "shape matches map-ids.json and every cell agrees "
+                      "shape matches map-ids.json and every cell/axis agrees "
                       "exactly with Garage's own unlocked map.xml decode",
-                True, "no local/haltech-nsp evidence on this machine - "
-                      "skipped, not failed (see README)")
+                True, "no local/haltech-nsp evidence on this machine (see "
+                      "README; T14 runs unconditionally against a synthetic "
+                      "fixture instead)", status="SKIPPED")
         return
     env = _load_envelope_for("haltech-nsp-axis-copy-shim", HALTECH_NSP_FILE)
     c = env["content"]
     table_items = [i for i in c["items"] if i["kind"] == "axis-table"]
     shapes_agree = all(i["value"]["shapeAgreesWithMapIds"] for i in table_items)
     v = c["verification"] or {}
-    fully_verified = sorted(v.get("fullyVerifiedTables", []))
+    rounded = v.get("roundedCompare", {})
+    exact = v.get("exactIntegerCompare", {})
+    fully_verified = sorted(rounded.get("fullyVerifiedTables", []))
     expected_tables = sorted(i["id"].split("/", 1)[1] for i in table_items)
-    all_cells_agree = (v.get("cellsChecked", 0) > 0
-                       and v.get("cellsAgree") == v.get("cellsChecked"))
+    all_cells_agree = (rounded.get("cellsChecked", 0) > 0
+                       and rounded.get("cellsAgree") == rounded.get("cellsChecked"))
+    all_cells_exact = (exact.get("cellsChecked", 0) > 0
+                        and exact.get("cellsExactMatch") == exact.get("cellsChecked"))
     all_tables_verified = fully_verified == expected_tables
-    status_ok = c["extractionStatus"] == "complete" and not c["warnings"]
+    calibration_cov = c["coverage"].get("calibration", {})
+    # Capture-set completeness (every table THIS manifest named) is expected
+    # to be complete; calibration completeness (every table map-ids.json has
+    # actually located) is NOT, honestly, while only 3 of ~56 located tables
+    # have been captured (E2.3 review, finding 3) - that the overall status
+    # reads "partial" here is the correction working, not a regression.
+    status_honest = (c["extractionStatus"] == "partial"
+                      and calibration_cov.get("unknown", 0) > 0)
     ok = (len(table_items) == 3 and shapes_agree and all_cells_agree
-          and all_tables_verified and status_ok)
+          and all_cells_exact and all_tables_verified and status_honest)
     report("T13", "Haltech NSP axis-copy adapter: every captured table's "
-                  "shape matches map-ids.json and every cell agrees "
+                  "shape matches map-ids.json and every cell/axis agrees "
                   "exactly with Garage's own unlocked map.xml decode",
             ok, f"{len(table_items)} table(s): {expected_tables}; shapes "
-                f"agree: {shapes_agree}; cells agree: {v.get('cellsAgree')}/"
-                f"{v.get('cellsChecked')}; fully verified: {fully_verified}; "
+                f"agree: {shapes_agree}; rounded cells agree: "
+                f"{rounded.get('cellsAgree')}/{rounded.get('cellsChecked')}; "
+                f"exact-integer cells agree: {exact.get('cellsExactMatch')}/"
+                f"{exact.get('cellsChecked')}; fully verified: {fully_verified}; "
                 f"extractionStatus={c['extractionStatus']!r} "
+                f"(honestly partial - calibration coverage "
+                f"{calibration_cov.get('extracted')}/{calibration_cov.get('expected')}); "
                 f"warnings={c['warnings']}")
+
+
+# --------------------------------------------------------------------- T14
+def t14_haltech_nsp_synthetic_fixture():
+    """Always-on counterpart to T13 (E2.3 review, finding 6): exercises the
+    same adapter against an invented, committed, non-sensitive fixture
+    (fixtures/haltech_nsp_synthetic/), so this adapter's own correctness -
+    shape checks, map-ids.json CONVERT-name lookup (finding 5), the
+    unknown-axis-label fallback (finding 4), and exact-integer cell/axis
+    verification (finding 1) - is checked on every machine, never skipped."""
+    env = _load_envelope_for("haltech-nsp-axis-copy-shim", HALTECH_NSP_SYNTHETIC_FILE)
+    c = env["content"]
+    by_id = {i["id"]: i for i in c["items"]}
+    v = c["verification"] or {}
+    exact = v.get("exactIntegerCompare", {})
+    table_b_axis1 = by_id["table/Synthetic Table B/axis1"]
+    checks = [
+        ("both tables extracted, 0 unknown",
+         c["coverage"]["tables"]["extracted"] == 2 and c["coverage"]["tables"]["unknown"] == 0),
+        ("calibration coverage complete (2/2 located tables captured)",
+         c["coverage"]["calibration"]["extracted"] == 2
+         and c["coverage"]["calibration"]["unknown"] == 0),
+        ("overall extraction status complete", c["extractionStatus"] == "complete"),
+        ("not_located count surfaced as a warning, not silently dropped",
+         any("1 table(s)" in w for w in c["warnings"])),
+        ("Table B's convert name ('kPa gauge to psi') actually applied, not just divide_by",
+         round(by_id["table/Synthetic Table B"]["value"]["cellsConverted"][0][0], 3) == 10.008),
+        ("Table B axis1's unit (absent from map-ids.json) reported unknown, not guessed",
+         table_b_axis1["value"]["sourceUnitLabel"] is None
+         and table_b_axis1["provenance"] == "typed-unknown"),
+        ("all 6 cells exact-integer verified against the synthetic map, no rounding",
+         exact.get("cellsChecked") == 6 and exact.get("cellsExactMatch") == 6),
+        ("every present axis breakpoint exact-matched the synthetic map",
+         all(r["axis1ExactMatch"] in (None, "ascending")
+             and r["axis2ExactMatch"] == "ascending"
+             for r in exact.get("axesChecked", []))),
+    ]
+    ok = all(result for _, result in checks)
+    report("T14", "Haltech NSP adapter, synthetic fixture (always runs, no "
+                  "real evidence needed): shapes, CONVERT-name lookup, "
+                  "unknown-axis fallback and exact-integer verification all "
+                  "check out against a hand-built, committed map",
+            ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}"
+                           for label, result in checks))
 
 
 # ------------------------------------------------------- negative tests (N)
@@ -792,24 +868,30 @@ def n3_completeness_accounting_catches_dropped_count():
 
 
 def _exit_code_for(results) -> int:
-    return 1 if any(not passed for _, _, passed, _ in results) else 0
+    return 1 if any(status == "FAIL" for _, _, status, _ in results) else 0
 
 
 def n4_exit_code_reflects_failures():
     """Mutation test for item 9's own exit-code requirement: feed the exact
     helper main() uses a batch containing one deliberately-failing dummy
     result, confirm it returns nonzero, and confirm an all-passing batch
-    returns zero."""
-    failing_batch = [("X1", "dummy", True, "ok"), ("X2", "dummy", False, "boom")]
-    passing_batch = [("X1", "dummy", True, "ok"), ("X2", "dummy", True, "ok")]
+    returns zero. Also covers E2.3 review finding 6's own requirement on
+    this same helper: a SKIPPED result must NOT make the exit code nonzero
+    (skipped is "not checked", not "failed")."""
+    failing_batch = [("X1", "dummy", "PASS", "ok"), ("X2", "dummy", "FAIL", "boom")]
+    passing_batch = [("X1", "dummy", "PASS", "ok"), ("X2", "dummy", "PASS", "ok")]
+    skipped_batch = [("X1", "dummy", "PASS", "ok"), ("X2", "dummy", "SKIPPED", "no evidence")]
     code_fail = _exit_code_for(failing_batch)
     code_pass = _exit_code_for(passing_batch)
+    code_skip = _exit_code_for(skipped_batch)
     report("N4", "Negative test: the exit-code helper main() uses returns "
                  "nonzero when a batch contains a failure, zero when it "
-                 "doesn't",
-            code_fail != 0 and code_pass == 0,
+                 "doesn't, and zero when a result is SKIPPED rather than "
+                 "failed",
+            code_fail != 0 and code_pass == 0 and code_skip == 0,
             f"exit code with 1 failing dummy result: {code_fail}; "
-            f"exit code with 0 failing: {code_pass}")
+            f"exit code with 0 failing: {code_pass}; "
+            f"exit code with 1 skipped, 0 failing: {code_skip}")
 
 
 def n5_completeness_status_honors_unknown_denominators():
@@ -945,6 +1027,39 @@ def n7_extraction_failure_does_not_leak_source_name():
             f"secret in console output: {not clean_console}")
 
 
+def n8_identity_changes_with_companion_file():
+    """Mutation test for E2.3 review finding 2: haltech_nsp_adapter.py's
+    identity() must change when a companion file it actually reads changes,
+    even though the manifest file's own bytes stay byte-identical -
+    otherwise run_slice.py's dedup (keyed on this identity, finding 2's
+    whole point) would silently keep serving a stale output after a table
+    was re-captured."""
+    import shutil
+    import tempfile
+    from adef.adapters import haltech_nsp_adapter as _hnsp
+    src = ROOT / "fixtures" / "haltech_nsp_synthetic"
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        for f in src.iterdir():
+            shutil.copy(f, td / f.name)
+        manifest_path = td / "synthetic.nsp-axis-table-copies.json"
+        manifest_bytes_before = manifest_path.read_bytes()
+        id_before = _hnsp.identity(str(manifest_path))
+        companion = td / "synthetic-table.copytable.txt"
+        companion.write_text(companion.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        id_after = _hnsp.identity(str(manifest_path))
+        manifest_bytes_after = manifest_path.read_bytes()
+    manifest_unchanged = manifest_bytes_before == manifest_bytes_after
+    identity_changed = id_before != id_after
+    ok = manifest_unchanged and identity_changed
+    report("N8", "Negative test: the Haltech adapter's extraction identity "
+                 "changes when a companion file it reads changes, even "
+                 "though the manifest file's own bytes do not",
+            ok, f"manifest bytes unchanged: {manifest_unchanged}; "
+                f"identity before={id_before[:12]}... "
+                f"after={id_after[:12]}... (changed: {identity_changed})")
+
+
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
 
@@ -965,6 +1080,7 @@ def main():
     t11_revision_diff()
     t12_consumer_usefulness()
     t13_haltech_nsp_axis_copy()
+    t14_haltech_nsp_synthetic_fixture()
     n1_privacy_scan_catches_leaked_token()
     n2_round_trip_catches_corrupted_value()
     n3_completeness_accounting_catches_dropped_count()
@@ -972,14 +1088,17 @@ def main():
     n5_completeness_status_honors_unknown_denominators()
     n6_duplicate_scoped_to_adapter_identity()
     n7_extraction_failure_does_not_leak_source_name()
+    n8_identity_changes_with_companion_file()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")
-    for tid, label, passed, _ in RESULTS:
-        print(f"{tid}: {'PASS' if passed else 'FAIL'}")
-    failed = [tid for tid, _, passed, _ in RESULTS if not passed]
-    print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} tests passed. "
-          f"Failed: {failed or 'none'}")
+    for tid, label, status, _ in RESULTS:
+        print(f"{tid}: {status}")
+    failed = [tid for tid, _, status, _ in RESULTS if status == "FAIL"]
+    skipped = [tid for tid, _, status, _ in RESULTS if status == "SKIPPED"]
+    passed_count = len(RESULTS) - len(failed) - len(skipped)
+    print(f"\n{passed_count}/{len(RESULTS)} tests passed, {len(skipped)} "
+          f"skipped. Failed: {failed or 'none'}")
     sys.exit(_exit_code_for(RESULTS))
 
 

@@ -1,0 +1,10 @@
+{
+  "format": "haltech_nsp_axis_table_copies",
+  "about": "Invented, non-sensitive fixture - not a real car, not real Haltech data. Exercises haltech_nsp_adapter.py end to end (both tables' shapes, conversions and exact-integer checks are hand-verified against synthetic-map.xml below) on any machine, with no real NSP capture required. See ENGINEERING_BACKLOG.md / REPORT.md (E2.3).",
+  "map_ids": "synthetic-map-ids.json",
+  "map_xml": "synthetic-map.xml",
+  "tables": [
+    {"name": "Synthetic Table", "file": "synthetic-table.copytable.txt"},
+    {"name": "Synthetic Table B", "file": "synthetic-table-b.copytable.txt"}
+  ]
+}

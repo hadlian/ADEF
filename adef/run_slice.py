@@ -69,19 +69,48 @@ SYNTH_FILE = ROOT / "fixtures" / "sample.synthwidget"
 # REPORT.md section on how to recreate it). Optional: skipped, not an error,
 # on a machine that has not captured it.
 HALTECH_NSP_FILE = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-axis-table-copies.json"
+# Invented, non-sensitive, committed fixture mirroring the same manifest
+# shape - exercised on every machine regardless of whether real evidence was
+# captured locally (E2.3 review, finding 6).
+HALTECH_NSP_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_synthetic"
+                               / "synthetic.nsp-axis-table-copies.json")
 
 
 def _candidate_paths() -> list[pathlib.Path]:
     paths = (sorted(E35_DIR.rglob("*.e35")) + list(MAXX_FILES)
-             + [HTT_FILE, PDM_FILE, SYNTH_FILE, HALTECH_NSP_FILE])
+             + [HTT_FILE, PDM_FILE, SYNTH_FILE, HALTECH_NSP_FILE,
+                HALTECH_NSP_SYNTHETIC_FILE])
     return [p for p in paths if p.exists()]
 
 
 def _process(path: pathlib.Path, manifest: list, seen_outputs: dict) -> None:
-    data = path.read_bytes()
+    # Reading the candidate file, and asking the registry which adapter (if
+    # any) detects it, are both allowed to fail on a malformed real file
+    # (E2.3 review, finding 8: this adapter-selection step was wrapped only
+    # as far as extract() before - a detect() that reads and mis-parses a
+    # companion file, or an unreadable path, raised past here uncaught, with
+    # the same filename-in-message risk extract()'s own try/except already
+    # guards against below). Neither path has a source hash to report yet,
+    # so these are their own manifest status, not "extraction-failed".
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        manifest.append({"adapter": None, "sourceSha256": None, "outPath": None,
+                          "duplicateContent": False, "status": "read-failed",
+                          "errorType": type(exc).__name__})
+        print(f"{'(none)':20s} (unreadable) -> read failed ({type(exc).__name__})")
+        return
     source_sha256 = sha256_hex(data)
 
-    adapter_manifest = registry.for_path(str(path))
+    try:
+        adapter_manifest = registry.for_path(str(path))
+    except Exception as exc:
+        manifest.append({"adapter": None, "sourceSha256": source_sha256,
+                          "outPath": None, "duplicateContent": False,
+                          "status": "detect-failed", "errorType": type(exc).__name__})
+        print(f"{'(none)':20s} sha256:{source_sha256[:12]}... -> "
+              f"adapter detection failed ({type(exc).__name__})")
+        return
     if adapter_manifest is None:
         manifest.append({"adapter": None, "sourceSha256": source_sha256,
                           "outPath": None, "duplicateContent": False,
@@ -107,6 +136,24 @@ def _process(path: pathlib.Path, manifest: list, seen_outputs: dict) -> None:
         print(f"{adapter_manifest.adapter_id:20s} sha256:{source_sha256[:12]}... -> "
               f"extraction failed ({type(exc).__name__})")
         return
+
+    # Identity (E2.3 review, finding 2): an adapter whose real input spans
+    # companion files (e.g. haltech_nsp_adapter.py) supplies its own, richer
+    # identity hash here instead of the plain source-bytes hash - called
+    # generically (no per-adapter branch), and its own failure is reported
+    # the same privacy-safe way as a failed extract() above.
+    if adapter_manifest.identity is not None:
+        try:
+            source_sha256 = adapter_manifest.identity(str(path))
+        except Exception as exc:
+            manifest.append({
+                "adapter": adapter_manifest.adapter_id, "sourceSha256": source_sha256,
+                "outPath": None, "duplicateContent": False,
+                "status": "identity-failed", "errorType": type(exc).__name__,
+            })
+            print(f"{adapter_manifest.adapter_id:20s} sha256:{source_sha256[:12]}... -> "
+                  f"identity computation failed ({type(exc).__name__})")
+            return
 
     env = build_envelope(adapter_manifest.adapter_id, adapter_manifest.adapter_version,
                           source_sha256, items, level_counts, warnings,

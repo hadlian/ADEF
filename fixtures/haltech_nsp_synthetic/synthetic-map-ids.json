@@ -1,0 +1,44 @@
+{
+  "about": "Invented, non-sensitive fixture mirroring the real haltech-elite750-3.07.1-map-ids.json shape (same keys, same semantics), for deterministic testing of haltech_nsp_adapter.py without any real car data. Every value here was chosen so synthetic-map.xml's raw bytes agree with synthetic-table*.copytable.txt exactly - this is a hand-built cross-check fixture, not a capture of anything real.",
+  "firmware": "Synthetic fixture (not a real ECU)",
+  "hdef_md5": "",
+  "found_on": "invented for ADEF's own test fixtures, not found against any real NSP session",
+  "layout": "same convention as the real file: big-endian signed cells; divide_by then convert; 'reversed' rows_stored means the lowest axis row is stored first. Axes are int32 arrays in nearby entries.",
+  "tables": [
+    {
+      "name": "Synthetic Table",
+      "id": 1001,
+      "type": "int16",
+      "divide_by": 10,
+      "convert": null,
+      "rows": 2,
+      "cols": 2,
+      "row_stride": 2,
+      "rows_stored": "reversed",
+      "entry_bytes": 8,
+      "axis_check": {
+        "cols": {"entry": 1003, "units": "kPa absolute x10, shown in psi gauge"},
+        "rows": {"entry": 1002, "units": "as stored"}
+      }
+    },
+    {
+      "name": "Synthetic Table B",
+      "id": 2001,
+      "type": "int16",
+      "divide_by": 10,
+      "convert": "kPa gauge to psi",
+      "rows": 1,
+      "cols": 2,
+      "row_stride": 2,
+      "rows_stored": "as shown",
+      "entry_bytes": 4,
+      "note": "axis_check deliberately has no 'rows' entry, to exercise the unknown-axis-unit fallback (E2.3 review, finding 4) - a real single-row table's row axis is often not independently located either.",
+      "axis_check": {
+        "cols": {"entry": 2003, "units": "as stored"}
+      }
+    }
+  ],
+  "not_located": [
+    {"name": "Synthetic Table C", "why": "invented placeholder, never captured - tests the not_located informational count only"}
+  ]
+}
