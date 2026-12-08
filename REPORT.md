@@ -2949,6 +2949,48 @@ deliberately not in the instruction's list: it means a captured table was
 compared and DISAGREED — not a measurement-completeness category but an
 active red flag. FP Miata and Maserati both currently report 0.)
 
+### 25.30 Generics and Haltech CAN System subtrees checked live; a dirty-flag
+incident found and safely contained (2026-12-08 instruction, priorities 1/2)
+
+Continuing the same "Garage's inventory may not be exhaustive" check applied
+to Transmission (§25.27), two more FP Miata subtrees were walked live:
+
+- **Generics** — confirmed genuinely shallow, matching Garage's
+  `nsp-generics.json` exactly: a single overview page with four Generic
+  Sensor, four Generic Output, one Generic Timer and one Generic Channel
+  toggle items, all "Off". Clicking a toggle item (without changing its
+  value) shows only a description tooltip ("Enables Generic Sensor 1") in
+  NSP's own info panel, not a navigation to a child page — unlike
+  Transmission's `Function:` toggles, which did hide child pages. No new
+  calibration data exists here.
+- **Haltech CAN System** — a materially richer settings page than its one
+  tree entry suggests (Bus Selection port, a Haltech-dash checkbox, four
+  Wideband Controller Box DTC-severity dropdowns, two I/O Expander Box
+  DTC-severity dropdowns, a Dynometer selector, four Thermocouple Amplifier
+  Box DTC-severity dropdowns, and a Tyre Monitoring enable referencing the
+  already-known "Tyre Monitoring System - 4" CAN accessory), but every
+  field is a scalar/enum/checkbox — no numeric calibration table exists on
+  this page either. Confirms the settings-only conclusion for this subtree,
+  consistent with Electrical and CAN's own top-level pages (§25.27), but
+  not yet captured into a manifest since there is no numeric data to miss.
+
+**Incident, found and safely contained**: while navigating from Generics to
+Haltech CAN System, NSP's title bar unexpectedly gained an unsaved-changes
+marker (`F Prod Miata.e1000-3-01-2.nexmap*`) with no corresponding entry in
+NSP's own Undo stack (Edit > Undo was greyed out). The specific click that
+caused it could not be isolated after the fact — it was not a deliberate
+value edit, and the project's standing discipline never saves this working
+copy regardless, so the original source file on disk was never at risk.
+Per the explicit priority on preventing accidental calibration changes, the
+map was closed via File > Exit NSP > **Discard** (never Save) rather than
+continuing to navigate a document in an ambiguous state. This is a genuine,
+demonstrated reliability finding, not a hypothetical one: **NSP's own
+dirty-flag can be set by pure navigation/selection, with no corresponding
+Undo-stack entry** — meaning neither signal alone is trustworthy evidence
+of whether an actual value changed. Logged as a High-priority item in
+ENGINEERING_BACKLOG.md's "Capture Reliability and Automation Improvements"
+section.
+
 ## 26. Reproduce
 
 ```

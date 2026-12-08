@@ -112,10 +112,17 @@ safety check (`Confirm-NspFocus.ps1`, §25.19)** now guards every live
 navigation against both of this project's own capture-tooling incidents
 (a stray second NSP instance stealing focus; a composite overview page
 that toggles state on a click meant only to navigate). The remaining
-~13 Engine Functions tables (same already-proven shapes), Electrical,
-Transmission, Generics, Haltech CAN System, OBDII CAN System and Datalog
+~13 Engine Functions tables (same already-proven shapes), Generics,
+Haltech CAN System, OBDII CAN System and Datalog beyond its channel lists
 (settings/wiring-only — no numeric table data there, confirmed by
-checking) remain open for FP Miata. A structured Elite 750 vs. Elite 1000
+checking) remain open for FP Miata. (Electrical and CAN were re-checked
+live this round and ARE genuinely settings-only — but Transmission was
+NOT: five real calibration tables existed under its own `Function:`
+child pages that neither Garage's transcription nor this project's
+earlier analytical pass had found — §25.27. Don't read "settings/
+wiring-only" as a safe assumption for an unchecked subtree; it is a
+per-subtree finding, re-verified live each time, not a rule.) A
+structured Elite 750 vs. Elite 1000
 comparison is in §25.16. A concrete REA/Ghidra/Antigravity research
 question list, grounded in this project's own actual unresolved gaps, is
 in §25.18 — the actual handoff document is

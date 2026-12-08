@@ -262,6 +262,203 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   Rate` — `Capture-NspScalarPage.ps1` correctly refused it; the table
   adapter's clipboard copy worked instead).
 
+## Capture Reliability and Automation Improvements
+
+Consolidated 2026-12-08: Grok independently reviewed this project's
+Windows UI Automation approach; ChatGPT then reviewed Grok's
+recommendations against the actual committed capture scripts. Entries
+below are de-duplicated against what this backlog and REPORT.md already
+said, and marked by status — **DONE** (built and verified this round),
+**PARTIAL** (some real progress exists, not the full recommendation), or
+no mark (not yet started). A **demonstrated defect** is something that
+actually happened and was observed (an incident); a **potential risk** is
+a plausible failure mode nobody has yet triggered or confirmed. Preventing
+accidental calibration changes is this list's own standing immediate
+priority, ahead of every other item here — consistent with why focus
+verification (below) was built before anything else on this list.
+
+### High priority
+
+- **Integrate foreground-window and process-identity verification directly
+  into scripts that issue mouse or keyboard input.** **DONE** this round
+  (REPORT.md §25.26): `Capture-NspTable.ps1` and `Capture-NspScalarPage.ps1`
+  now call `GetForegroundWindow`/`GetWindowThreadProcessId` themselves,
+  immediately after `SetForegroundWindow`, and abort before any click/key
+  if the requested process doesn't actually have OS focus. Demonstrated
+  defect this addresses: a second NSP instance was spawned once because the
+  first wasn't actually OS-focused when a click was sent (§25.15) — not a
+  hypothetical.
+- **Replace the fixed `Down ×4` context-menu selection with verified
+  identification of the intended command where possible.** Not started.
+  `Capture-NspTable.ps1` still sends a fixed `{DOWN 4}{ENTER}` key sequence
+  to reach "Copy Entire Table (Including Axis Setup)", relying on that
+  menu item's position being structurally stable (confirmed unchanged
+  across every table/shape captured so far, including single-row tables —
+  not merely assumed). A verified alternative would read the open context
+  menu's own items via UI Automation (`MenuItem` controls, if NSP's
+  right-click menu exposes any — not yet checked) and select by matched
+  Name rather than by position. Potential risk, not yet a demonstrated
+  defect: no capture has yet selected the wrong menu item in practice.
+- **Strengthen clipboard validation beyond sequence-number freshness**,
+  including source ownership where determinable, expected payload
+  structure, table identity and axis signatures. **PARTIAL**: sequence-
+  number freshness (`GetClipboardSequenceNumber`) and payload-structure
+  checks (`AxisValues1`/`AxisValues2` breakpoint counts against
+  `-ExpectedAxis1Count`/`-ExpectedAxis2Count`, when supplied) already exist
+  in `Capture-NspTable.ps1`. Not yet done: clipboard **source/owner**
+  verification (Win32 `GetClipboardOwner` compared against the NSP
+  process, so a capture can tell a stale copy from an unrelated
+  application's clipboard write from a genuine NSP copy, not just "did the
+  sequence number change at all") and a **table-identity/axis-signature**
+  check beyond raw breakpoint counts (e.g. the axis values themselves, not
+  just how many there are) — this second piece overlaps with `tools/
+  reconcile_garage_evidence.py`'s own shape+ratio check, but that runs
+  later, in Python, after the fact, not as an immediate PowerShell-side
+  gate before the file is even written.
+- **Improve composite-control field identity and label attribution.**
+  **PARTIAL**: the ListBox case is fully solved this round (position-based
+  labelling, explicitly marked as a heuristic, cross-checked against each
+  group's own on-screen counter — REPORT.md §25.25). Three further
+  composite-control shapes were found and documented this round but not
+  yet captured or adapted (REPORT.md §25.28): dynamic condition-builder
+  pages (every row's comparison-operator ComboBox shares one generic "is"
+  label, with no positional disambiguation, and the per-row channel-select
+  control and numeric value field aren't reached by the existing capture
+  at all), a grid-of-ComboBoxes page, and button-triggered calibration
+  controls (out of scope — they require a live ECU connection). Extending
+  capture to the condition-builder shape specifically would need to walk
+  rows by position, the same technique the ListBox fix already
+  established, rather than relying on control Name alone.
+- **Improve enumeration of hidden and dynamically generated configuration
+  pages.** **PARTIAL**: this round's live Transmission subtree sweep
+  (REPORT.md §25.27) found Garage's own transcription had not walked into
+  five `Function:`-toggle child pages that turned out to hold real,
+  previously-uncaptured calibration tables — a demonstrated instance of
+  exactly this problem, not a hypothetical. The underlying capability gap
+  is unchanged, though: there is still no general, automated way to
+  enumerate "every child page a `Function:` toggle might expose" short of
+  manually opening each one and checking — the nav tree itself remains not
+  UI-Automation-addressable (see "Windows UI Automation" above), so this
+  stays a live, visual, per-subtree sweep, not a programmatic enumeration.
+- **Strengthen active-page identification when NSP displays a focused
+  control's tooltip instead of the page title.** Already a known,
+  disclosed issue, not new: see "Deferred improvements" below (the
+  Ignition Tuning/Ignition System "hybrid" group+content pages finding) —
+  a demonstrated defect, worked around pragmatically (matching
+  `-ExpectedPageSubstring` against the focused control's own tooltip text
+  instead of a fixed page title) but not fixed at the root. Not
+  re-investigated this round; consolidated here rather than duplicated.
+- **NSP's own unsaved-changes flag is not trustworthy evidence of whether a
+  value actually changed, in either direction.** **Demonstrated defect**,
+  found this round (REPORT.md §25.30): while navigating FP Miata's
+  Generics/Haltech CAN System subtrees, NSP's title bar unexpectedly showed
+  an unsaved-changes marker with no corresponding entry in NSP's own Undo
+  stack (Edit > Undo was greyed out) — meaning the dirty flag can be set by
+  pure navigation/selection (a false positive for "something changed"), and
+  conversely an empty Undo stack cannot be fully trusted to prove nothing
+  changed either (not every control's edit may be undoable). No source file
+  was at risk, since this project's working copies are never saved
+  regardless (§25.30's own resolution: File > Exit NSP > Discard), but this
+  directly affects the priority on preventing accidental calibration
+  changes during live navigation. Not yet investigated: whether the dirty
+  flag can be read via UI Automation (e.g. the title bar's own Name
+  property) and checked as a precondition/postcondition around navigation
+  clicks, the same discipline already applied to focus and active-page
+  verification.
+
+### Medium priority
+
+- **Replace fixed delays with bounded, condition-based waits.** Not
+  started. Every capture script currently uses fixed `Start-Sleep`
+  durations (e.g. 300ms after `SetForegroundWindow`, 400ms after a
+  right-click) rather than polling for the actual condition (window
+  foregrounded, menu open, clipboard changed) with a timeout. Potential
+  risk, not yet a demonstrated defect: no capture has yet failed from a
+  slow machine or a slower-than-expected NSP response in practice, but a
+  fixed delay is inherently a guess at a system-dependent constant.
+- **Retry read-only operations safely without blindly repeating input
+  commands.** Not started. Relevant mainly to the diagnostic/probe scripts
+  (`Get-NspActivePage.ps1`, `Confirm-NspFocus.ps1`, the `Probe-*.ps1`
+  family) which send no input at all and so could safely retry a flaky
+  read; the capture scripts themselves (`Capture-NspTable.ps1` etc.) send
+  real input (a right-click, keystrokes) and must NOT be blindly retried
+  without re-verifying focus/page identity first each time, which the
+  existing exit-code-per-failure-reason design already supports (a caller
+  can re-run the whole script, which re-checks everything, rather than
+  retrying a sub-step) — but no caller currently does this automatically.
+- **Standardize PowerShell STA execution where required for clipboard
+  operations.** Not started/not yet confirmed necessary. `System.Windows.
+  Forms.Clipboard` (used by `Capture-NspTable.ps1`) classically requires
+  an STA thread; this project's scripts are invoked via `powershell -File`
+  from a interactive console, which defaults to STA, and no clipboard
+  failure attributable to apartment state has been observed — but this has
+  not been explicitly verified (e.g. `[System.Threading.Thread]::
+  CurrentThread.GetApartmentState()`), and a caller invoking these scripts
+  a different way (a background job, a non-default host) could hit this
+  silently. Potential risk, not a demonstrated defect.
+- **Detect process privilege-level mismatches; prefer normal non-elevated
+  execution.** Not started. If NSP were ever run elevated while the
+  capture script runs as a standard user (or vice versa), Windows UIPI
+  would silently block input between the two with no clear error from
+  this project's own scripts. Not currently checked. This project's own
+  NSP session has always run non-elevated so far; no instance of this
+  failure mode has been observed.
+- **Investigate DPI awareness and test display scaling at 100%, 125% and
+  150%.** Not started. All capture work to date has used whatever scaling
+  this project's own development machine happened to be set to at the
+  time (not recorded/pinned); UI Automation's `BoundingRectangle` values
+  are generally DPI-aware (reported in physical pixels regardless of
+  scaling) so the *existing* scripts likely degrade gracefully, but this
+  has not been deliberately tested across scaling factors, only assumed
+  from how UI Automation is documented to behave.
+- **Add negative tests for lost focus, stale clipboard content, incorrect
+  page identity, unexpected menu structure and malformed capture data.**
+  **PARTIAL**: "malformed capture data" already has real coverage at the
+  Python/parser layer — N9/N10/N11 (`tests/run_tests.py`) specifically
+  test malformed/edge-case clipboard-text and scalar-snapshot shapes being
+  correctly rejected or correctly accepted. "Lost focus," "stale clipboard
+  content" (beyond the sequence-number check itself), "incorrect page
+  identity" and "unexpected menu structure" have NO automated test
+  coverage at all — these are live PowerShell-script behaviors against a
+  real NSP window, and this project has no harness for driving or mocking
+  a Windows UI Automation target in an automated test (every verification
+  of these paths so far has been a manual, live, one-off check during a
+  capture session, documented in REPORT.md as it happened — e.g. §25.26's
+  live re-test of the focus check). Building such a harness (a fake/mock
+  `AutomationElement` tree, or a scripted decoy window) is a real,
+  unstarted piece of work, not a small addition.
+
+### Research opportunities
+
+- **Evaluate local open-weight vision models for identifying custom-drawn
+  navigation-tree items, menus and composite controls.** Not started.
+  Directly relevant to the one capability gap UI Automation itself cannot
+  close (the nav tree is entirely custom-drawn with no addressable
+  `Tree`/`TreeItem` control — see "Windows UI Automation" above): a vision
+  model reading a screenshot could in principle identify and locate a tree
+  leaf by its rendered text, where UI Automation's own property tree
+  cannot. Unexplored; no local open-weight vision model has been evaluated
+  against this project's own NSP screenshots.
+- **Evaluate OCR as a complementary extraction method.** Not started as
+  its own effort — but see "OCR/vision and disabled/hidden-function
+  enumeration" below (Deferred improvements): UI Automation was
+  investigated instead and answered a meaningful part of what OCR might
+  have been needed for, more cheaply, for the specific problems tackled so
+  far. OCR remains genuinely unexplored for the problems UI Automation
+  cannot solve (the nav tree, custom-drawn composite controls).
+- **Investigate deterministic navigation and batch capture that do not
+  require continuous commercial AI assistance.** Not started. Every
+  capture to date has been driven interactively, with a human or an AI
+  agent choosing which tree leaf to click next and which capture script to
+  run. A deterministic batch mode (e.g. a scripted list of tree-search
+  queries + expected-page-substrings + output paths, run unattended) is
+  possible in principle given what this project's tooling already proves
+  works (the search box is UI-Automation-addressable; only the final
+  leaf-selection click is not) but has not been built — the remaining
+  blocker is specifically the final click-the-filtered-result step, which
+  still has no non-pixel addressing method (see "Windows UI Automation"
+  above, confirmed three independent ways).
+
 ## Proposed experiments, not yet run
 
 - **A deliberate, wider search for a genuinely conditional configuration
@@ -366,12 +563,18 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   own evidence puts these in the F4 function list rather than its Sensors
   file, so they would need `nsp-functions.json` (already partly used for
   O2 Control/Transient Throttle, §17) as their reconciliation source.
-- **Datalog's 7-channel selection list is confirmed by Garage's
+- **Maserati's Datalog channel selection list is confirmed by Garage's
   transcription but not independently re-verified by this project's own
-  capture** (REPORT.md §24.1): `Capture-NspScalarPage.ps1` only reads
-  Edit/ComboBox/CheckBox controls, and the channel list is a ListBox,
-  outside what the script recognises today. A fix would add ListBox/
-  `SelectionPattern` support to the capture script.
+  capture** (REPORT.md §24.1) — unchanged by this round's work:
+  `Capture-NspScalarPage.ps1` only reads Edit/ComboBox/CheckBox controls,
+  so a ListBox-shaped list was outside what it recognised. The capability
+  gap itself is now closed in general (`Capture-NspListBoxes.ps1` +
+  `haltech_nsp_listbox_adapter.py`, built and independently verified
+  against FP Miata's own Datalog list — REPORT.md §25.21/§25.25), but it
+  has not yet been run against the Maserati session specifically to
+  re-verify this entry's own claim. Re-running it there, and comparing
+  against Garage's existing 7-channel transcription, is a small, specific
+  follow-up, not a new capability.
 - **`Single Wideband Box`, a device listed in the nav tree outside the
   Elite 750 ECU's own root node, was deliberately not captured**
   (REPORT.md §24.2) - it is a separate device's own project page (one
