@@ -57,8 +57,26 @@ subtree). Still open: Generics' 21 hidden child pages and Sensors' own
 Filter/Diagnostics sub-pages were deliberately left to Garage's own
 already-thorough evidence rather than re-captured (REPORT.md §24.1/§19.4),
 and E2.5 (a second vehicle, cross-model) has not been attempted.**
+**E2.5 is now under way: the Haltech adapters generalize to a second
+vehicle/ECU/firmware (FP Miata, Elite 1000 V3.01.2) with zero code change**
+— only a new, car-named manifest under `local/haltech-nsp/fp-miata/`
+(REPORT.md §25.1). 11 axis tables (including Base Fuel 19×21 and Base
+Ignition Angle 19×20 — genuinely different shapes from Maserati's
+19×16/19×22) and a 74-field Sensors-overview scalar page are captured;
+since this car has no unlocked map.xml at all (deleted, not in the pinned
+Garage snapshot), the adapter honestly reports no exact-integer
+verification claim (`{"scope": "none-supplied"}`) rather than fabricating
+one. `tools/reconcile_garage_evidence.py`'s former Maserati-only hardcoding
+(fixed paths, fixed `NAME_MAP`) is now a per-car `CARS` registry (REPORT.md
+§25.4) — re-verified to reproduce Maserati's exact pre-refactor numbers (50
+confirmed, 0 mismatch). Against FP Miata's own Garage evidence: 8
+confirmed (including 2 via a new, generic `table_known_conversion` check
+that reuses an already-established Haltech conversion rule rather than
+fitting one — REPORT.md §25.4/§25.6), 2 path-only, 1 inconclusive, 0
+mismatch, 0 no-ground-truth. Section 6's fuller FP Miata subtree expansion
+has not yet been attempted. E2 is not tagged complete.**
 This is not a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
-what was built, what 28 measured tests (T1–T17, plus eleven
+what was built, what 31 measured tests (T1–T20, plus eleven
 negative/mutation tests N1–N11) show, real bugs found and fixed along the
 way, places an engineering proposal's own "observed" facts didn't hold up
 under checking, and what was deliberately not attempted yet (time-series
@@ -82,7 +100,7 @@ adef/adapters/     7 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
-tests/run_tests.py T1–T17 + N1–N11, measured and printed, no framework
+tests/run_tests.py T1–T20 + N1–N11, measured and printed, no framework
 tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
                    drive the live, offline NSP session via UI Automation +
                    Win32 (bring the window forward, read the active page,
@@ -92,8 +110,10 @@ tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
                    the "Haltech NSP evidence" section below
 tools/reconcile_garage_evidence.py  cross-checks ADEF's captured tables
                    against Garage's own independent OLD-method evidence
-                   (shape + implied divide_by, not a name alias) — REPORT.md
-                   §17.1; run by T17
+                   (shape + implied divide_by, not a name alias) for
+                   whichever car is named (a per-car CARS registry, not a
+                   hardcoded single car — REPORT.md §25.4); run by T17
+                   (Maserati) and T20 (FP Miata)
 fixtures/          one invented, non-automotive fixture for the synthetic
                    adapter; two invented, non-sensitive Haltech NSP fixtures
                    (fixtures/haltech_nsp_synthetic/ for T14,
@@ -125,7 +145,7 @@ git clone https://github.com/hadlian/Garage.git vendor/garage-snapshot
 cd vendor/garage-snapshot && git checkout c10fcb13383a873ff591b8ab302998dc2facc661
 cd ../..
 python -I adef/run_slice.py     # -> out/<adapter>/<sha256-prefix>.json
-python -I tests/run_tests.py    # T1-T17 + N1-N11
+python -I tests/run_tests.py    # T1-T20 + N1-N11
 ```
 
 `vendor/garage-snapshot/` and `out/` are git-ignored: the first because it is
@@ -142,10 +162,11 @@ clipboard-table shim, and `adef/adapters/haltech_nsp_scalar_adapter.py`,
 the UI-Automation scalar/enum/checkbox shim) need real evidence captured
 against a live NSP session, which is not a Garage file and is not shipped
 here — see REPORT.md's Haltech NSP sections for why, and `local/.gitignore`
-in spirit with `vendor/` and `out/`. `tests/run_tests.py`'s T13/T15/T17 and
-`run_slice.py` both skip the real-evidence path gracefully if absent (T13/
-T15/T17 report SKIPPED, not a failure, on a machine that has not captured
-anything) — T14/T16 exercise the same two adapters unconditionally against
+in spirit with `vendor/` and `out/`. `tests/run_tests.py`'s T13/T15/T17
+(Maserati) and T18/T19/T20 (FP Miata, E2.5), plus `run_slice.py` itself,
+all skip the real-evidence path gracefully if absent (reported SKIPPED,
+not a failure, on a machine that has not captured anything, car by car)
+— T14/T16 exercise the same two adapters unconditionally against
 committed, invented, non-sensitive fixtures (`fixtures/
 haltech_nsp_synthetic/`, `fixtures/haltech_nsp_scalar_synthetic/`), so both
 adapters' own correctness is still checked on every machine.

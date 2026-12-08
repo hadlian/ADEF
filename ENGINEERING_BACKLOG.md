@@ -86,14 +86,24 @@ REPORT.md keeps the history, this file doesn't need to.
   conditional-page accounting. Needs the F4 function list (already read for
   the OLD copy method, `nsp-functions.json` in Garage) cross-referenced
   against what the new copy method can reach.
-- **E2.5 — FP Miata (Elite 1000, firmware 3.01.2), cross-model.** Not
-  attempted at all this pass. Existing Garage research for this car (37
-  located tables, 1,692 agreeing cells, 50 agreeing axes, 13 not located)
-  used the OLD copy method only — redoing even a few of its tables with
-  "Copy Entire Table" would show whether the new method, the row-order
-  finding, and the per-table-channel-id finding all generalize across
-  firmware versions, or are specific to the 750/V3.07.1 build checked so
-  far.
+- **E2.5 — FP Miata (Elite 1000, firmware 3.01.2), cross-model.** Under
+  way (REPORT.md §25). Confirmed generalized with zero adapter code
+  change: 11 axis tables + a 74-field scalar page captured and processed
+  through the same `adef/run_slice.py`/adapters as Maserati, shape
+  agreement and (where a conversion rule is already independently known)
+  cell-level agreement confirmed against this car's own Garage evidence
+  (8 confirmed, 2 path-only, 1 inconclusive, 0 mismatch — §25.5).
+  `tools/reconcile_garage_evidence.py` generalized to a per-car `CARS`
+  registry (§25.4), re-verified not to change Maserati's own 50/0 result.
+  Still open, not yet attempted: the fuller subtree expansion (Fuel
+  Tuning/Ignition Tuning/Engine Configuration/Sensors/Engine Functions/
+  Vehicle Functions/Electrical/Transmission/CAN/Datalog/hidden-functions
+  beyond the 11+1 pages captured so far); the "stored x10" axis-unit label
+  on this car's Base Fuel/Base Ignition Angle column axes remains raw/
+  unconverted pending a second independent data point (§25.8); whether
+  the row-order and per-table-channel-id findings generalize was not
+  specifically re-tested beyond what the 11 captured tables already show
+  (no contradiction found).
 - **OCR/vision and disabled/hidden-function enumeration** (named in the
   E2.1 objective list) — not investigated; UI Automation (below) was
   investigated instead and answered part of this list more cheaply.

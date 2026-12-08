@@ -1920,16 +1920,244 @@ pages already found in earlier subtrees (Fuel Tuning's Stage 2 and
 per-injector Dead Time pages, §18; Engine Functions' Generic Idle Up 1-4,
 §20; Vehicle Functions' Launch Control, §21) rather than repeated here.
 
-## 25. Reproduce
+## 25. E2.5 — Haltech cross-model validation and generalization (FP Miata)
+
+### 25.1 Primary objective and what it demonstrates
+
+E2.4 proved the Haltech adapters against one car (Maserati Biturbo, Elite
+750 firmware V3.07.1). E2.5's primary question: do they generalize to a
+**second, different** Haltech ECU and firmware — FP Miata, Elite 1000
+V3.01.2 — without modifying application code to switch between them, per
+the engineering objective's own wording. This matters because a capability
+proven on one car's data could still secretly depend on that car's own
+table shapes, units or navigation structure, baked into the code rather
+than read from evidence at run time.
+
+**Result: yes, with one real piece of hardcoding found and fixed, and zero
+changes needed in either Haltech adapter itself.** `adef/adapters/
+haltech_nsp_adapter.py` (both the axis-table and scalar-page shims) already
+resolved every per-table fact — shape, `divide_by`, `convert` name, axis
+units — from `map-ids.json` **by table name**, never from a hardcoded
+Maserati value; it also already handled an absent `map_xml` key gracefully
+(skips exact-integer verification rather than failing), which turned out to
+be exactly what FP Miata needed, since **FP Miata has no unlocked map.xml
+at all** — Garage's own earlier version had one but it was deleted and is
+not present in the pinned `c10fcb13383a873ff591b8ab302998dc2facc661`
+snapshot (confirmed by directory listing, not assumed from the engineering
+objective's own text).
+
+The one genuine hardcoding found was in `adef/run_slice.py`'s corpus
+selection (not adapter dispatch): `_candidate_paths()` pointed at one fixed
+`local/haltech-nsp/maserati/*.json` pair. Fixed by replacing it with
+`_haltech_nsp_manifests()`, which globs `local/haltech-nsp/*/*.nsp-axis-
+table-copies.json` and `*/*.nsp-scalar-pages.json` across every vehicle
+directory present — adding a car is dropping its own manifest under its
+own `local/haltech-nsp/<car>/` directory, never an edit to this file.
+
+### 25.2 FP Miata evidence captured
+
+Against `F Prod Miata.e1000-3-01-2.nexmap` (opened as a working copy from
+Garage's own vendored path, offline, no ECU connected — identical safe-
+discipline pattern as every Maserati session), captured with the same,
+unmodified `tools/haltech_nsp_capture/` scripts:
+
+- 11 axis tables: Base Fuel (19×21), Base Ignition Angle (19×20), Fuel
+  Cranking, Ignition Dwell Time, Fuel Coolant Temperature Correction,
+  Fuel Air Temperature Correction, Transient Throttle Fuel Enrichment
+  Rate/Sync Amount/Async Amount/Ignition Correction, Oil Pressure Minimum.
+- 1 scalar page: Sensors overview (74 checkbox fields — FP Miata enables a
+  different, larger sensor complement than Maserati's 57-field overview:
+  Throttle Position, Manifold Pressure, Oil Pressure, Fuel Pressure, Intake
+  Air Temp, Coolant Temp Bias, Oil/Coolant Temperature, Wideband O2, EGT 1,
+  ECU Temperature, Transmission Oil Temperature).
+
+Base Fuel's 19×21 and Base Ignition Angle's 19×20 are confirmed, live-
+captured shapes — genuinely different from Maserati's 19×16/19×22, exactly
+the structural difference the engineering objective's own text anticipated
+from Garage's prior research. Both manifests (`local/haltech-nsp/fp-miata/
+fp-miata.nsp-axis-table-copies.json` and `...nsp-scalar-pages.json`)
+deliberately omit `map_xml` rather than pointing it at a missing file, so
+the adapter's own optional-companion-file handling skips exact-integer
+verification cleanly instead of erroring.
+
+A recurring quirk already documented for Maserati (§15.1, §17.7) reappeared
+unchanged: the automation panel sometimes names the active page by its
+tree-path or a focused control's tooltip rather than the page's own
+on-screen title (e.g. `"Ignition Tuning - Base"`, `"Corrections - Coolant
+Temp Correction"`, `"Enrich - Enrich Rate"`) — read from the script's own
+ACTIVE PAGE MISMATCH error and retried, no data lost, no code change
+needed.
+
+### 25.3 Honest verification given no map.xml — measured
+
+Running `python -I adef/run_slice.py` against both cars' manifests at once
+(generalized `_haltech_nsp_manifests()` picks up both without any option or
+switch) produces, for FP Miata's envelope:
+
+- `coverage.tables`: 11/11 extracted (every table this manifest named).
+- `coverage.calibration`: 10/37 extracted, 27 unknown (map-ids.json's own
+  located-table count; the 11th captured table, Transient Throttle
+  Ignition Correction, is in map-ids.json's `not_located` list — "all
+  zeros: its values match 649 entries" is map-ids.json's own stated
+  reason — so it is honestly `typed-unknown`, not forced into a false
+  match).
+- Every one of the 10 "named" tables' shape agrees with map-ids.json
+  exactly (`shapeAgreesWithMapIds: true`), including Base Fuel's 19×21 and
+  Base Ignition Angle's 19×20.
+- `verification`: **not exact-integer, not even rounded-compare** —
+  `{"scope": "none-supplied", "note": "This adapter did not claim
+  independent verification for this run..."}`. This is the envelope
+  core's own existing, generic fallback (`adef/core/envelope.py`, unchanged
+  by E2.5) for an adapter that returns `verification=None` — exactly
+  satisfying the engineering objective's explicit instruction: do not
+  assume new exact-integer verification is available, and do not claim it,
+  without obtaining it. Nothing here was added to make this honest; the
+  manufacturer-blind core already refused to fabricate a claim once the
+  adapter correctly reported it had nothing to verify against.
+- `extractionStatus`: `"partial"` — correctly, since calibration coverage
+  is 10/37.
+
+Maserati's own envelope, produced in the exact same run, is unchanged: 68
+tables, `roundedCompare` 1226/1226, `exactIntegerCompare` 1226/1226, 8
+fully-verified tables — identical to every number E2.4 already reported.
+
+### 25.4 Generalizing `tools/reconcile_garage_evidence.py`
+
+This script (not an adapter — ADEF's own second-source cross-check against
+Garage's independently human-read evidence) was the one place in the
+codebase that still had fixed Maserati paths and a Maserati-only
+`NAME_MAP` baked directly into `main()`. Generalized to a `CARS` registry:
+each car names its own Garage source files (by kind: `fuel`, `ignition`,
+`engconf`, `vehiclefn`, `func` — a car lists only the kinds it actually
+has; FP Miata has no `nsp-ignition-tuning.json`/`nsp-vehicle-functions.json`
+equivalent in its own 11-table scope, so its entry omits those two kinds),
+its own legacy `.nsptables` file, and its own captured-name → Garage-name
+mapping. The shape+ratio comparison logic itself (`_implied_divide_by`,
+the rounded-round-trip fallback, settings-scalar lookup) stayed untouched
+— `main(car_key="maserati-biturbo")` (the default, used by every existing
+caller and by T17) reproduces **exactly** the pre-refactor numbers: 50
+confirmed, 0 mismatch, `Base Ignition Angle` → `Ignition Tuning / Base` —
+re-verified after the refactor, not assumed.
+
+One real comparison-logic gap surfaced while building FP Miata's own
+`NAME_MAP`: three tables (`Oil Pressure Minimum`, `Fuel Cranking`,
+`Transient Throttle Fuel Enrichment Rate`) need `map-ids.json`'s own
+`divide_by` **and** `convert` together, and for Oil Pressure Minimum the
+convert function is affine (`(v - 101.3) / 6.89476`), not a pure ratio —
+something `_implied_divide_by`'s mean-ratio check can never express
+(and did get wrong: it reported Oil Pressure Minimum as `MISMATCH`, raw/
+value varying cell to cell, because the true relationship isn't
+proportional at all). Rather than loosen the ratio tolerance to paper over
+this, added a new comparison kind, `table_known_conversion`, that applies
+`haltech_map_xml.py`'s own already-vendored `CONVERT` function directly
+(the same one the adapter itself calls, never a second, reimplemented
+copy) to `raw / divide_by`, then compares against Garage's engineering
+value. This is independent corroboration of an **already-established**
+conversion rule against a second car's data — not a factor fitted to the
+cells being checked, which the engineering objective's §5 specifically
+distinguishes as the weaker kind of evidence. Measured: Oil Pressure
+Minimum max abs error 0.049 psi, Fuel Cranking 0.005 gal/hr, Transient
+Throttle Fuel Enrichment Rate 0.005 gal/hr — all against Garage's own
+1-2-decimal transcription precision, not a loosened tolerance.
+
+### 25.5 FP Miata reconciliation result — measured
+
+`python -I tools/reconcile_garage_evidence.py fp-miata` against this car's
+own `nsp-fuel-tuning.json`, `nsp-engine-config.json` and `nsp-functions.json`
+(this car's own Garage evidence is richer here than Maserati's was at the
+same stage — all 11 captured tables found a mapping attempt, none needed
+to be left `NO_GROUND_TRUTH`):
+
+- **8 CONFIRMED** (6 plain implied-divide_by, 2 via `table_known_conversion`
+  — Fuel Cranking and Transient Throttle Fuel Enrichment Rate; Oil Pressure
+  Minimum is the 8th, via the same new comparison kind).
+- **2 PATH_ONLY** (Base Fuel → `Fuel Tuning / Base`, Base Ignition Angle →
+  `Ignition Tuning / Base` — the two NEW-method, map-ids-verified tables
+  with no cell data in the legacy `.nsptables` copy, same situation as
+  Maserati's equivalent two tables).
+- **1 INCONCLUSIVE** (Transient Throttle Ignition Correction — genuinely
+  all-zero on both this capture and Garage's own transcription, so no
+  ratio is derivable either way; this is the SAME table map-ids.json's own
+  search could never locate at all, now independently confirmed as
+  genuinely ambiguous/all-zero by a second source rather than merely
+  "not found").
+- **0 MISMATCH, 0 NO_GROUND_TRUTH.**
+
+### 25.6 Accuracy categories actually in play (engineering objective §5)
+
+Distinguishing what each of FP Miata's 11 tables actually has, honestly:
+
+| Category | Tables |
+|---|---|
+| Exact stored-integer verification | **none** (no unlocked map.xml for this car — not claimed) |
+| Agreement via an already-established, independently-known conversion | Oil Pressure Minimum, Fuel Cranking, Transient Throttle Fuel Enrichment Rate (§25.4) |
+| Agreement using map-ids.json's own `divide_by` (simple ratio) | Ignition Dwell Time, Fuel Coolant/Air Temperature Correction, Transient Throttle Fuel Enrichment Sync/Async Amount |
+| Structural agreement only (shape matches map-ids.json; no independent cell source) | Fuel/Ignition Base — also path-resolved, §25.5 |
+| Path-only | Base Fuel, Base Ignition Angle |
+| Inconclusive (no ground truth derivable on either side) | Transient Throttle Ignition Correction |
+| No ground truth at all | none this round (11/11 found a mapping) |
+| Actual mismatches | none |
+
+No scaling factor was fitted to the same values it was then checked
+against: §25.4's three conversions reuse a rule Garage's own vendored
+parser already states as proven (`haltech_map_xml.py`'s own code comments
+cite the Elite 1000/FP Miata data directly), not a ratio this round
+derived and then congratulated itself on.
+
+### 25.7 New regression tests — measured
+
+Three new tests, same SKIPPED-not-PASS discipline as T13/T15/T17 on a
+machine without real evidence:
+
+- **T18** — the axis-copy adapter, unmodified, against FP Miata: table
+  count, shape agreement including the real 19×21/19×20 structural
+  difference, and critically that `verification` is honestly
+  `{"scope": "none-supplied"}`, not a fabricated or reused exact-integer
+  claim.
+- **T19** — the scalar-page adapter, unmodified, against FP Miata's own,
+  differently-sized (74-field, all-checkbox) Sensors overview.
+- **T20** — `reconcile_garage_evidence.py`'s `main("fp-miata")`: 0
+  mismatch, 0 no-ground-truth, ≥8 confirmed, Base Fuel's path corrected.
+
+**31/31 tests pass** (T1–T20, N1–N11); T2 confirms zero source files
+changed; T13/T17 (Maserati) reproduce the exact pre-E2.5 numbers —
+generalizing for a second car did not change the first car's own results.
+
+### 25.8 What E2.5 has not yet attempted
+
+Section 6's full expansion (Fuel Tuning/Ignition Tuning/Engine
+Configuration/Sensors/Engine Functions/Vehicle Functions/Electrical/
+Transmission/CAN/Datalog/hidden-functions capture across FP Miata, beyond
+the 11 tables + 1 scalar page above) has not been started. The "stored
+x10" axis-unit label on Base Fuel/Base Ignition Angle's column axes
+(Fuel-Load/Ignition-Load %) is captured raw, unconverted — a second
+independent data point before adding it to `_AXIS_CONVERT` has not yet
+been obtained. Section 7's carried-forward tooling improvements were not
+revisited this round beyond what §25.2 already reuses unchanged. E2 is
+not tagged complete, per the engineering objective's own instruction, and
+is not being tagged complete by this section.
+
+### 25.9 Privacy note
+
+While reading `vendor/garage-snapshot/cars/fp-miata/car.json` for this
+car's device manifest, found a real owner name ("Tom Campbell") under a
+separate AiM Solo 2 DL logger device's `display_names` field — a different
+device from the Haltech ECU this project captures, already partially
+withheld by Garage itself. Not touched, not captured, and not repeated
+anywhere in this project's own output, commits or this report, per the
+standing privacy rule.
+
+## 26. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF
 python -I adef/run_slice.py     # writes out/<adapter>/*.json + out/manifest.json
-python -I tests/run_tests.py    # T1-T17 + N1-N11, prints every measured number
+python -I tests/run_tests.py    # T1-T20 + N1-N11, prints every measured number
 ```
 
-The Haltech NSP tests (T13, table adapter; T15, scalar adapter; T17,
-Garage-evidence reconciliation) need real evidence under `local/`, which is
+The Haltech NSP tests (T13/T18, table adapter; T15/T19, scalar adapter;
+T17/T20, Garage-evidence reconciliation — the T1x pair against Maserati,
+the T2x pair against FP Miata) need real evidence under `local/`, which is
 not shipped (git-ignored, same as `vendor/garage-snapshot/`) — see
 README's "Haltech NSP evidence" section for how to recreate it with
 `tools/haltech_nsp_capture/`. Its absence reports SKIPPED, not a failure

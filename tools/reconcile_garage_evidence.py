@@ -1,28 +1,21 @@
 #!/usr/bin/env python3
-"""Reconciles ADEF's captured Haltech NSP tables against THREE of Garage's
-own, pre-existing, independently-read sources of ground truth for this same
-Maserati calibration:
-
-  maserati.nsptables    - path + axes (read off screenshots) for the 3
-                           tables already in ADEF's original manifest
-  nsp-fuel-tuning.json  - every Fuel Tuning page, read by hand (Ctrl+A,
-                           Ctrl+C, 3-5 Dec 2026), including hidden pages
-                           found via the F4 search box
-  nsp-functions.json    - the F4 Enable/Disable Functions list; each
-                           enabled function's own 'page' holds its tables
-                           (this is where O2 Control's and Transient
-                           Throttle's tables live)
-  nsp-ignition-tuning.json - the same, for Ignition Tuning (read here only
-                           to settle which tree Base Ignition Angle is
-                           really under - see below)
+"""Reconciles ADEF's captured Haltech NSP tables against Garage's own,
+pre-existing, independently-read sources of ground truth - for whichever
+car's reconciliation config (see CARS below) is asked for. Each car's own
+section of CARS names its own Garage source files, its own legacy
+.nsptables file (if any) and its own captured-name -> Garage-name mapping;
+none of that per-car detail lives in the comparison logic itself (E2.5
+section 4: this script was the one place in ADEF that still had fixed
+Maserati paths and table-name mappings baked into the code, rather than
+configuration).
 
 Garage is read-only here (never written to) and this script does not touch
 any Garage file - it is ADEF's own analysis of evidence Garage already
 carries, run against the pinned vendor/garage-snapshot checkout.
 
-THE POINT (ADEF E2.3 continuation, round 3): a name match alone is not
-proof two tables are the same one. This script requires, before calling a
-table CONFIRMED:
+THE POINT (ADEF E2.3 continuation, round 3; unchanged by E2.5's
+generalization): a name match alone is not proof two tables are the same
+one. This script requires, before calling a table CONFIRMED:
   1. identical cell-grid shape (rows x cols), independent of either side's
      axis labels, AND
   2. a SINGLE consistent implied divide_by across every non-zero cell
@@ -31,13 +24,16 @@ table CONFIRMED:
      exact-integer-verified against in haltech_nsp_adapter.py, just against
      a second, independent, human-read source instead of map.xml's binary.
 A table that merely shares a name but fails either check is reported as a
-MISMATCH, not silently accepted - and Base Ignition Angle is reported
-separately specifically because its true nsp_path (Ignition Tuning / Base,
-per maserati.nsptables' own "path" field - a field this project's adapter
-already reads for units but had never read for path) means it was never
-really part of the Fuel Tuning subtree's own count.
+MISMATCH, not silently accepted - and for the Maserati car, Base Ignition
+Angle is reported separately specifically because its true nsp_path
+(Ignition Tuning / Base, per the car's own legacy .nsptables "path" field -
+a field this project's adapter already reads for units but had never read
+for path) means it was never really part of the Fuel Tuning subtree's own
+count.
 
-Usage: python -I tools/reconcile_garage_evidence.py
+Usage: python -I tools/reconcile_garage_evidence.py [car-key]
+       car-key defaults to maserati-biturbo (this project's first car);
+       pass fp-miata for the second. Both keys are CARS' own keys below.
 """
 from __future__ import annotations
 
@@ -48,11 +44,13 @@ import sys
 ROOT = pathlib.Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT))
 GARAGE = ROOT / "vendor" / "garage-snapshot"
-CAR = GARAGE / "cars" / "maserati-biturbo"
 
 from adef.adapters.haltech_nsp_adapter import parse_copy_entire_table  # noqa: E402
-
-LOCAL_MANIFEST = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-axis-table-copies.json"
+# Importing the adapter above already inserts vendor/garage-snapshot onto
+# sys.path (its own _GARAGE setup), so this resolves the same already-
+# vendored module the adapter itself reuses unmodified - never a second,
+# reimplemented copy of these conversion formulas.
+from parsers import haltech_map_xml as _hmx  # noqa: E402
 
 
 def _load_json(p: pathlib.Path) -> dict:
@@ -84,28 +82,38 @@ def _garage_tables_from_pages(pages: list, default_tree: str) -> dict:
     return out
 
 
-def _garage_tables_from_functions(path: pathlib.Path) -> dict:
-    d = _load_json(path)
-    funcs = d["columns"]["col1"] + d["columns"]["col2"]
-    out = {}
-    for f in funcs:
-        page = f.get("page")
-        if not page:
-            continue
-        out.update(_garage_tables_from_pages([page], page.get("nsp_path", "?")))
-    return out
-
-
 def _garage_pages_from_functions(path: pathlib.Path) -> list:
-    """Same source as _garage_tables_from_functions above, but returns the
-    raw 'page' dicts themselves (nsp_path + settings + tables), so a
-    function page's own 'settings' scalars (e.g. Flat Shift's Cut
-    Percentage/Ignition Retard/Recovery Time) can be read the same way
-    fuel/ignition/engconf/vehiclefn pages already are, via
-    _garage_settings_scalar."""
+    """nsp-functions.json's F4 Enable/Disable Functions list isn't itself a
+    flat 'pages' list like nsp-fuel-tuning.json etc. - it's a two-column
+    list of functions, each optionally carrying its own 'page' (nsp_path +
+    settings + tables), only for functions that turned out to have a page
+    worth recording. Flattening to just those pages here lets every kind
+    of car source - direct 'pages' file or this one - feed the exact same
+    _garage_tables_from_pages()/settings-scalar lookup below; no separate
+    functions-shaped code path is needed past this point."""
     d = _load_json(path)
     funcs = d["columns"]["col1"] + d["columns"]["col2"]
     return [f["page"] for f in funcs if f.get("page")]
+
+
+def _load_car_pages(car_dir: pathlib.Path, sources: dict) -> tuple[dict, dict]:
+    """Given one car's CARS[...]["sources"] spec, returns (pages_by_kind,
+    tables_by_kind): pages_by_kind[kind] is the raw page-dict list for that
+    source (consumed by settings-scalar lookups), tables_by_kind[kind] is
+    the same flattened into {table_name: {...}} (consumed by the per-table
+    shape+ratio check). A car names only the sources it actually has -
+    nothing here assumes every car has an Ignition Tuning or Vehicle
+    Functions source, for instance."""
+    pages_by_kind, tables_by_kind = {}, {}
+    for kind, spec in sources.items():
+        path = car_dir / "source" / spec["file"]
+        if spec["loader"] == "functions":
+            pages = _garage_pages_from_functions(path)
+        else:
+            pages = _load_json(path)["pages"]
+        pages_by_kind[kind] = pages
+        tables_by_kind[kind] = _garage_tables_from_pages(pages, spec.get("default_tree", "?"))
+    return pages_by_kind, tables_by_kind
 
 
 def _garage_settings_scalar(pages: list, nsp_path: str, key: str) -> float:
@@ -172,37 +180,17 @@ def _implied_divide_by(adef_cells_screen: list, garage_cells: list, rounding_tol
     return True, mean_ratio, max_pct_err, len(ratios)
 
 
-def main():
-    fuel = _load_json(CAR / "source" / "nsp-fuel-tuning.json")
-    garage_fuel = _garage_tables_from_pages(fuel["pages"], "Fuel Tuning")
-    garage_functions = _garage_tables_from_functions(CAR / "source" / "nsp-functions.json")
-    legacy = _load_json(CAR / "source" / "maserati.nsptables")
-    legacy_paths = {t["name"]: t["path"] for t in legacy["tables"]}
-
-    # E2.4: the same reconciliation discipline extended beyond Fuel Tuning,
-    # into the two subtrees prioritised first - Ignition Tuning and Engine
-    # Configuration - against Garage's own pre-existing hand-transcribed
-    # evidence for each.
-    ignition = _load_json(CAR / "source" / "nsp-ignition-tuning.json")
-    garage_ignition = _garage_tables_from_pages(ignition["pages"], "Ignition Tuning")
-    engconf = _load_json(CAR / "source" / "nsp-engine-config.json")
-    garage_engconf = _garage_tables_from_pages(engconf["pages"], "Engine Configuration")
-    vehiclefn = _load_json(CAR / "source" / "nsp-vehicle-functions.json")
-    garage_vehiclefn = _garage_tables_from_pages(vehiclefn["pages"], "Vehicle Functions")
-    func_pages = _garage_pages_from_functions(CAR / "source" / "nsp-functions.json")
-    SETTINGS_SOURCE_PAGES = {
-        "fuel": fuel["pages"], "ignition": ignition["pages"], "engconf": engconf["pages"],
-        "vehiclefn": vehiclefn["pages"], "func": func_pages,
-    }
-
-    manifest = _load_json(LOCAL_MANIFEST)
-    base = LOCAL_MANIFEST.parent
-
-    # Explicit, human-written name mapping: ADEF's captured name -> Garage's
-    # name in whichever of the two page-based sources above - NOT a fuzzy
-    # auto-match, so every alias is visible and auditable here, in one
-    # place, rather than guessed at comparison time.
-    NAME_MAP = {
+# Every per-car reconciliation config lives here, nowhere else in this
+# file. Adding a third car is adding a third entry below - never touching
+# _load_car_pages, _implied_divide_by, or the comparison dispatch in
+# main()'s loop. "sources" names which of this car's own Garage files to
+# load under which kind key and loader shape ("pages": a direct top-level
+# 'pages' list, e.g. nsp-fuel-tuning.json; "functions": nsp-functions.json's
+# per-function 'page' entries) - a car lists only the sources it actually
+# has. "legacy_nsptables" is the one car-specific filename
+# fp-miata.nsptables/maserati.nsptables that supplies the two NEW-method,
+# map-ids-verified tables' own true nsp_path (PATH_ONLY, not a cell check).
+MASERATI_NAME_MAP = {
         "Coolant Temp Correction": ("fuel", "Coolant Temp Correction"),
         "Air Temp Correction": ("fuel", "Air Temp Correction"),
         "MAP Correction": ("fuel", "MAP Correction"),
@@ -234,23 +222,30 @@ def main():
         # identical names - add them.
         "Fuel Prime Pulse": ("fuel", "Fuel Prime Pulse"),
         "Cranking": ("fuel", "Cranking"),
-        "Transient Throttle - Stage 1 - Flow Rate": ("fuel_settings_only", "Fuel Tuning / Stage 1 / Flow Rate"),
+        # Garage recorded this one as a plain-text engineering reading
+        # (3.49, no unit given), not structured JSON - "settings_literal"
+        # carries that transcribed value in the mapping itself (not a
+        # script-level constant) so a second car needing the same kind
+        # supplies its own value the same way, in its own NAME_MAP.
+        "Transient Throttle - Stage 1 - Flow Rate": (
+            "settings_literal", (3.49, "Fuel Tuning / Stage 1 / Flow Rate"),
+        ),
         # Round-3 captures (hidden pages, found via F4 search, same method
         # Garage's own evidence used): Corrections Generic 1/2 are
         # single-scalar 'settings' pages in Garage's source, not a 'tables'
-        # entry - handled by the fuel_settings_scalar branch below, which
-        # reads the named setting directly rather than a table's cell grid.
+        # entry - handled by the settings_scalar branch below, which reads
+        # the named setting directly rather than a table's cell grid.
         "Corrections - Generic 1": (
-            "fuel_settings_scalar",
-            ("Fuel Tuning / Corrections / Generic 1", "Fuel Generic 1 Correction"),
+            "settings_scalar",
+            ("fuel", "Fuel Tuning / Corrections / Generic 1", "Fuel Generic 1 Correction"),
         ),
         "Corrections - Generic 2": (
-            "fuel_settings_scalar",
-            ("Fuel Tuning / Corrections / Generic 2", "Fuel Generic 2 Correction"),
+            "settings_scalar",
+            ("fuel", "Fuel Tuning / Corrections / Generic 2", "Fuel Generic 2 Correction"),
         ),
         "Lambda Corrections - Generic Correction": (
-            "fuel_settings_scalar",
-            ("Fuel Tuning / Lambda Corrections / Generic Correction", "Target Lambda Generic Correction"),
+            "settings_scalar",
+            ("fuel", "Fuel Tuning / Lambda Corrections / Generic Correction", "Target Lambda Generic Correction"),
         ),
         "Lambda Corrections - Fuel Composition Corr": ("fuel", "Lambda Fuel Composition Correction"),
         # E2.4 additions: Ignition Tuning, cross-checked against
@@ -334,7 +329,100 @@ def main():
             "settings_scalar",
             ("func", "Transmission / Flat Shift", "Recovery Time"),
         ),
-    }
+}
+
+
+# E2.5: the FP Miata equivalent, against the FP Miata car directory's own
+# nsp-fuel-tuning.json/nsp-engine-config.json/nsp-functions.json (richer in
+# places than Maserati's - e.g. this car's own nsp-fuel-tuning.json already
+# documents Transient Throttle Ignition Correction, the one table map-ids.json
+# could never locate at all for this car - see REPORT.md's E2.5 section) and
+# its own legacy fp-miata.nsptables for Base Fuel/Base Ignition Angle's true
+# path. Every one of this car's 11 captured table names already matches
+# Garage's own name exactly - no aliasing needed, unlike Maserati's map above.
+FP_MIATA_NAME_MAP = {
+    "Base Fuel": ("legacy_path_only", "Base Fuel"),
+    "Base Ignition Angle": ("legacy_path_only", "Base Ignition Angle"),
+    # Both of these use map-ids.json's own convert="x10 cc/min to US gal/hr"
+    # (divide_by 1 and 10 respectively) - a plain ratio check can pass by
+    # coincidence close to 1% tolerance here (Transient Throttle Fuel
+    # Enrichment Rate's small magnitudes came within 0.88% on a first try),
+    # so both use table_known_conversion to apply haltech_map_xml.py's own
+    # already-vendored, already-proven conversion function directly instead
+    # of trusting a fitted ratio - genuine independent corroboration, not a
+    # factor derived from these same cells (E2.5 section 5).
+    "Fuel Cranking": ("table_known_conversion", ("fuel", "Fuel Cranking", 1, "x10 cc/min to US gal/hr")),
+    "Ignition Dwell Time": ("engconf", "Ignition Dwell Time"),
+    "Fuel Coolant Temperature Correction": ("fuel", "Fuel Coolant Temperature Correction"),
+    "Fuel Air Temperature Correction": ("fuel", "Fuel Air Temperature Correction"),
+    "Transient Throttle Fuel Enrichment Rate": (
+        "table_known_conversion", ("fuel", "Transient Throttle Fuel Enrichment Rate", 10, "x10 cc/min to US gal/hr"),
+    ),
+    "Transient Throttle Fuel Enrichment Sync Amount": ("fuel", "Transient Throttle Fuel Enrichment Sync Amount"),
+    "Transient Throttle Fuel Enrichment Async Amount": ("fuel", "Transient Throttle Fuel Enrichment Async Amount"),
+    # map-ids.json's own search could never locate this one in the unlocked
+    # map at all ("all zeros: its values match 649 entries" - map-ids.json's
+    # own stated reason) - but Garage's independently hand-transcribed
+    # nsp-fuel-tuning.json documents it anyway, so a real reconciliation IS
+    # possible here even though haltech_nsp_adapter.py's own map-ids-driven
+    # verification honestly could not attempt one.
+    "Transient Throttle Ignition Correction": ("fuel", "Transient Throttle Ignition Correction"),
+    # Sensors / Oil Pressure is an F4-enabled sensor function in
+    # nsp-functions.json (same "func" loader shape Maserati's O2 Control/
+    # Transient Throttle tables use), not a direct Sensors-page table.
+    # Garage's own reading is already in engineering psi gauge, but the
+    # true relationship to ADEF's raw cells is NOT a plain ratio - it is
+    # map-ids.json's own divide_by=10 (-> kPa absolute) followed by its own
+    # convert="kPa absolute (101.3) to psi gauge" (an affine, not
+    # multiplicative, step: psi = (kPa_abs - 101.3) / 6.89476). A plain
+    # implied-divide_by check can never express that, so this reuses the
+    # SAME already-vendored conversion function haltech_map_xml.py's own
+    # CONVERT dict supplies (not a factor fitted to these cells) - genuine
+    # independent corroboration of an existing conversion rule against a
+    # second car's data, per E2.5 section 5.
+    "Oil Pressure Minimum": ("table_known_conversion", ("func", "Oil Pressure Minimum", 10, "kPa absolute (101.3) to psi gauge")),
+}
+
+
+CARS = {
+    "maserati-biturbo": {
+        "car_dir": GARAGE / "cars" / "maserati-biturbo",
+        "local_manifest": ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-axis-table-copies.json",
+        "legacy_nsptables": "maserati.nsptables",
+        "sources": {
+            "fuel": {"file": "nsp-fuel-tuning.json", "loader": "pages", "default_tree": "Fuel Tuning"},
+            "ignition": {"file": "nsp-ignition-tuning.json", "loader": "pages", "default_tree": "Ignition Tuning"},
+            "engconf": {"file": "nsp-engine-config.json", "loader": "pages", "default_tree": "Engine Configuration"},
+            "vehiclefn": {"file": "nsp-vehicle-functions.json", "loader": "pages", "default_tree": "Vehicle Functions"},
+            "func": {"file": "nsp-functions.json", "loader": "functions", "default_tree": "?"},
+        },
+        "name_map": MASERATI_NAME_MAP,
+    },
+    "fp-miata": {
+        "car_dir": GARAGE / "cars" / "fp-miata",
+        "local_manifest": ROOT / "local" / "haltech-nsp" / "fp-miata" / "fp-miata.nsp-axis-table-copies.json",
+        "legacy_nsptables": "fp-miata.nsptables",
+        "sources": {
+            "fuel": {"file": "nsp-fuel-tuning.json", "loader": "pages", "default_tree": "Fuel Tuning"},
+            "engconf": {"file": "nsp-engine-config.json", "loader": "pages", "default_tree": "Engine Configuration"},
+            "func": {"file": "nsp-functions.json", "loader": "functions", "default_tree": "?"},
+        },
+        "name_map": FP_MIATA_NAME_MAP,
+    },
+}
+
+
+def main(car_key: str = "maserati-biturbo"):
+    car = CARS[car_key]
+    car_dir = car["car_dir"]
+    pages_by_kind, tables_by_kind = _load_car_pages(car_dir, car["sources"])
+    legacy = _load_json(car_dir / "source" / car["legacy_nsptables"])
+    legacy_paths = {t["name"]: t["path"] for t in legacy["tables"]}
+    SETTINGS_SOURCE_PAGES = pages_by_kind
+
+    manifest = _load_json(car["local_manifest"])
+    base = car["local_manifest"].parent
+    NAME_MAP = car["name_map"]
 
     print(f"{'ADEF table':50s} {'Garage match':45s} {'shape':>10s}  verdict")
     print("-" * 130)
@@ -361,25 +449,24 @@ def main():
                   f"PATH_ONLY ({'CORRECTED' if path and 'Ignition' in path else 'as expected'})")
             path_only.append((name, path))
             continue
-        if kind == "fuel_settings_only":
-            # Flow Rate: Garage recorded a single engineering-unit reading
-            # (3.49, no unit given) for this settings-only page, not a
-            # table - still worth an honest ratio check, not silently
-            # skipped just because it has no axes.
+        if kind == "settings_literal":
+            # A value Garage recorded as a plain-text engineering reading,
+            # not structured JSON - still worth an honest ratio check, not
+            # silently skipped just because it has no axes. The value
+            # itself lives in the mapping (garage_name), not here, so a
+            # second car needing this kind supplies its own in its own
+            # NAME_MAP rather than a script-level constant.
+            garage_value, display_path = garage_name
             raw = parsed["cells"][0][0]
-            garage_value = 3.49
             ratio = raw / garage_value
             clean = any(abs(ratio - d) / d < 0.01 for d in (1, 10, 100, 1000))
-            print(f"{name:50s} {('settings-only page: ' + garage_name):45s} {adef_rows}x{adef_cols:<6}  "
+            print(f"{name:50s} {('settings-only page: ' + display_path):45s} {adef_rows}x{adef_cols:<6}  "
                   f"{'PATH_ONLY' if clean else 'PATH_ONLY (ratio ' + f'{ratio:.3f}' + ' is not a clean divisor - not reconciled, see note)'}")
-            path_only.append((name, "Fuel Tuning / Stage 1 / Flow Rate"))
+            path_only.append((name, display_path))
             continue
-        if kind in ("fuel_settings_scalar", "settings_scalar"):
-            if kind == "fuel_settings_scalar":
-                source_pages, nsp_path, key = fuel["pages"], garage_name[0], garage_name[1]
-            else:
-                source_key, nsp_path, key = garage_name
-                source_pages = SETTINGS_SOURCE_PAGES[source_key]
+        if kind == "settings_scalar":
+            source_key, nsp_path, key = garage_name
+            source_pages = SETTINGS_SOURCE_PAGES[source_key]
             raw = parsed["cells"][0][0]
             garage_value = _garage_settings_scalar(source_pages, nsp_path, key)
             if garage_value == 0:
@@ -397,12 +484,41 @@ def main():
             )
             continue
 
-        gdict = {
-            "fuel": garage_fuel, "func": garage_functions,
-            "ignition": garage_ignition, "engconf": garage_engconf,
-            "vehiclefn": garage_vehiclefn,
-        }[kind]
-        g = gdict.get(garage_name)
+        if kind == "table_known_conversion":
+            source_kind, g_name, divide_by, convert_name = garage_name
+            g = tables_by_kind[source_kind].get(g_name)
+            if g is None:
+                print(f"{name:50s} {('NOT FOUND: ' + g_name):45s} {adef_rows}x{adef_cols:<6}  NO_GROUND_TRUTH")
+                no_gt.append(name)
+                continue
+            shape_match = (adef_rows == g["rows"] and adef_cols == g["cols"])
+            if not shape_match:
+                print(f"{name:50s} {g_name:45s} {adef_rows}x{adef_cols} vs {g['rows']}x{g['cols']}  "
+                      f"MISMATCH (shape)")
+                mismatch.append((name, g_name, "shape"))
+                continue
+            convert_fn = _hmx.CONVERT[convert_name] if convert_name else (lambda v: v)
+            diffs = [abs(convert_fn(a / divide_by) - gv)
+                     for ar, gr in zip(adef_screen, g["cells_screen_order"])
+                     for a, gv in zip(ar, gr)]
+            # Tolerance is Garage's own transcription precision for this
+            # kind of reading (one decimal place), not a fitted threshold.
+            max_err = max(diffs)
+            ok = max_err < 0.15
+            if ok:
+                print(f"{name:50s} {g_name:45s} {adef_rows}x{adef_cols:<6}  "
+                      f"CONFIRMED_VIA_KNOWN_CONVERSION (divide_by={divide_by}, convert={convert_name!r} - "
+                      f"the same conversion rule map-ids.json/haltech_map_xml.py already supply, applied here "
+                      f"against a second, independent source - max abs err {max_err:.3f} over {len(diffs)} cells, "
+                      f"nsp_path={g['nsp_path']!r})")
+                confirmed.append((name, g_name, g["nsp_path"], float(divide_by), len(diffs)))
+            else:
+                print(f"{name:50s} {g_name:45s} {adef_rows}x{adef_cols:<6}  "
+                      f"MISMATCH (known-conversion max abs err {max_err:.3f} too large)")
+                mismatch.append((name, g_name, "known-conversion"))
+            continue
+
+        g = tables_by_kind[kind].get(garage_name)
         if g is None:
             print(f"{name:50s} {('NOT FOUND: ' + garage_name):45s} {adef_rows}x{adef_cols:<6}  NO_GROUND_TRUTH")
             no_gt.append(name)
@@ -488,4 +604,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1] if len(sys.argv) > 1 else "maserati-biturbo")

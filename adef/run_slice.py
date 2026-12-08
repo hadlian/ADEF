@@ -64,29 +64,48 @@ MAXX_FILES = [
 HTT_FILE = GARAGE / "cars" / "c7-corvette" / "source" / "c7-corvette-torque-management.htt"
 PDM_FILE = GARAGE / "cars" / "z4" / "source" / "BMW_Z4_18_2026_01_01_diff-pump_reverse.pdm"
 SYNTH_FILE = ROOT / "fixtures" / "sample.synthwidget"
-# Real, application-driven evidence (Haltech NSP clipboard copies), not a
-# Garage file: lives under local/ (git-ignored, machine-local - see E2's
-# REPORT.md section on how to recreate it). Optional: skipped, not an error,
-# on a machine that has not captured it.
-HALTECH_NSP_FILE = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-axis-table-copies.json"
-# Invented, non-sensitive, committed fixture mirroring the same manifest
-# shape - exercised on every machine regardless of whether real evidence was
-# captured locally (E2.3 review, finding 6).
+# Real, application-driven evidence (Haltech NSP clipboard copies / scalar
+# pages), not a Garage file: lives under local/haltech-nsp/<car>/ (git-
+# ignored, machine-local - see E2's REPORT.md section on how to recreate
+# it). Discovered generically by manifest filename pattern, one directory
+# per vehicle, rather than a single hardcoded car name (E2.5): adding a
+# second Haltech vehicle (or a third, or a tenth) is dropping its own
+# manifest under local/haltech-nsp/<new-car>/ - never an edit here. Every
+# directory present is optional and independent: skipped, not an error, on
+# a machine that has not captured it, exactly as the single hardcoded path
+# was before.
+HALTECH_NSP_DIR = ROOT / "local" / "haltech-nsp"
+# Invented, non-sensitive, committed fixtures mirroring the same two
+# manifest shapes - exercised on every machine regardless of whether real
+# evidence was captured locally for any vehicle (E2.3 review, finding 6).
 HALTECH_NSP_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_synthetic"
                                / "synthetic.nsp-axis-table-copies.json")
-# Same real-vs-synthetic split as above, for the scalar/enum/checkbox
-# capability (E2.3 continuation) - a different manifest format
-# (haltech_nsp_scalar_pages), a different adapter, same optionality.
-HALTECH_NSP_SCALAR_FILE = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-scalar-pages.json"
 HALTECH_NSP_SCALAR_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_scalar_synthetic"
                                       / "synthetic.nsp-scalar-pages.json")
 
 
+def _haltech_nsp_manifests() -> list[pathlib.Path]:
+    """Every real, captured Haltech NSP manifest across every vehicle
+    directory under local/haltech-nsp/ - table-copy and scalar-page
+    manifests alike, found by filename pattern (*.nsp-axis-table-copies.json
+    / *.nsp-scalar-pages.json), never by a hardcoded vehicle name. A vehicle
+    directory with no manifest yet (or the whole local/haltech-nsp/
+    directory, on a machine that has captured nothing) simply contributes
+    nothing - sorted so the run order is stable regardless of directory
+    listing order."""
+    if not HALTECH_NSP_DIR.is_dir():
+        return []
+    return sorted(
+        list(HALTECH_NSP_DIR.glob("*/*.nsp-axis-table-copies.json"))
+        + list(HALTECH_NSP_DIR.glob("*/*.nsp-scalar-pages.json"))
+    )
+
+
 def _candidate_paths() -> list[pathlib.Path]:
     paths = (sorted(E35_DIR.rglob("*.e35")) + list(MAXX_FILES)
-             + [HTT_FILE, PDM_FILE, SYNTH_FILE, HALTECH_NSP_FILE,
-                HALTECH_NSP_SYNTHETIC_FILE, HALTECH_NSP_SCALAR_FILE,
-                HALTECH_NSP_SCALAR_SYNTHETIC_FILE])
+             + [HTT_FILE, PDM_FILE, SYNTH_FILE]
+             + _haltech_nsp_manifests()
+             + [HALTECH_NSP_SYNTHETIC_FILE, HALTECH_NSP_SCALAR_SYNTHETIC_FILE])
     return [p for p in paths if p.exists()]
 
 

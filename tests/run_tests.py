@@ -906,6 +906,153 @@ def t17_garage_evidence_reconciliation():
                 f"Base Ignition Angle resolved path={base_ign_path!r}")
 
 
+# --------------------------------------------------------------------- T18
+FP_MIATA_NSP_FILE = ROOT / "local" / "haltech-nsp" / "fp-miata" / "fp-miata.nsp-axis-table-copies.json"
+
+
+def t18_haltech_nsp_cross_model_generalization():
+    """E2.5: the SAME adapter code as T13 (haltech_nsp_adapter.py), given
+    this project's SECOND Haltech vehicle/ECU/firmware (FP Miata, Elite
+    1000 V3.01.2, vs. Maserati's Elite 750 V3.07.1) with zero code change -
+    only a new manifest dropped under local/haltech-nsp/fp-miata/ (E2.5
+    section 4's "no application-code edit to switch vehicles" requirement).
+    Checks two different things from T13: (1) map-ids.json-driven shape
+    resolution still works correctly for THIS car's own, different table
+    dimensions (Base Fuel 19x21 and Base Ignition Angle 19x20 here, vs.
+    Maserati's 19x16/19x22 - a real cross-model structural difference, not
+    a bug); (2) given a manifest that deliberately has NO map_xml key (this
+    car's unlocked map XML was deleted and is not in the pinned Garage
+    snapshot - see the manifest's own "about" text), the adapter honestly
+    reports NO verification claim (envelope.py's generic "none-supplied"
+    scope) rather than fabricating or reusing Maserati's exact-integer
+    verification. SKIPPED, not PASS, on a machine without this real
+    evidence (same discipline as T13/T15/T17)."""
+    if not FP_MIATA_NSP_FILE.exists():
+        report("T18", "Haltech NSP axis-copy adapter generalizes, unmodified, "
+                      "to a second vehicle/ECU/firmware (FP Miata Elite 1000 "
+                      "V3.01.2), and honestly claims no exact-integer "
+                      "verification when no map.xml is supplied",
+                True, "no local/haltech-nsp/fp-miata evidence on this "
+                      "machine (see README)", status="SKIPPED")
+        return
+    env = _load_envelope_for("haltech-nsp-axis-copy-shim", FP_MIATA_NSP_FILE)
+    c = env["content"]
+    manifest_table_count = len(json.loads(FP_MIATA_NSP_FILE.read_text(encoding="utf-8-sig"))["tables"])
+    table_items = [i for i in c["items"] if i["kind"] == "axis-table"]
+    by_name = {i["id"].split("/", 1)[1]: i for i in table_items}
+    shapes_agree = all(i["value"]["shapeAgreesWithMapIds"] in (True, None) for i in table_items)
+    base_fuel = by_name.get("Base Fuel", {}).get("value", {})
+    base_ign = by_name.get("Base Ignition Angle", {}).get("value", {})
+    base_fuel_shape = (len(base_fuel.get("axisValues1Raw", [])), len(base_fuel.get("axisValues2Raw", [])))
+    base_ign_shape = (len(base_ign.get("axisValues1Raw", [])), len(base_ign.get("axisValues2Raw", [])))
+    v = c["verification"] or {}
+    no_verification_claimed = (v.get("scope") == "none-supplied"
+                                and "roundedCompare" not in v and "exactIntegerCompare" not in v)
+    calibration_cov = c["coverage"].get("calibration", {})
+    status_honest = (c["extractionStatus"] == "partial" and calibration_cov.get("unknown", 0) > 0)
+    ok = (len(table_items) == manifest_table_count and shapes_agree
+          and base_fuel_shape == (19, 21) and base_ign_shape == (19, 20)
+          and no_verification_claimed and status_honest)
+    report("T18", "Haltech NSP axis-copy adapter generalizes, unmodified, "
+                  "to a second vehicle/ECU/firmware (FP Miata Elite 1000 "
+                  "V3.01.2), and honestly claims no exact-integer "
+                  "verification when no map.xml is supplied",
+            ok, f"{len(table_items)} table(s); shapes agree: {shapes_agree}; "
+                f"Base Fuel shape={base_fuel_shape} (expect 19x21, vs. "
+                f"Maserati's 19x16); Base Ignition Angle shape={base_ign_shape} "
+                f"(expect 19x20, vs. Maserati's 19x22); verification claimed: "
+                f"{not no_verification_claimed} (expect False - no map.xml for "
+                f"this car); extractionStatus={c['extractionStatus']!r} "
+                f"(calibration coverage {calibration_cov.get('extracted')}/"
+                f"{calibration_cov.get('expected')})")
+
+
+FP_MIATA_SCALAR_FILE = ROOT / "local" / "haltech-nsp" / "fp-miata" / "fp-miata.nsp-scalar-pages.json"
+
+
+def t19_haltech_nsp_scalar_cross_model_generalization():
+    """E2.5: the SAME scalar/enum/checkbox adapter as T15
+    (haltech_nsp_scalar_adapter.py), given FP Miata's own manifest, zero
+    code change. FP Miata's Sensors overview page has a different sensor
+    complement than Maserati's (74 fields here, all CheckBox - vs.
+    Maserati's 57 mixed-kind overview), so this specifically checks the
+    adapter resolves a different field COUNT and set correctly for the
+    second vehicle, not just replaying the same numbers. SKIPPED, not PASS,
+    without real evidence (same discipline as T13/T15/T17/T18)."""
+    if not FP_MIATA_SCALAR_FILE.exists():
+        report("T19", "Haltech NSP scalar-page adapter generalizes, "
+                      "unmodified, to FP Miata's own, differently-sized "
+                      "Sensors overview page",
+                True, "no local/haltech-nsp/fp-miata scalar-page evidence "
+                      "on this machine (see README)", status="SKIPPED")
+        return
+    env = _load_envelope_for("haltech-nsp-scalar-page-shim", FP_MIATA_SCALAR_FILE)
+    c = env["content"]
+    manifest_page_count = len(json.loads(
+        FP_MIATA_SCALAR_FILE.read_text(encoding="utf-8-sig"))["pages"])
+    page_items = [i for i in c["items"] if i["level"] == "fields"]
+    pages_cov = c["coverage"]["pages"]
+    ok = (pages_cov["extracted"] == manifest_page_count and pages_cov["unknown"] == 0
+          and len(page_items) == 74
+          and all(i["kind"] == "checkbox" and i["value"].get("controlType") == "CheckBox"
+                  for i in page_items))
+    report("T19", "Haltech NSP scalar-page adapter generalizes, unmodified, "
+                  "to FP Miata's own, differently-sized Sensors overview page",
+            ok, f"{pages_cov['extracted']}/{manifest_page_count} pages extracted, "
+                f"{pages_cov['unknown']} unknown; {len(page_items)} field(s) "
+                f"(expect 74, all checkbox - FP Miata's richer sensor "
+                f"complement vs. Maserati's 57 mixed-kind overview)")
+
+
+# --------------------------------------------------------------------- T20
+def t20_fp_miata_garage_evidence_reconciliation():
+    """E2.5: the SAME reconciliation script and comparison logic as T17
+    (tools/reconcile_garage_evidence.py), given FP Miata's own
+    per-car config (CARS["fp-miata"] - its own Garage source files, its
+    own legacy .nsptables, its own captured-name -> Garage-name mapping),
+    not Maserati's. Also exercises a generalization T17 doesn't: two of
+    these tables (Fuel Cranking, Transient Throttle Fuel Enrichment Rate)
+    need an affine/non-ratio conversion (table_known_conversion, reusing
+    haltech_map_xml.py's own CONVERT function) that this script never
+    needed for any Maserati table. SKIPPED, not PASS, without real FP
+    Miata evidence (same discipline as T13/T15/T17/T18/T19)."""
+    if not FP_MIATA_NSP_FILE.exists():
+        report("T20", "FP Miata Garage-evidence reconciliation: ADEF's "
+                      "captured tables agree with Garage's own independent "
+                      "evidence for this car",
+                True, "no local/haltech-nsp/fp-miata evidence on this "
+                      "machine (see README)", status="SKIPPED")
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("reconcile_garage_evidence", RECONCILE_SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        spec.loader.exec_module(mod)
+        result = mod.main("fp-miata")
+    n_confirmed = len(result["confirmed"])
+    n_mismatch = len(result["mismatch"])
+    n_no_gt = len(result["no_gt"])
+    base_fuel_path = result["legacy_paths"].get("Base Fuel")
+    # Pinned to what this round actually found: all 11 captured tables
+    # accounted for - 8 confirmed (6 plain-ratio, 2 via
+    # table_known_conversion), 2 path-only (Base Fuel/Base Ignition Angle,
+    # the two NEW-method tables with no cell data in the legacy source,
+    # same as Maserati's equivalent two), 1 inconclusive
+    # (Transient Throttle Ignition Correction - genuinely all-zero on both
+    # independent sources, the same table map-ids.json's own search could
+    # never locate at all), 0 mismatch, 0 no-ground-truth.
+    ok = (n_mismatch == 0 and n_no_gt == 0 and n_confirmed >= 8
+          and base_fuel_path == "Fuel Tuning / Base")
+    report("T20", "FP Miata Garage-evidence reconciliation: ADEF's captured "
+                  "tables agree with Garage's own independent evidence for "
+                  "this car",
+            ok, f"{n_confirmed} confirmed, {n_mismatch} mismatch, "
+                f"{len(result['inconclusive'])} inconclusive, "
+                f"{len(result['path_only'])} path-only, {n_no_gt} "
+                f"no-ground-truth; Base Fuel resolved path={base_fuel_path!r}")
+
+
 # --------------------------------------------------------------------- T14
 def t14_haltech_nsp_synthetic_fixture():
     """Always-on counterpart to T13 (E2.3 review, finding 6): exercises the
@@ -1376,6 +1523,9 @@ def main():
     t15_haltech_nsp_scalar_page()
     t16_haltech_nsp_scalar_synthetic_fixture()
     t17_garage_evidence_reconciliation()
+    t18_haltech_nsp_cross_model_generalization()
+    t19_haltech_nsp_scalar_cross_model_generalization()
+    t20_fp_miata_garage_evidence_reconciliation()
     n1_privacy_scan_catches_leaked_token()
     n2_round_trip_catches_corrupted_value()
     n3_completeness_accounting_catches_dropped_count()
