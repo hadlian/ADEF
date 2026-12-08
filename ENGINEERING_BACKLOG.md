@@ -183,12 +183,42 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   this project's Fuel-Tuning-scoped inventory (30 leaves) to map-ids.json's
   own calibration-wide 50/28 figures; right now they are two separate,
   non-comparable numbers.
-- **4 of 28 captured tables still have no independent corroboration**
-  (REPORT.md §17.6): MAP Correction, O2 Control - Derivative Gain and
-  Transient Throttle - Ign Corr are genuinely all-zero on both independent
-  sources (no ratio derivable); Flow Rate's single Garage reading (3.49)
-  implies a ratio against ADEF's raw value (63.037) that isn't a clean
-  divisor, honestly left unreconciled. Most other `typed-unknown` tables
-  from round 2 ARE now independently confirmed via Garage's OLD-method
-  evidence (§17.6) — this is a much smaller remaining gap than before round
-  3, not the same one.
+- **4 of 28 Fuel-Tuning-scoped tables still have no independent
+  corroboration** (REPORT.md §17.6): MAP Correction, O2 Control -
+  Derivative Gain and Transient Throttle - Ign Corr are genuinely all-zero
+  on both independent sources (no ratio derivable); Flow Rate's single
+  Garage reading (3.49) implies a ratio against ADEF's raw value (63.037)
+  that isn't a clean divisor, honestly left unreconciled. Most other
+  `typed-unknown` tables from round 2 ARE now independently confirmed via
+  Garage's OLD-method evidence (§17.6) — this is a much smaller remaining
+  gap than before round 3, not the same one.
+- **7 E2.4 tables have no Garage evidence at all to reconcile against**
+  (REPORT.md §18.2-§18.4): the six per-injector `Dead Time` tables and the
+  hidden Fuel Tuning `Stage 2 / Dead Time` table are genuinely new findings
+  Garage never documented, so `reconcile_garage_evidence.py` honestly
+  reports them `NO_GROUND_TRUTH` rather than a false match. A second,
+  independent read of these (e.g. against `map.xml`/`map-ids.json`, if
+  located tables exist for them) would close this gap the same way §13.4
+  closed it for the original 8 Fuel Tuning tables — not yet attempted.
+- **The active-page description panel shows a focused control's own
+  tooltip instead of the page title, on "hybrid" group+content pages whose
+  first control auto-focuses on load** (found this round on the Ignition
+  Tuning and Ignition System group pages, via a new ad hoc
+  `Probe-NspDocuments.ps1` script confirming only one `Document` control
+  exists and it returns the focused field's own text, not a fixed page
+  title). Worked around pragmatically throughout E2.4 by matching
+  `-ExpectedPageSubstring` against the focused field's own tooltip (e.g.
+  "Lock Mode", "Ignition Mode") instead of the literal page name — a
+  disclosed workaround, not a fix. A real fix would need a different way to
+  confirm page identity on these pages that doesn't depend on which
+  control happens to have focus (e.g. reading the tree's own selected-item
+  state instead of the content panel, if that ever becomes addressable).
+- **E2.4's remaining prioritised subtrees are not yet started**: Sensors,
+  Engine Functions (already known to contain further hidden Generic-pattern
+  pages under Idle Control/Idle Up and Boost Control/Corrections, found the
+  same way as the Fuel Tuning ones — REPORT.md §17.3/§18.6), Vehicle
+  Functions, Electrical, Transmission, the remaining configuration/CAN
+  pages (Haltech CAN System, OBDII CAN System, the newly-discovered
+  top-level Generics subtree, Datalog, Vehicle Information), and a
+  dedicated sweep for further disabled/hidden functions beyond the ones
+  already found incidentally.

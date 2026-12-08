@@ -15,27 +15,38 @@ fields off the same live NSP session via Windows UI Automation, no
 clipboard step at all.
 
 **Status: E1 implemented and measured; E1.1 corrected and re-measured; E2
-in progress. The Fuel Tuning subtree's own navigation tree is now fully
-enumerated (30 leaves — 24 visible + 6 found only via the tree's own
-search box, 6 group nodes — confirmed by live expansion, not assumed) and
-30/30 (100%) have captured evidence — 28 tables via the clipboard adapter
-plus 2 scalar/enum/checkbox pages via UI Automation (a 3rd scalar page, the
-Lambda Corrections group page itself, is also captured). Base Ignition
-Angle was found to belong to a separate Ignition Tuning subtree, not Fuel
-Tuning (REPORT.md §17.2), and is no longer counted here. 24 of the 28
-captured tables (86%) are independently corroborated — 8 via Garage's own
-unlocked map.xml (exact-integer), 21 via a second, independent Garage
-source (human-read OLD-method evidence, shape + implied-divide_by
-identity proof, REPORT.md §17.1/§17.6), 5 overlapping both. Not yet tagged
-complete: 4 of 28 captured tables still have no independent corroboration
-(2 genuinely all-zero on both sources, 1 all-zero elsewhere, 1 with an
-unreconciled ratio — REPORT.md §17.6).** This is not a finished framework.
-See **[REPORT.md](REPORT.md)** for the full account — what was built, what
-28 measured tests (T1–T17, plus eleven negative/mutation tests N1–N11)
-show, real bugs found and fixed along the way, places an engineering
-proposal's own "observed" facts didn't hold up under checking, and what was
-deliberately not attempted yet (time-series logs, further specification
-work, the rest of E2's objectives — see
+in progress; E2.4 (full Maserati calibration extraction) under way. The
+Fuel Tuning subtree's own navigation tree is fully enumerated (30 leaves —
+24 visible + 6 found only via the tree's own search box, 6 group nodes —
+confirmed by live expansion, not assumed) and 30/30 (100%) of those
+identified leaf *pages* have captured evidence — 28 tables via the
+clipboard adapter plus 2 scalar/enum/checkbox pages via UI Automation (a
+3rd scalar page, the Lambda Corrections group page itself, is also
+captured). This 30/30 is coverage of the leaf pages this project has found
+and enumerated, not a claim that every individual configuration field on
+every page has been extracted and verified — composite/grid-shaped
+controls (e.g. Engine Configuration's bank-assignment ComboBoxes) are a
+known case where a page's own capture can still mislabel some of its
+sub-fields (REPORT.md §19.2). Base Ignition Angle was found to belong to a
+separate Ignition Tuning subtree, not Fuel Tuning (REPORT.md §17.2), and is
+no longer counted here. E2.4 has gone on to fully capture and reconcile the
+Ignition Tuning and Engine Configuration subtrees as well, plus discovered
+several genuinely hidden pages Garage's own evidence never documented (six
+per-injector Dead Time pages, and a Fuel Tuning "Stage 2" injector-staging
+page absent from the visible nav tree entirely — REPORT.md §19). 33 of the
+40 tables captured so far (83%) are independently corroborated — 8 via
+Garage's own unlocked map.xml (exact-integer), 33 via a second, independent
+Garage source (human-read OLD-method evidence, shape + implied-divide_by
+identity proof, REPORT.md §17.1/§17.6/§19.3), 5 overlapping both. Not yet
+tagged complete: the 7 newly-discovered tables with no Garage documentation
+at all to reconcile against, plus the 3 Fuel-Tuning-subtree tables already
+reported as all-zero/unreconciled (REPORT.md §17.6/§19.3).** This is not a
+finished framework. See **[REPORT.md](REPORT.md)** for the full account —
+what was built, what 28 measured tests (T1–T17, plus eleven
+negative/mutation tests N1–N11) show, real bugs found and fixed along the
+way, places an engineering proposal's own "observed" facts didn't hold up
+under checking, and what was deliberately not attempted yet (time-series
+logs, further specification work, the rest of E2's objectives — see
 **[ENGINEERING_BACKLOG.md](ENGINEERING_BACKLOG.md)**).
 
 `hadlian/Garage` and `hadlian/Automotive-Engineering-Lab` (AEL) are separate

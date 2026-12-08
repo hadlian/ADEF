@@ -1403,7 +1403,156 @@ different Haltech NSP build with an addressable tree, or an OCR-based
 approach to locate and click the right filtered result without relying on
 UI Automation at all.
 
-## 18. Reproduce
+## 18. E2.4 — full Maserati calibration extraction: Ignition Tuning and Engine Configuration
+
+Commit `634fbf3` closed out E2.3's round-3 work and was pushed to `main`.
+This section covers the next instruction: continue directly into E2.4 —
+extracting the rest of this Maserati's calibration, reusing the same
+capture scripts, Garage's existing evidence, and the identity-reconciliation
+methodology from §17, prioritised subtree by subtree. This pass covers the
+first two subtrees on that list, Ignition Tuning and Engine Configuration.
+
+### 18.1 Ignition Tuning: full capture, every value cross-checked
+
+The entire Ignition Tuning subtree was captured using the same methods as
+§17: group settings via `Capture-NspScalarPage.ps1`, tables via
+`Capture-NspTable.ps1` with shape verification. Captured: the group page's
+7 settings; `Cranking` and `Zero Demand` (1×16 tables); the `Corrections`
+group's 9 settings; its four visible correction tables (`Coolant Temp
+Correction` 15×6, `Air Temp Correction` 15×6, `Post Start Correction` 7×8,
+`RPM Limiter Correction` 1×6); and its two hidden `Generic 1`/`Generic 2`
+pages plus their `Conditions` children (found via the same F4/search-box
+method as §17.3), 12 pages in total.
+
+Every one of these was cross-checked against Garage's own
+`nsp-ignition-tuning.json` (hand-transcribed, 3-5 Dec 2026, independent of
+this project's clipboard method) using the same shape + implied-divide_by
+identity proof as §17.1 — not a name-alias guess. Result: **12 of 12 newly
+captured items agree with Garage's independent reading, 0 mismatches**
+(full numbers in §18.3). One finding is worth calling out specifically:
+Garage's own human transcription of the Ignition Tuning group page's
+`Firing Angle` field recorded it as illegible — "greyed, not legible (10.0,
+13.0 or 15.0)," an explicit three-way guess, because the field was visually
+hard to read off a screenshot. ADEF's UI-Automation-based capture reads the
+control's own `ValuePattern.Value` directly, independent of how the text
+renders on screen, and got an exact, unambiguous **13.0** — resolving an
+uncertainty in Garage's own evidence, not just reproducing it.
+
+### 18.2 Engine Configuration: full capture, including undocumented per-injector settings
+
+Captured: the group page's 14 fields (Engine Capacity, Number Of
+Cylinders/Rotors, Max Cranking RPM, VIN, User Demand Minimum/Maximum,
+Engine Type, six bank-assignment ComboBoxes, Odd Fire Engine); `Trigger
+System`'s 29 settings plus its `Trigger Arming Voltage` (1×6) and `Home
+Arming Voltage` (1×5) tables and its `Derivative Filter` page; `Fuel
+System`'s 12 settings plus `Injector Diagnostics` and `Wiring`; `Ignition
+System`'s 6 settings plus `Dwell Time` (1×6) and `Wiring`.
+
+The 7 settings Garage already documented for the Engine Configuration group
+page (`nsp-engine-config.json`) all match ADEF's capture exactly, including
+confirming the `VIN` field reads back **empty** — verified directly, not
+assumed, so this capture carries no vehicle-identifying data. `Derivative
+Filter` reproduces the same quirk already seen on Lambda Corrections' and
+Flow Rate's own pages (§16, §17): a conceptually single scalar value is
+actually rendered in NSP's own custom table grid, not a true `Edit`
+control, so `Capture-NspScalarPage.ps1` correctly refuses it (exit 3, "no
+labelled controls found") and `Capture-NspTable.ps1` captures it instead,
+as a 1×1 table (value 4) — matching Garage's own `Derivative Filter: '4'`
+setting exactly.
+
+**Six per-injector `Dead Time` tables** (`Engine Configuration / Fuel
+System / Injectors / Injector 1` through `Injector 6`, each a 1×6 table)
+were found this round via the search box and captured. These are **not
+documented anywhere in Garage's own `nsp-engine-config.json`** — that file's
+own `about` note is silent on them, and its captured `Fuel System` page
+lists no `Injectors` child at all; the `Injectors` node also does not
+appear in the normal, unfiltered tree under `Fuel System` in this build (it
+was reached only by typing "Dead Time" into the search box) — making this a
+genuinely new finding, not a re-confirmation of something Garage already
+had. Because there is no independent ground truth to reconcile these six
+tables against, they are honestly reported as `NO_GROUND_TRUTH` by
+`reconcile_garage_evidence.py` (§18.3), not forced into a false match.
+
+### 18.3 A correction to round 3's own "30/30" Fuel Tuning claim, and what it actually was
+
+While investigating the per-injector Dead Time pages, the same search also
+turned up `Fuel Tuning / Transient Throttle / Stage 1 / Dead Time`'s
+sibling, `Stage 2 / Dead Time` — but checking the full unfiltered Fuel
+Tuning tree directly (every node expanded, screenshotted and read, not
+inferred) shows **`Stage 2` is not a node in the visible nav tree at all**:
+`Transient Throttle` only ever expands to `Enrich`, `Overall Correction`,
+`Coolant Temp Corr` and `Stage 1` (whose own three children — `Firing Angle
+BTDC`, `Dead Time`, `Flow Rate` — were already captured in round 3). `Stage
+2 / Dead Time` is reachable only via the search box, exactly like the
+`Generic 1`/`Generic 2` pages in §17.3 — it is a genuinely **hidden**
+page, not a missed sibling of a visible one. Round 3's claim of "30/30
+(100%) Fuel Tuning leaves captured" was therefore correct as a claim about
+the *visible-plus-search-discovered* leaves known at the time; it was never
+a claim that literally every field reachable from "Fuel Tuning" by any
+means, including every hidden page a further search might still turn up,
+had been found — a distinction README.md now states explicitly, per this
+round's own instruction to report 30/30 as coverage of identified leaf
+pages, not proof of exhaustive extraction. `Stage 2 / Dead Time` is now
+captured (1×6 table) and, like the six injector tables above, has no Garage
+evidence to reconcile against and is reported as `NO_GROUND_TRUTH`, not
+silently folded into either subtree's confirmed count.
+
+### 18.4 Extended reconciliation: 21 → 33 confirmed, still 0 mismatches
+
+`tools/reconcile_garage_evidence.py` was extended to load Garage's
+`nsp-ignition-tuning.json` and `nsp-engine-config.json` the same way it
+already loaded `nsp-fuel-tuning.json`, and its `NAME_MAP` was extended with
+every Ignition Tuning and Engine Configuration table captured this round
+(a `settings_scalar` generalisation of the existing `fuel_settings_scalar`
+branch handles `Derivative Filter` and Ignition Tuning's `Generic 1`/`2`,
+which Garage records as single settings values rather than table entries).
+Re-run against all 40 captured tables:
+
+- **33 CONFIRMED** (21 from §17.6's Fuel Tuning reconciliation, unchanged,
+  plus 12 new: Ignition Tuning's Cranking, Zero Demand, four correction
+  tables and two Generic settings; Engine Configuration's Trigger/Home
+  Arming Voltage, Derivative Filter and Dwell Time).
+- **0 MISMATCH** — still zero, across both subtrees.
+- **3 INCONCLUSIVE**, **4 PATH_ONLY** — unchanged from §17.6 (these are all
+  within the original Fuel Tuning scope; nothing new in that category this
+  round).
+- **7 NO_GROUND_TRUTH** — the six per-injector Dead Time tables (§18.2) and
+  the hidden Fuel Tuning Stage 2 Dead Time table (§18.3), none of which
+  Garage's evidence documents at all.
+
+**T17** was updated in lock-step: its threshold moved from `≥21` to `≥33`
+confirmed, so the test suite actually exercises this round's expanded
+coverage rather than merely tolerating it.
+
+### 18.5 Manifests, tests, measured result
+
+`local/haltech-nsp/maserati/maserati.nsp-scalar-pages.json` and
+`maserati.nsp-axis-table-copies.json` were extended with every page/table
+captured this round (7 new scalar pages, 12 new tables). **28/28 tests
+pass** (T1-T17, N1-N11) with the real Maserati evidence present — T2
+confirms zero source files (Garage's or anyone else's) were changed by any
+of this round's captures, scripts or manifest edits.
+
+### 18.6 What this round did not attempt / remaining limitations
+
+Sensors, Engine Functions, Vehicle Functions, Electrical, Transmission, the
+remaining configuration/CAN pages (`Haltech CAN System`, `OBDII CAN
+System`, the newly-discovered top-level `Generics` subtree, `Datalog`,
+`Vehicle Information`) and a dedicated sweep for further disabled/hidden
+functions are not yet started — next in the user's own priority order.
+Engine Functions is already known (from the "Generic 1" search in §17.3's
+style) to contain further hidden Generic-pattern pages of its own (`Idle
+Control / Idle Up`, `Boost Control / Corrections`), not yet captured. The
+active-page description panel's "shows the focused control's own tooltip,
+not the page title, on hybrid group+content pages whose first field
+auto-focuses on load" quirk (first hit this round on the Ignition Tuning
+and Ignition System group pages) is a disclosed workaround (matching
+`-ExpectedPageSubstring` against the focused field's tooltip instead of the
+literal page name), not a root-cause fix — tracked in
+`ENGINEERING_BACKLOG.md`. Item 7's navigation automation is unchanged from
+§17.7 this round; no further automation work was attempted here.
+
+## 19. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF

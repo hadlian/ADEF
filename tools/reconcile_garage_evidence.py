@@ -167,6 +167,16 @@ def main():
     legacy = _load_json(CAR / "source" / "maserati.nsptables")
     legacy_paths = {t["name"]: t["path"] for t in legacy["tables"]}
 
+    # E2.4: the same reconciliation discipline extended beyond Fuel Tuning,
+    # into the two subtrees prioritised first - Ignition Tuning and Engine
+    # Configuration - against Garage's own pre-existing hand-transcribed
+    # evidence for each.
+    ignition = _load_json(CAR / "source" / "nsp-ignition-tuning.json")
+    garage_ignition = _garage_tables_from_pages(ignition["pages"], "Ignition Tuning")
+    engconf = _load_json(CAR / "source" / "nsp-engine-config.json")
+    garage_engconf = _garage_tables_from_pages(engconf["pages"], "Engine Configuration")
+    SETTINGS_SOURCE_PAGES = {"fuel": fuel["pages"], "ignition": ignition["pages"], "engconf": engconf["pages"]}
+
     manifest = _load_json(LOCAL_MANIFEST)
     base = LOCAL_MANIFEST.parent
 
@@ -225,6 +235,36 @@ def main():
             ("Fuel Tuning / Lambda Corrections / Generic Correction", "Target Lambda Generic Correction"),
         ),
         "Lambda Corrections - Fuel Composition Corr": ("fuel", "Lambda Fuel Composition Correction"),
+        # E2.4 additions: Ignition Tuning, cross-checked against
+        # nsp-ignition-tuning.json (hand-transcribed by Garage, same as the
+        # Fuel Tuning evidence above).
+        "Ignition Tuning - Cranking": ("ignition", "Cranking Ignition Angle"),
+        "Ignition Tuning - Zero Demand": ("ignition", "Zero Demand Ignition Angle"),
+        "Ignition Tuning - Corrections - Coolant Temp Correction": ("ignition", "Coolant Temperature Ignition Correction"),
+        "Ignition Tuning - Corrections - Air Temp Correction": ("ignition", "Air Temperature Ignition Correction"),
+        "Ignition Tuning - Corrections - Post Start Correction": ("ignition", "Post Start Ignition Correction"),
+        "Ignition Tuning - Corrections - RPM Limiter Correction": ("ignition", "RPM Limiter Ignition Correction"),
+        "Ignition Tuning - Corrections - Generic 1": (
+            "settings_scalar",
+            ("ignition", "Ignition Tuning / Corrections / Generic 1", "Ignition Generic 1 Correction"),
+        ),
+        "Ignition Tuning - Corrections - Generic 2": (
+            "settings_scalar",
+            ("ignition", "Ignition Tuning / Corrections / Generic 2", "Ignition Generic 2 Correction"),
+        ),
+        # E2.4 additions: Engine Configuration, cross-checked against
+        # nsp-engine-config.json. Garage does not document the per-injector
+        # Injectors/Injector 1-6/Dead Time pages, or Fuel Tuning's hidden
+        # Stage 2/Dead Time page, at all - those are intentionally left
+        # unmapped so they report honestly as NO_GROUND_TRUTH rather than
+        # being forced into a false match.
+        "Engine Configuration - Trigger System - Trigger Arming Voltage": ("engconf", "Trigger Arming Voltage"),
+        "Engine Configuration - Trigger System - Home Arming Voltage": ("engconf", "Home Arming Voltage"),
+        "Engine Configuration - Trigger System - Derivative Filter": (
+            "settings_scalar",
+            ("engconf", "Engine Configuration / Trigger System / Derivative Filter", "Derivative Filter"),
+        ),
+        "Engine Configuration - Ignition System - Dwell Time": ("engconf", "Dwell Time"),
     }
 
     print(f"{'ADEF table':50s} {'Garage match':45s} {'shape':>10s}  verdict")
@@ -265,10 +305,14 @@ def main():
                   f"{'PATH_ONLY' if clean else 'PATH_ONLY (ratio ' + f'{ratio:.3f}' + ' is not a clean divisor - not reconciled, see note)'}")
             path_only.append((name, "Fuel Tuning / Stage 1 / Flow Rate"))
             continue
-        if kind == "fuel_settings_scalar":
-            nsp_path, key = garage_name
+        if kind in ("fuel_settings_scalar", "settings_scalar"):
+            if kind == "fuel_settings_scalar":
+                source_pages, nsp_path, key = fuel["pages"], garage_name[0], garage_name[1]
+            else:
+                source_key, nsp_path, key = garage_name
+                source_pages = SETTINGS_SOURCE_PAGES[source_key]
             raw = parsed["cells"][0][0]
-            garage_value = _garage_settings_scalar(fuel["pages"], nsp_path, key)
+            garage_value = _garage_settings_scalar(source_pages, nsp_path, key)
             if garage_value == 0:
                 verdict = "CONFIRMED (zero value matches)" if raw == 0 else f"MISMATCH (garage=0.0 but raw={raw})"
                 ok = raw == 0
@@ -284,7 +328,10 @@ def main():
             )
             continue
 
-        gdict = garage_fuel if kind == "fuel" else garage_functions
+        gdict = {
+            "fuel": garage_fuel, "func": garage_functions,
+            "ignition": garage_ignition, "engconf": garage_engconf,
+        }[kind]
         g = gdict.get(garage_name)
         if g is None:
             print(f"{name:50s} {('NOT FOUND: ' + garage_name):45s} {adef_rows}x{adef_cols:<6}  NO_GROUND_TRUTH")
