@@ -3007,3 +3007,194 @@ README's "Haltech NSP evidence" section for how to recreate it with
 `tools/haltech_nsp_capture/`. Its absence reports SKIPPED, not a failure
 (T14/T16 exercise the two adapters unconditionally via committed synthetic
 fixtures).
+
+## 27. R001 Research Evaluation (2026-12-08 instruction)
+
+Antigravity completed "Haltech Reverse Engineering Research 001" (R001) in
+a separate, untracked-by-ADEF research workspace
+(`C:\Users\hadal\Documents\nexmap-decoder`), using REA, Ghidra, and static
+.NET IL/XML analysis of the locally-installed NSP application. Per the
+2026-12-08 instruction, this section independently evaluates R001's
+reported results rather than assuming them established, per the standing
+"do not duplicate the Antigravity investigation or assume its preliminary
+findings are established facts" instruction. ADEF, Garage, AEL, DSSS and
+the Antigravity research workspace itself were all left unmodified by this
+evaluation — only read access and one unmodified `node` script execution
+(logging to stdout only, confirmed to write nothing) were used inside that
+workspace.
+
+### 27.1 What was independently reproduced (not merely read)
+
+- **`node scripts/prototype_extract_map.mjs`, run directly, not re-typed
+  from the report:** reproduced exactly the headline Maserati numbers —
+  **258/258** tables extracted from `dyno run.e750-3-07-1.map.xml` using
+  `.hdef` schema metadata alone (zero hardcoded table IDs, zero
+  `map-ids.json`), **68/68** of ADEF's own independently live-captured
+  Maserati `.copytable.txt` files matched exact raw cell-for-cell and
+  axis-for-axis, and **142** F4 function-enabler nodes evaluated (13
+  enabled / 129 disabled, matching Maserati's actual configuration). This
+  is a genuine, independent re-run on this machine, not a re-statement of
+  R001's own report.
+- **One precision the headline number glosses over, caught on reread of
+  the script's own output:** "68/68 exact raw cell+axis match" is true,
+  but only **49/68** are *uniquely* identified by value alone — the
+  remaining **19/68** match more than one candidate `DataId` with
+  identical stored values (e.g. six per-injector Dead Time tables and
+  Stage 1/2 Dead Time all happen to hold the same factory-default value on
+  this particular car, so raw-value matching alone can't tell them apart;
+  `.hdef`'s own `path`/`EnableOn` metadata, not demonstrated as wired into
+  this disambiguation step, would be needed to fully resolve them without
+  circularity back to Garage's own naming). The 258/258 extraction-count
+  and 68/68 cell-match claims both hold; "uniquely disambiguated by value
+  alone" does not, for those 19.
+- **FP Miata `Transient Throttle Ignition Correction` 4×6-vs-4×8
+  "discrepancy" (instruction priority 5) — resolved, and it was never a
+  contradiction:** ADEF's own prior live capture
+  ([local/haltech-nsp/fp-miata/transient-enrich-ign-corr.copytable.txt](local/haltech-nsp/fp-miata/transient-enrich-ign-corr.copytable.txt))
+  shows a genuine 4-row × 6-column table (`AxisValues1` has 4 breakpoints,
+  `AxisValues2` has 6). R001's `.hdef` schema for `DataId 4573` reports
+  `Dimensions="{1,4,8}"` — i.e. **maximum storage capacity** 1×4×8, not
+  the table's actual extent on this car. Querying the Elite 1000 schema
+  directly (`extract_hdef_full.mjs`'s own parser, run interactively this
+  round) confirms the column axis's own `Count` setting (`DataId 4577`)
+  is itself a calibration value with `Min=1, Max=8` — a per-vehicle
+  stored integer, not a schema constant. FP Miata's column count is 6;
+  the schema's 8 is simply the ceiling every Elite-family car shares.
+  `scripts/prototype_extract_map.mjs`'s own extraction logic already
+  reads this count correctly (`nCols = ... readScalar(colAx.count_id)`),
+  so this was never a bug in R001's method — only an ambiguity in how the
+  instruction's own phrasing presented "the definition's 4×8 dimensions."
+- **EULA text (instruction priority 8) — read directly from
+  `C:\ProgramData\Haltech\Nexus\EULA\HaltechEULA_v1.0.1.txt`, not taken on
+  R001's paraphrase:** Clause 8.4 ("structure, organisation and code...are
+  valuable trade secrets"), Clause 9.1/11 (copying and reverse
+  assembly/compilation prohibited "except as expressly permitted by
+  sections 47B(3), 47C, 47D, 47E or 47F of the Copyright Act 1968 (Cth)"),
+  and Clause 10.1 ("must not...combine or incorporate the whole or any
+  part of the Software in any other program...without the prior consent
+  in writing of the Supplier") are confirmed verbatim as R001 described
+  them. **Practical boundary for ADEF, independently confirmed, not just
+  inherited from R001's summary:** an ADEF adapter may read a
+  locally-held, user-supplied schema file derived from the user's own
+  licensed NSP installation at runtime, but ADEF's own tracked repository
+  must never bundle Haltech's `.hdef` files, `structure.xml`, container
+  keys, or any direct derivative artifact (such as
+  `haltech_table_units.json` itself) — consistent with Clauses 8–10, and
+  with this project's standing instruction to keep proprietary research
+  materials outside the tracked repository.
+
+### 27.2 Definition-driven extraction evaluated against inferred mappings (priority 6)
+
+R001's `results/haltech_table_units.json` decodes `TableUnits` via
+Haltech's own `NSP.UnitConversion.UnitType` enum (119 codes, 228 piecewise-
+linear display-unit variants), rather than ADEF's current approach of
+either (a) looking up a table by *name* in Garage's `map-ids.json`, or (b)
+leaving it `NO_GROUND_TRUTH`/`INCONCLUSIVE` when Garage never transcribed
+it. A standalone, non-production demonstration
+([tools/experimental/definition_driven_unit_decode.py](tools/experimental/definition_driven_unit_decode.py))
+was built and run this round against two of ADEF's own already-captured
+FP Miata files:
+
+- `transient-enrich-ign-corr.copytable.txt` (`TableUnits: 13`) →
+  correctly resolved to `Angle`, `divide_by = 10`, matching R001's
+  claimed resolution of this exact previously-`INCONCLUSIVE` table.
+- `idle-proportional-gain.copytable.txt` (`TableUnits: 97`) → correctly
+  resolved to `PercentPerRpm`, `divide_by = 100`, again matching R001's
+  claim.
+
+This is a genuine capability gain where it applies: it would let
+`reconcile_garage_evidence.py` assign a denominator to any captured table
+by its `TableUnits` code alone, independent of whether Garage ever
+transcribed that table by name — directly relevant to FP Miata's open
+`NO_GROUND_TRUTH` tables (§25.29) and to any future table this project
+captures that Garage never covered. It does **not** replace corroboration
+against a second independent source (Garage's hand transcription, or a
+cell-for-cell match against an unlocked `map.xml`) — it only replaces the
+*unit/scale* half of that problem, not identity or value verification.
+R001's own flagged corrections to `haltech_nsp_adapter.py`'s current
+provisional constants (`(raw/10 - 101.3) / 6.89476` for pressure vs.
+Haltech's own exact `(1013→0, 2013→14.5)` piecewise points; `273.15` vs.
+the confirmed exact `273.1` Kelvin zero; and the docstring's "channel IDs
+are per-table" claim, which R001's `224`/`385`/`407` findings show is
+wrong — they are global, dynamically-reassigned-by-`CondProperties`
+channels) were independently confirmed present in the current adapter
+source by direct inspection (`adef/adapters/haltech_nsp_adapter.py` lines
+43 and 191) during this evaluation. **Per the explicit instruction "do not
+immediately rewrite the existing Haltech adapters," none of these
+corrections have been applied to the production adapter this round** —
+they are confirmed, real, and recorded as a deferred, scoped follow-up in
+ENGINEERING_BACKLOG.md, not acted on here.
+
+### 27.3 Requirements for extraction from original calibration files, not previously-unlocked XML (priority 7)
+
+R001's end-to-end prototype was validated only against **Maserati**,
+because only Maserati has a pre-existing, independently-unlocked
+`map.xml` (from Garage). **FP Miata has no equivalent file in either
+Garage or the R001 research workspace** — its "334 tables identified"
+figure (R001_RESEARCH_REPORT.md §4.2) is a `.hdef` **schema/definition**
+count (what tables COULD exist), not a count of tables whose actual
+stored calibration VALUES were extracted and verified end-to-end, the way
+Maserati's 258 were. This distinction is not stated plainly in R001's
+executive summary and is worth being explicit about: do not read "334
+tables identified in the FP Miata definition" as equivalent evidence to
+Maserati's 258/258 extraction-and-verification figure.
+
+To reach the same tier for FP Miata, one of two things is required,
+neither demonstrated by R001 and neither attempted this round:
+
+1. **An independently-unlocked FP Miata `map.xml`**, obtained the same way
+   Maserati's was (outside this project's own scope to produce — it is
+   Garage's artifact, not ADEF's).
+2. **Direct decryption of FP Miata's own `.nexmap` file.** R001-D
+   documents that `.nexmap` uses WinZip AE-1 AES-256 "with an
+   application-constant password" (R001_FINDINGS.md Finding F04) — the
+   same class of constant-secret scheme already broken for `.hdef`'s
+   outer `HEPS\0` wrapper. R001's own scripts and reports do not show this
+   being carried out end-to-end against FP Miata's `.nexmap` specifically
+   (only against already-unlocked XML, for Maserati); whether the
+   constant password is in fact the same one already recovered for
+   `.hdef`, or a different one, is not established either way by what was
+   read this round. This is the single most direct next step toward
+   closing FP Miata's own value-level gap, and it was not evaluated
+   further this round — doing so is reverse-engineering activity properly
+   scoped to the Antigravity research workspace, not ADEF's own tree.
+
+### 27.4 Proposed definition-driven adapter — demonstrated, not integrated (priority 9)
+
+The demonstration in §27.2 is the proposed architecture's minimum viable
+shape: an adapter that takes a **locally-held, user-supplied, non-repo-
+tracked** schema path (exactly like `local/haltech-nsp/` and the optional
+`map_xml` input ADEF's existing Haltech adapter already supports) and uses
+it purely to resolve `TableUnits`/`DataId` metadata already present in
+data this project already captures via clipboard + UI Automation — it
+does not require, and this round deliberately did not build, a parser for
+Haltech's own `.hdef` container format inside ADEF's tracked tree, since
+that file format itself is Haltech's proprietary structure (EULA Clause
+8.4) and ADEF's repository should never need to ship or parse it directly
+to benefit from R001's unit-decoding findings. `tools/experimental/`
+(README.md inside it explains the scope) holds this as a clearly-marked,
+untested, unintegrated proposal — not a change to
+`adef/adapters/haltech_nsp_adapter.py`, not registered in
+`adef/run_slice.py`, not exercised by `tests/run_tests.py`.
+
+### 27.5 Clipboard/UI Automation retained as independent verification (priority 10)
+
+Nothing in this evaluation argues for retiring ADEF's own E2 clipboard/UI
+Automation extraction. The two methods check different things: clipboard
+capture proves what NSP itself, running live, actually shows for this
+specific car's configuration (immune to any definition-side error);
+definition-driven extraction proves exhaustive coverage and exact
+unit/scale metadata, but — for FP Miata specifically, per §27.3 — only at
+the schema level, not yet at the verified-value level. Keeping both,
+cross-checked against each other exactly as §27.1's 68/68 Maserati
+cross-check did, is stronger than either alone and is the only reason this
+round's "definition defaults vs. stored values vs. inactive parameters"
+question (priority 4) could be answered precisely rather than assumed:
+an `EnableOn` expression evaluating false means the parameter is
+*inactive* (hidden/ignored by NSP's own logic) but its value is still
+*stored* in the calibration file, as the Stage 2 and per-injector findings
+(§5 of R001_FINDINGS.md, independently reproduced in §27.1 above) already
+demonstrate for Maserati; an *absent* value would be a `DataId` with no
+corresponding `<G id="N" attrId="0">` entry in `map.xml` at all — not
+observed in this round's Maserati reproduction (all 5,232 entries present)
+and not checkable for FP Miata without the `map.xml` discussed in §27.3.

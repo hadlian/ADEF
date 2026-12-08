@@ -459,6 +459,53 @@ verification (below) was built before anything else on this list.
   still has no non-pixel addressing method (see "Windows UI Automation"
   above, confirmed three independent ways).
 
+## R001 Definition-Driven Extraction (2026-12-08 research evaluation)
+
+Antigravity's "Haltech Reverse Engineering Research 001" (R001), run in a
+separate workspace (`C:\Users\hadal\Documents\nexmap-decoder`, untouched
+by ADEF), was independently evaluated this round — reproduced directly
+(not just read), not assumed. Full writeup: REPORT.md §27. Summary:
+
+- **Confirmed by independent reproduction, not just R001's own report:**
+  `scripts/prototype_extract_map.mjs`, run on this machine, extracted
+  258/258 Maserati tables from an unlocked `map.xml` using `.hdef` schema
+  metadata alone and matched 68/68 of ADEF's own clipboard captures
+  cell-for-cell and axis-for-axis. A standalone demonstration decoder
+  ([tools/experimental/definition_driven_unit_decode.py](../tools/experimental/definition_driven_unit_decode.py))
+  correctly resolved two of FP Miata's own already-captured tables'
+  `TableUnits` codes (13→Angle/÷10, 97→PercentPerRpm/÷100) against R001's
+  schema JSON.
+- **FP Miata's "334 tables" figure is schema-only, not value-verified**
+  (REPORT.md §27.3) — do not treat it as equivalent to Maserati's 258/258
+  extraction-and-verification result. Closing that gap needs either an
+  independently-unlocked FP Miata `map.xml` (not this project's to
+  produce) or direct `.nexmap` decryption (not attempted — out of ADEF's
+  own scope, belongs in the research workspace if pursued at all).
+- **Deferred, scoped follow-up, NOT applied this round per explicit
+  instruction** ("do not immediately rewrite the existing Haltech
+  adapters"): `adef/adapters/haltech_nsp_adapter.py` currently uses
+  provisional constants independently confirmed stale by this evaluation —
+  line 191's `(raw/10 - 101.3) / 6.89476` pressure conversion (Haltech's
+  own exact piecewise points: `1013->0, 2013->14.5` psi) and line 43's
+  docstring claim that "channel IDs are per-table" (R001 shows `224`/
+  `385`/`407` are global `DataId`s that dynamically switch `UnitType` via
+  `CondProperties`, not per-table IDs). Also unapplied: the exact
+  `273.1 K` (not `273.15 K`) temperature zero point. These are real,
+  confirmed corrections, not hypothetical — but applying them is adapter
+  surgery with its own regression-test implications, intentionally left
+  for a dedicated future round rather than folded into this checkpoint.
+- **Architecture, if/when this graduates beyond demonstration:** a
+  definition-driven unit decoder would take a locally-held, user-supplied,
+  non-repo-tracked schema path (same pattern as `local/haltech-nsp/` and
+  the optional `map_xml` input) — ADEF's tracked repository must never
+  bundle Haltech's `.hdef` files, `structure.xml`, or any direct
+  derivative (Haltech EULA Clauses 8–10, independently confirmed by
+  reading `HaltechEULA_v1.0.1.txt` directly this round, not just trusting
+  R001's paraphrase — REPORT.md §27.1). Clipboard/UI Automation extraction
+  stays as the independent verification path either way (REPORT.md
+  §27.5) — this is an addition to ADEF's evidence base, not a planned
+  replacement for E2.
+
 ## Proposed experiments, not yet run
 
 - **A deliberate, wider search for a genuinely conditional configuration
