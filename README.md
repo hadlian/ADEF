@@ -83,21 +83,42 @@ Miata tables live from NSP — the whole Ignition Tuning tree (previously
 uncaptured for this car), the Fuel Tuning remainder, and two more
 Sensors tables — taking FP Miata to 23 total tables, 22 confirmed, 0
 path-only, 0 mismatch, 0 no-ground-truth** (was 10/0/1/0/0 after §25.10).
-FP Miata's one remaining open item, Transient Throttle Ignition
-Correction, is genuinely `INCONCLUSIVE` (both independent sources agree
-it reads all-zero, which cannot determine a scaling factor either way —
-§25.10), not unresolved. **A Fuel Tuning Stage 2 subtree was found live
-in NSP that is confirmed absent from every Garage FP Miata source file**
-(§25.14) — concrete evidence, not an assumption, that Garage's own
-inventory is not exhaustive, mirroring Maserati's own Stage 2 discovery
-in E2.4. (Three other live pages found while searching, Nitrous
-Controller 1/Boost Control Corrections/EVAP Coolant Temp Correction,
-were checked against `nsp-functions.json` and turned out to already be
-honestly documented there as disabled functions, not a gap.) Engine
-Functions, Vehicle Functions, Electrical, Transmission, Generics,
-Haltech CAN System, OBDII CAN System and Datalog remain uncaptured for
-FP Miata. A structured Elite 750 vs. Elite 1000 comparison is in §25.16.
-E2 is not tagged complete.**
+**A second sweep (REPORT.md §25.20) then captured a representative 14
+tables across the previously entirely-uncaptured Engine Functions
+subtree, all 5 of Vehicle Functions (completing that subtree), and two
+more Engine Configuration single-cell settings — taking FP Miata to 47
+total tables, 41 confirmed, 0 path-only, 3 inconclusive, 0 mismatch, 3
+no-ground-truth.** FP Miata's `INCONCLUSIVE` entries (Transient Throttle
+Ignition Correction, plus two new ones this round — Idle Control
+Proportional Gain and Knock Control Bank 1 Long Term Trim) are all
+genuinely all-zero on both independent sources, which cannot determine a
+scaling factor either way (§25.10/§25.17/§25.20), not unresolved. **A Fuel
+Tuning Stage 2 subtree was found live in NSP that is confirmed absent
+from every Garage FP Miata source file** (§25.14) — concrete evidence,
+not an assumption, that Garage's own inventory is not exhaustive,
+mirroring Maserati's own Stage 2 discovery in E2.4 — **and was captured
+this round as new evidence Garage does not have** (§25.22; all-zero,
+consistent with this car's own "Number Of Stages: 1" setting), left
+deliberately unmapped (the 3 no-ground-truth entries above) rather than
+compared against anything that doesn't exist. (Three other live pages
+found while searching, Nitrous Controller 1/Boost Control Corrections/EVAP
+Coolant Temp Correction, plus this round's Cam Control, were checked
+against `nsp-functions.json` and turned out to already be honestly
+documented there as disabled functions, not a gap.) **ListBox extraction
+is now implemented and independently verified** (§25.21): read against
+NSP's live Datalog page, it reproduced Garage's own hand-transcribed
+8-channel list exactly, word-for-word. **A read-only pre-click focus/
+safety check (`Confirm-NspFocus.ps1`, §25.19)** now guards every live
+navigation against both of this project's own capture-tooling incidents
+(a stray second NSP instance stealing focus; a composite overview page
+that toggles state on a click meant only to navigate). The remaining
+~13 Engine Functions tables (same already-proven shapes), Electrical,
+Transmission, Generics, Haltech CAN System, OBDII CAN System and Datalog
+(settings/wiring-only — no numeric table data there, confirmed by
+checking) remain open for FP Miata. A structured Elite 750 vs. Elite 1000
+comparison is in §25.16. A concrete REA/Ghidra/Antigravity research
+question list, grounded in this project's own actual unresolved gaps, is
+in §25.18. E2 is not tagged complete.**
 This is not a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
 what was built, what 31 measured tests (T1–T20, plus eleven
 negative/mutation tests N1–N11) show, real bugs found and fixed along the

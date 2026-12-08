@@ -88,45 +88,76 @@ REPORT.md keeps the history, this file doesn't need to.
   against what the new copy method can reach.
 - **E2.5 — FP Miata (Elite 1000, firmware 3.01.2), cross-model.** Under
   way (REPORT.md §25). Confirmed generalized with zero adapter code
-  change: 23 axis tables + a 74-field scalar page captured and processed
+  change: 47 axis tables + a 74-field scalar page captured and processed
   through the same `adef/run_slice.py`/adapters as Maserati, shape
   agreement and (where a conversion rule is already independently known)
   cell-level agreement confirmed against this car's own Garage evidence
-  (**22 confirmed, 0 path-only, 1 inconclusive, 0 mismatch, 0
-  no-ground-truth** — §25.5/§25.10/§25.13, revised up from an initial
-  8/2/1/0, then 10/0/1/0, then 22/0/1/0 after the priority-1 subtree
-  sweep). `tools/reconcile_garage_evidence.py` generalized first to a
+  (**41 confirmed, 0 path-only, 3 inconclusive, 0 mismatch, 3
+  no-ground-truth** — §25.5/§25.10/§25.13/§25.20–§25.23, revised up from
+  an initial 8/2/1/0, then 10/0/1/0, then 22/0/1/0 after the first
+  subtree sweep, then 41/0/3/0/3 after this round's Engine
+  Functions/Vehicle Functions/Engine Configuration sweep and the Stage 2
+  discovery). `tools/reconcile_garage_evidence.py` generalized first to a
   per-car `CARS` registry (§25.4), then fully externalized to
-  `tools/reconcile_configs/<car>.json` (§25.12) — re-verified not to
-  change Maserati's own result beyond a matching improvement (50→**53**
-  confirmed, same investigation applied to Maserati's own legacy entries
-  — §25.10). The "stored x10" axis-unit label on this car's Base
-  Fuel/Base Ignition Angle column axes is now converted
-  (`_AXIS_CONVERT`), independently verified against a second source
-  before adding it (§25.11). This round's subtree sweep (§25.13) added
-  the whole Ignition Tuning tree (previously entirely uncaptured for
-  this car), the Fuel Tuning remainder, and two more Sensors tables.
-  Still open: Engine Functions, Vehicle Functions, Electrical,
-  Transmission, Generics, Haltech CAN System, OBDII CAN System, Datalog;
-  and a genuinely undocumented Fuel Tuning Stage 2 subtree, confirmed
-  absent from every FP Miata Garage source file (§25.14) — concrete
-  evidence that Garage's own FP Miata inventory is not exhaustive either,
-  mirroring Maserati's own Stage 2/per-injector findings in E2.4. (Three
-  other live pages found via tree search while looking for Stage 2 -
-  Nitrous Controller 1, Boost Control Corrections, EVAP Coolant Temp
-  Correction - were checked against `nsp-functions.json` and turned out
-  to already be honestly documented there as disabled functions, not a
-  gap; see §25.14 for why that check mattered.) Whether the row-order and
-  per-table-channel-id findings generalize was not specifically re-tested
-  beyond what the captured tables already show (no contradiction found).
+  `tools/reconcile_configs/<car>.json` (§25.12) — both cars' configs are
+  tracked in git and neither needs a hardcoded Python name mapping
+  (verified directly: `NAME_MAP = car["name_map"]` reads it from the
+  per-car JSON at `main()`'s own call site, not from any script-level
+  constant). Re-verified not to change Maserati's own result beyond a
+  matching improvement (50→**53** confirmed, same investigation applied
+  to Maserati's own legacy entries — §25.10). The "stored x10" axis-unit
+  label on this car's Base Fuel/Base Ignition Angle column axes is now
+  converted (`_AXIS_CONVERT`), independently verified against a second
+  source before adding it (§25.11). The first subtree sweep (§25.13)
+  added the whole Ignition Tuning tree, the Fuel Tuning remainder, and
+  two more Sensors tables; this round's sweep (§25.20) added a
+  representative 14 tables across the previously entirely-uncaptured
+  Engine Functions subtree, all 5 of Vehicle Functions' single-cell
+  settings (completing that subtree), and two more Engine Configuration
+  single-cell settings — two new config sources (`engfunc`, `vehfunc`),
+  zero Python code change. Still open: the remaining ~13 Engine Functions
+  tables (same already-proven shapes, not a new capability), Electrical,
+  Transmission, Generics, Haltech CAN System, OBDII CAN System, Datalog
+  (settings/wiring-only in Garage's own transcription — no numeric table
+  data there to capture, confirmed by checking, not assumed). Fuel
+  Tuning Stage 2, confirmed genuinely absent from every FP Miata Garage
+  source file (§25.14), was captured this round as new evidence (§25.22)
+  — all-zero, consistent with this car's own "Number Of Stages: 1"
+  setting — and deliberately left unmapped (NO_GROUND_TRUTH) rather than
+  compared against anything that doesn't exist. (Three other live pages
+  found via tree search while looking for Stage 2 - Nitrous Controller 1,
+  Boost Control Corrections, EVAP Coolant Temp Correction, and this
+  round's Cam Control - were checked against `nsp-functions.json` and
+  turned out to already be honestly documented there as disabled
+  functions, not a gap; see §25.14 for why that check mattered.) Whether
+  the row-order and per-table-channel-id findings generalize was not
+  specifically re-tested beyond what the captured tables already show (no
+  contradiction found).
+- **ListBox extraction** (named open in §25.15) — implemented and tested
+  this round (§25.21): NSP's Datalog channel-selection lists turned out
+  to expose `ListItem` elements under an unnamed `ControlType.Table`
+  parent, not `ControlType.List` as first assumed (a generalizable UI
+  Automation finding for any future NSP page with this kind of UI, not
+  specific to Datalog). The corrected read-only extraction, tested
+  against the live page, reproduced Garage's own independently
+  transcribed 8-channel "Group 1" list exactly, word-for-word — a genuine
+  blind confirmation, not just a script that runs without error.
+- **Capture-safety hardening** (named open implicitly by §25.13's
+  incident) — new read-only `Confirm-NspFocus.ps1` (§25.19) checks OS
+  focus and flags the specific composite-overview-page risk pattern
+  before any click, generalizing the lesson from both the
+  second-NSP-instance and the Corrections-overview-page incidents.
 - **OCR/vision and disabled/hidden-function enumeration** (named in the
   E2.1 objective list) — not investigated; UI Automation (below) was
   investigated instead and answered part of this list more cheaply.
-- **A REA/Ghidra research prompt** — no concrete need surfaced yet
-  (everything resolved through NSP's own UI plus Garage's already-vendored
-  evidence). Revisit if reverse-engineering the `.nexmap`/`.hdef` container
-  itself ever becomes necessary (e.g. to get TableUnits' real legend
-  without more NSP screenshots).
+- **A REA/Ghidra research prompt, via Antigravity** — a concrete question
+  list now exists (REPORT.md §25.18), grounded in actual gaps this
+  project's own tooling cannot close further (the one INCONCLUSIVE
+  table's true scale factor, `TableUnits`' numeric-code legend,
+  `map-ids.json`'s own unresolved parameter matches, `divide_by`/`convert`
+  provenance, firmware-schema differences, FP Miata's missing unlocked
+  `map.xml`). Identified, not pursued — REA/Ghidra are the car owner's own
+  separate tools, run through a different environment than this one.
 
 ## Windows UI Automation (E2.3 / E2.3 continuation) — investigated, partially usable
 

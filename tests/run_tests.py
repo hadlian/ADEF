@@ -1039,23 +1039,24 @@ def t20_fp_miata_garage_evidence_reconciliation():
     n_mismatch = len(result["mismatch"])
     n_no_gt = len(result["no_gt"])
     base_fuel_path = result["legacy_paths"].get("Base Fuel")
-    # Pinned to what this round actually found: all 23 captured tables
-    # accounted for - 22 confirmed (17 plain-ratio, 5 via
-    # table_known_conversion: Oil Pressure Minimum, Fuel Cranking,
-    # Transient Throttle Fuel Enrichment Rate, and - once fp-miata.
-    # nsptables' own legacy entries turned out to carry a real cell-data
-    # file, not just a path - Base Fuel and Base Ignition Angle too; see
-    # REPORT.md), 0 path-only, 1 inconclusive
-    # (Transient Throttle Ignition Correction - genuinely all-zero on both
-    # independent sources, the same table map-ids.json's own search could
-    # never locate at all), 0 mismatch, 0 no-ground-truth. E2.5's priority-1
-    # subtree sweep (REPORT.md §25.13) added the Fuel Tuning remainder
-    # (Post Start Correction, Transient Throttle Coolant Temp Corr, Stage 1
-    # Firing Angle BTDC/Dead Time), the whole Ignition Tuning tree
-    # (Cranking, Zero Demand, 3 Corrections), and two further Sensors
-    # tables this project's own earlier Sensors pass had missed (Coolant
-    # Temp Bias, Manifold Pressure Filter Scale/Derivative Filter).
-    ok = (n_mismatch == 0 and n_no_gt == 0 and n_confirmed >= 22
+    # Pinned to what this round actually found: 47 captured tables
+    # accounted for - 41 confirmed, 0 path-only, 3 inconclusive (Transient
+    # Throttle Ignition Correction, Idle Control Proportional Gain, Knock
+    # Control Bank 1 Long Term Trim - each genuinely all-zero on both
+    # independent sources, two of them adaptive/learned-value tables with
+    # nothing yet learned on this tune), 0 mismatch, and exactly 3
+    # no-ground-truth (Fuel Tuning Stage 2's Base Fuel/Firing Angle
+    # BTDC/Dead Time - confirmed genuinely absent from every FP Miata
+    # Garage source file, REPORT.md §25.14/§25.17/§25.18 - captured live
+    # anyway as new evidence Garage does not have, deliberately left
+    # unmapped rather than force-compared against anything). The 2026-12-08
+    # round's instruction-driven sweep (REPORT.md §25.13 continuation)
+    # added the whole previously-uncaptured Engine Functions subtree (14
+    # tables across Decel/Main Limiter/RPM Limiter Corrections/Fuel
+    # Pump/Idle Control/Knock/Thermofan), Vehicle Functions in full (Pit
+    # Lane Speed Limiter, Aux Limiter), two more Engine Configuration
+    # single-cell settings, and the Stage 2 discovery.
+    ok = (n_mismatch == 0 and n_no_gt == 3 and n_confirmed >= 41
           and base_fuel_path == "Fuel Tuning / Base")
     report("T20", "FP Miata Garage-evidence reconciliation: ADEF's captured "
                   "tables agree with Garage's own independent evidence for "

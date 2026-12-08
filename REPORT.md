@@ -2433,6 +2433,257 @@ up against a second firmware on the same ECU family. The one true
 structural novelty (the `"ignition"` source for FP Miata) was additive
 configuration, not new code.
 
+### 25.17 The one INCONCLUSIVE table — re-confirmed, no further resolution possible from this project's own sources (priority 7)
+
+Re-checked rather than assumed: FP Miata's `Transient Throttle Ignition
+Correction` is still the only `INCONCLUSIVE` entry (§25.10's finding, still
+true after this round's subtree sweep). Both independent sources — this
+project's own raw capture and Garage's `nsp-fuel-tuning.json` transcription
+— agree the table is a 4×6 grid of literal zeros. That agreement is real
+but structurally uninformative: a `divide_by`/`convert` ratio computed from
+an all-zero table is zero regardless of the true scaling factor, so no
+amount of re-measuring this calibration's own data can ever promote this
+entry past `INCONCLUSIVE`. Resolving it would require a *third* source
+that is not itself derived from this (zero-valued) calibration — e.g. a
+different FP Miata calibration with non-zero values in this table, or the
+scale factor read directly out of Haltech's own compiled ECU definition
+rather than inferred from any calibration's data. Neither exists in Garage
+or in this project's own captures; none was invented. This is carried into
+§25.18's question list as a candidate for independent, out-of-band
+resolution rather than left as an unexplained gap.
+
+### 25.18 Technical questions REA/Ghidra could resolve, via Antigravity (priority 8)
+
+Per the governing instruction, these are identified, not pursued — REA and
+Ghidra are the car's owner's own separate tools, run through a different
+environment (Antigravity) than this one, and ADEF does not invoke them or
+depend on their output. Everything below is a concrete, already-encountered
+gap in this project's own evidence, phrased as a question that independent
+binary-level extraction (of the Elite ECU firmware image and/or its
+`.hdef`/map definition file) could in principle answer where NSP's own UI
+and Garage's hand-transcription cannot:
+
+1. **The one INCONCLUSIVE table's true scale factor.** FP Miata's
+   `Transient Throttle Ignition Correction` is all-zero in every source
+   this project has (§25.17) — its real `divide_by`/`convert` cannot be
+   derived from any calibration whose own table happens to be zero. Does
+   the compiled firmware or `.hdef` carry this table's scale factor as a
+   static constant, independent of any calibration's data?
+2. **`TableUnits` numeric-code legend.** NSP's clipboard copy reports a
+   bare integer (observed: `2` for Base Fuel, `6` for Target Lambda,
+   others unobserved) with no on-screen legend tying the code to a unit
+   name (`ENGINEERING_BACKLOG.md`'s open item). Is this enum defined in
+   the firmware/definition binary in a form Ghidra could extract directly,
+   rather than inferring the mapping NSP-screenshot by NSP-screenshot?
+3. **`map-ids.json`'s own unresolved parameter matches.** FP Miata's
+   `Manifold Pressure Filter Scale` is in that file's own `not_located`
+   list — three distinct, nearly-constant observed values match seven
+   candidate named parameters by value alone, which cannot disambiguate
+   them (§25.13/§25.16). Does the firmware's parameter table carry stable
+   IDs or memory offsets that would disambiguate these seven candidates
+   independent of value-matching?
+4. **Provenance of `divide_by`/`convert` in `map-ids.json`.** This
+   project has treated these as Garage-authored, hand-derived constants
+   (independently checked against raw captures throughout E2.3–E2.5, never
+   assumed correct on faith). Were any of them originally sourced from
+   Haltech's own compiled definition metadata rather than derived by
+   Garage? If so, reading them directly from the binary would be an
+   independent cross-check against Garage's own numbers, not merely a
+   second copy of the same derivation.
+5. **Firmware-version schema differences.** §25.16 concluded, from two
+   observed firmware builds (Elite 750 V3.07.1, Elite 1000 V3.01.2), that
+   no new comparison kind was needed to generalize across them. Does the
+   compiled definition carry a structured table/parameter schema (and any
+   version-to-version diff) that would confirm this holds generally, rather
+   than only for the two specific calibrations this project happened to
+   capture?
+6. **FP Miata's missing unlocked `map.xml`.** Garage's own README notes
+   the previously-unlocked FP Miata map XML was deleted and is not present
+   in the pinned snapshot, so this car — unlike Maserati — has no
+   exact-integer verification path at all (`local/haltech-nsp/fp-miata/
+   fp-miata.nsp-axis-table-copies.json`'s own comment on this). Could an
+   equivalent exact-integer ground truth be reconstructed independently
+   from the firmware/`.hdef` or a fresh binary dump, closing this
+   car-specific verification gap without relying on NSP's UI at all?
+
+None of these block current work; they are specific enough that whoever
+runs REA/Ghidra through Antigravity could evaluate each independently of
+this project's own (UI-automation-based) method, which is the point of
+raising them as questions rather than leaving the gaps undiscussed.
+
+### 25.19 Capture-safety hardening — focus verification before input (priority 6)
+
+New read-only script, `tools/haltech_nsp_capture/Confirm-NspFocus.ps1`,
+addressing the 2026-12-08 instruction's "verify that the intended NSP
+window has focus before issuing input" directly, and generalizing the
+lesson from both concrete incidents already on record:
+
+- §25.15's `open_application`-spawns-a-second-instance risk (a click can
+  land on the wrong window if the intended one isn't actually OS-focused).
+- §25.13's composite-control incident (a click meant to navigate instead
+  toggled an enable state on the "Ignition Tuning - Corrections" overview
+  page).
+
+The script sends no click, key, or clipboard access — it only reads: the
+real OS foreground window's process id (`GetForegroundWindow` +
+`GetWindowThreadProcessId`, compared against the intended `-ProcessId`),
+and NSP's own active-page text (`Get-NspActivePage.ps1`'s existing
+function). It flags a second, specific risk pattern beyond focus: active-
+page text ending in `"- Corrections"` with nothing after it (or exactly
+`"Lambda Corrections"`) identifies a composite overview page by the same
+rule that caused §25.13's incident — a *leaf* page's text has more after
+"Corrections" (e.g. "Fuel Tuning - Corrections - Post Start Correction")
+and is safe. Exit code is non-zero on either a focus mismatch or an
+overview-page match, so a scripted sequence can abort before sending input
+rather than clicking blind; this round's remaining live captures call it
+before every navigation click as a standing practice going forward, not
+only when something has already gone wrong.
+
+### 25.20 FP Miata subtree expansion, round 2 (2026-12-08 instruction, priority 1) — Engine Functions, Vehicle Functions, Engine Configuration
+
+Continuing directly from §25.13's first subtree-expansion round, this round
+captured live, offline, from the same working copy:
+
+- **The previously entirely-uncaptured Engine Functions subtree** — Garage's
+  own `nsp-engine-functions.json` had already hand-transcribed 27 real
+  tables there that this project had never captured live. A representative
+  set of 14 was captured this round, spanning every functional area rather
+  than every table: Decel (Min RPM 2×6, Cut Delay Time 0×4), the Main/RPM
+  Limiter group (Main RPM Limiter End RPM 0×8, RPM Limiter Fuel Amount
+  Correction 0×6, RPM Limiter Ignition Correction 0×6 — the latter two
+  living under Fuel/Ignition Tuning's own "Corrections" trees, not Engine
+  Functions', despite being functionally part of the RPM limiter), Fuel
+  Pump (Fuel Pump Table 6×6, plus Aux Fuel Pump 1 Table 6×6 as a spot-check
+  of Garage's own claim that the three Aux tables are cell-for-cell
+  identical to the Primary one — confirmed, byte-for-byte, by diffing the
+  two independent raw captures directly, not merely trusted), Idle Control
+  (Open Loop Base Table 0×8, target RPM 2×8, Proportional Gain 0×6,
+  Ignition Correction 4×8), Knock (Knock Threshold 8×6, Bank 1 Long Term
+  Trim 12×13), and Thermofan (Thermofan 1 Duty Cycle 0×6). The remaining
+  ~13 Engine Functions tables (further Idle Control pages, Thermofans 2–4,
+  Knock Bank 2) are the same already-proven shapes and comparison kind —
+  left open rather than recaptured for its own sake, per the standing
+  instruction not to repeat successful experiments unnecessarily.
+- **Vehicle Functions in full** — all 5 of its single-cell settings values
+  (Pit Lane Speed Limiter's Ignition Correction and Fuel Correction, Aux
+  Limiter's RPM Limit, Cut Percentage, and Adder), completing this entire
+  subtree rather than leaving it partially done.
+- **Two further Engine Configuration single-cell settings** found on this
+  pass — `Engine Configuration / Trigger System`'s RPM Derivative Filter
+  and `Engine Configuration / Fuel System`'s Primary Fuel Density — using
+  the same DataGrid-not-Edit-control capture method §25.15 already
+  established for Manifold Pressure Derivative Filter.
+
+Two of these functions are themselves F4-disabled on this car — Garage's
+own `nsp-engine-functions.json` records "Fuel Pump" and "Main Limiter" as
+`Page enable: off; every setting greyed` — and their tables were still
+captured and still compare successfully, consistent with the project's
+established honest-disabled-function methodology (§25.14): a function
+being off does not make its stored table data any less real, nor any less
+worth independently verifying.
+
+Wired into `tools/reconcile_configs/fp-miata.json` as two new sources,
+`engfunc` (`nsp-engine-functions.json`) and `vehfunc`
+(`nsp-vehicle-functions.json`) — no Python code change in
+`tools/reconcile_garage_evidence.py` was needed for either, the same
+"adding a car or a subtree is adding configuration" property §25.13/§25.16
+already established. **Result: 22 confirmed → 41 confirmed**, 0 mismatch, 0
+path-only. Two genuinely new `INCONCLUSIVE` entries appeared alongside the
+one already known (Transient Throttle Ignition Correction): Idle Control
+Proportional Gain and Knock Control Bank 1 Long Term Trim are both
+all-zero on this tune — checked, not assumed, against Garage's own
+independent transcription of each (also all-zero) before classifying them
+this way. Knock Control Bank 1 Long Term Trim in particular is an
+adaptive/learned-value table (the ECU updates it during operation); an
+all-zero reading on a tune that has not been run is the expected state,
+not a capture defect.
+
+### 25.21 ListBox extraction — implemented and tested against Datalog channel selections (priority 4)
+
+Investigated and resolved this round, after §25.15 carried it forward as
+untried. The first attempt assumed NSP's channel-selection lists would
+expose `ControlType.List` (the standard UI Automation shape for a
+WinForms/WPF ListBox) — a probe (`Probe-NspControlTypes.ps1`, new, dumps
+every distinct `ControlType` present under the window) found **zero**
+`List` elements anywhere, despite 335 `ListItem` elements existing. A
+second probe (`Probe-NspListItemParents.ps1`, new, walks each `ListItem`
+up to its real parent via `TreeWalker`) found the actual container: an
+**unnamed `ControlType.Table`**, not `List` — a generalizable finding for
+any future NSP page with this kind of multi-column selection UI, not just
+Datalog.
+
+The corrected, working script, `Capture-NspListBoxes.ps1` (new, read-only:
+no click, no clipboard), finds every `ListItem` under the window, walks
+each to its real `Table` parent, and groups items by parent identity —
+reporting each group's full item list and on-screen position. Run against
+the live Datalog page (`Available Channels` plus three `Channels in
+Group` lists, one per log group), it returned two non-empty groups: a
+327-item "Available Channels" list, and an 8-item group whose contents —
+read with **zero clicks, zero clipboard access** — are:
+
+```
+RPM, Throttle Position, Manifold Pressure, Coolant Temperature,
+Intake Air Temperature, Battery Voltage, Ignition 1 Angle,
+Injector Output 1 Duty Cycle
+```
+
+This is an **exact match**, word-for-word, to Garage's own independently
+hand-transcribed `nsp-datalog.json` "Group 1" channel list — a genuine,
+blind, independent confirmation that this extraction method works, not
+merely that it runs without error. The two empty log groups (Group 2/3,
+"0 / 20 Channels" on screen, matching Garage) produced no `Table` parent
+at all and so are invisible to this method — a real, documented limitation
+(an empty list cannot be distinguished from "no such list exists" this
+way), not a silent gap: where NSP's own UI already shows a count, that
+count is the independent check this method's silence should be read
+against.
+
+### 25.22 Fuel Tuning Stage 2 — captured as new evidence, genuine gap confirmed, not filled by assumption (priority 2)
+
+§25.14 confirmed Fuel Tuning Stage 2 is genuinely absent from every FP
+Miata Garage source file (unlike Boost Control Corrections/EVAP/Nitrous,
+which turned out to be honestly-documented disabled functions, not gaps).
+This round located and captured it live: `Fuel Tuning / Base - Stage 2`
+(19×21, "the amount of fuel to deliver to the secondary injectors"),
+`Fuel Tuning / Stage 2 / Firing Angle BTDC` (4×13), and `Fuel Tuning /
+Stage 2 / Dead Time` (1×6, single-row). All three are **genuinely new
+evidence Garage does not have** — deliberately left out of
+`fp-miata.json`'s `name_map` entirely rather than force-compared against
+anything (an unmapped captured table is automatically `NO_GROUND_TRUTH`,
+not silently dropped — `tests/run_tests.py`'s T20 now pins this count at
+exactly 3, so a future accidental mapping or an accidental omission from
+the local manifest would both be caught as a test failure, not pass
+silently).
+
+The Base Fuel table reads all-zero across its full 19×21 grid — consistent
+with, and an independent confirmation of, this car's own `Engine
+Configuration / Fuel System` setting `Number Of Stages: 1` already on
+record in Garage's `nsp-engine-config.json`: Stage 2 is wired in NSP's UI
+(a real page, a real table, real axis breakpoints) but inactive on this
+calibration, exactly as the engine configuration says it should be. This
+mirrors the pattern §25.16 already noted recurring across both firmware
+versions — an undocumented Stage 2 sibling to a documented Stage 1 — and
+this round turns that pattern from "noted" into "captured and measured."
+
+### 25.23 Updated FP Miata totals and the one remaining INCONCLUSIVE table, re-confirmed (priorities 2, 7)
+
+**FP Miata, end of this round: 41 confirmed** (was 22 after §25.13, 10
+before that), **0 mismatch, 0 path-only, 3 inconclusive** (Transient
+Throttle Ignition Correction, Idle Control Proportional Gain, Knock
+Control Bank 1 Long Term Trim — all independently confirmed all-zero on
+both sides, not assumed), **3 no-ground-truth** (the three Stage 2 tables,
+deliberately unmapped, §25.22). Maserati re-verified unchanged at 53
+confirmed. **31/31 tests pass** (T20's threshold and comment updated to
+match this round's totals).
+
+§25.17's finding about the project's one long-standing `INCONCLUSIVE`
+table (Transient Throttle Ignition Correction) is unchanged by this
+round's work and is re-confirmed rather than re-litigated: no new source
+capable of breaking the zero/zero tie appeared this round, and none was
+invented. It remains the clearest concrete case for §25.18's
+REA/Ghidra/Antigravity question list, not a gap this project's own tooling
+can close further.
+
 ## 26. Reproduce
 
 ```
