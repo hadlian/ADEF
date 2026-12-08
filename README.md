@@ -178,14 +178,27 @@ enablers and 52/52 clipboard-capture exact matches for FP Miata too —
 including a real bug (3 `FixedValue`-locked transmission-table axes)
 found and fixed along the way. `EnableOn` evaluation was generalized to a
 full AND/OR/NOT tree, with its real coverage limit measured and reported
-rather than assumed complete (~14–17% of tables fully resolved, against
-the external tool's own claimed 100%), and the adapter now refuses any
-tuner-protected map unconditionally. Production-distribution licensing
-remains an explicitly open question (§29.6), not resolved by either
-research round.
+rather than assumed complete (an initial ~14–17% of tables fully
+resolved, against the external tool's own claimed 100%), and the adapter
+now refuses any tuner-protected map unconditionally. **A third round
+(R002-C, §30) found and fixed the root cause of that ~14–17% figure**: a
+schema-generator bug, not a fundamental limit — most "unresolved"
+conditions were simply never attempted. A generic arithmetic/comparison/
+ternary/indexed-reference grammar, cross-validated leaf-by-leaf against
+the external tool's own evaluator over every real table on both cars
+(0 disagreements, 0 parse failures), now resolves **every** EnableOn
+condition on both cars to a definite True/False — verified through ADEF's
+own adapter code, not just the cross-validation script. That round also
+applied the previously-deferred pressure-axis and channel-identity
+corrections to the legacy clipboard adapter, surfaced table padding
+semantics, added an optional firmware/car provenance cross-check between
+a schema and its map data (refusing outright on a detected mismatch), and
+sharpened the definition-identity-vs-ambiguous-value-match distinction
+with named candidate DataIds. Production-distribution licensing remains
+an explicitly open question (§29.6), not resolved by any research round.
 This is not a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
-what was built, what 38 measured tests (T1–T25, plus thirteen
-negative/mutation tests N1–N13) show, real bugs found and fixed along the
+what was built, what 43 measured tests (T1–T28, plus fifteen
+negative/mutation tests N1–N15) show, real bugs found and fixed along the
 way, places an engineering proposal's own "observed" facts didn't hold up
 under checking, and what was deliberately not attempted yet (time-series
 logs, further specification work, the rest of E2's objectives — see
@@ -351,7 +364,7 @@ implied divide_by as the identity proof, not a name alias (REPORT.md
 §17.1/§17.5–§17.6 explain which of the 28 currently-captured tables each
 method covers, and why).
 
-### Definition-driven Haltech evidence (R002-A/R002-B, optional)
+### Definition-driven Haltech evidence (R002-A/R002-B/R002-C, optional)
 
 `adef/adapters/haltech_definition_adapter.py` needs a
 `local/haltech-nsp/<car>/<car>.nsp-definition-extraction.json` manifest
@@ -361,11 +374,16 @@ authoritative contract — this is a pointer to it, not a restatement):
 
 1. `schema_metadata` — a JSON file in this project's own documented
    `adef_haltech_definition_schema` shape (table identities, dimensions,
-   axes, `EnableOn` conditions — either the v1 single-OR-block shape or
-   the v2 generic AND/OR/NOT tree shape, §29.4 — and function enablers).
-   ADEF does not produce this file itself; it is something a user
-   generates with their own, separately-scoped reverse-engineering tooling
-   against a locally-held `.hdef` file, then points this manifest at.
+   axes, `EnableOn` conditions — the v1 single-OR-block shape, the v2
+   narrow AND/OR/NOT tree shape (§29.4), or the v3 generalized
+   ValueNode/BoolNode grammar (§30.2–30.3: arithmetic, bitwise, shift,
+   ternary, indexed element references — proven to resolve every
+   EnableOn condition on both tested cars) — and function enablers). An
+   optional `"source_hdef_md5"` field (§30.8) names the `.hdef` this
+   schema came from, for the provenance cross-check below. ADEF does not
+   produce this file itself; it is something a user generates with their
+   own, separately-scoped reverse-engineering tooling against a
+   locally-held `.hdef` file, then points this manifest at.
 2. `unit_types` — a JSON file in the `adef_haltech_unit_types` shape
    (same one `tools/experimental/definition_driven_unit_decode.py` reads).
 3. `map_xml` **or** `map_entries` (either is optional on its own, but one
@@ -374,10 +392,14 @@ authoritative contract — this is a pointer to it, not a restatement):
    XML, e.g. Garage's own already-vendored `vendor/garage-snapshot/cars/
    <car>/source/<file>.map.xml`. `map_entries` (R002-B, §29.2/§29.3) is a
    generic, externally-produced `{"format": "adef_haltech_map_entries",
-   "is_protected": bool, "entries": {dataId: hexBytes}}` JSON — the path
-   that closed FP Miata's own gap, since it needs no previously-unlocked
-   `map.xml` at all, only the original `.nexmap`. A `map_entries` file
-   whose own `is_protected` is `true` is refused unconditionally.
+   "is_protected": bool, "source_hdef_md5": str|null, "entries": {dataId:
+   hexBytes}}` JSON — the path that closed FP Miata's own gap, since it
+   needs no previously-unlocked `map.xml` at all, only the original
+   `.nexmap`. A `map_entries` file whose own `is_protected` is `true` is
+   refused unconditionally; if both this file's and `schema_metadata`'s
+   `source_hdef_md5` are given and disagree, extraction is refused too
+   (§30.8) — a mismatched firmware/car definition, not a tuner lock, but
+   the same unconditional-refusal discipline.
 
 `validation_manifest` (optional) points at an existing
 `*.nsp-axis-table-copies.json` manifest to cross-check the definition-

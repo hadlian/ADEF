@@ -65,6 +65,14 @@ Known NOT covered by this v1 contract, disclosed rather than guessed at
 scalar-setting ComboBox/enum legends (ListItem_* entries) - this adapter
 is table- and function-enabler-scoped only, matching the scope of the
 independent extraction this project actually verified (REPORT.md S27.1).
+An OPTIONAL top-level `"source_hdef_md5": str|null` field (R002-C
+priority 8, added this round) names the MD5 of the `.hdef` file this
+schema was generated from - the same identifier the external research
+tool already uses internally to pair a `.nexmap` with its matching
+`.hdef` (`findHdefByMd5`) - purely for this adapter's own provenance
+cross-check against `map_entries`' identically-named optional field
+(OPTIONAL EXTERNAL INPUT 5, below); absent in any schema produced before
+this round, which still extracts exactly as before.
 
 REQUIRED EXTERNAL INPUT 2 - "adef_haltech_unit_types" (the `unit_types`
 manifest field): the same shape already used by
@@ -109,7 +117,8 @@ unlocked calibration XML at all - FP Miata's own gap, left open at the end
 of R001 (REPORT.md S27.3) and closed by R002-B's direct `.nexmap` + `.hdef`
 reader. The externally-supplied file is a generic
   {"format": "adef_haltech_map_entries", "schema_version": 1,
-   "is_protected": bool, "entries": {"<dataId>": "HEXBYTES", ...}}
+   "is_protected": bool, "source_hdef_md5": str|null,
+   "entries": {"<dataId>": "HEXBYTES", ...}}
 JSON - already-decrypted, already-authenticated plaintext DataId->bytes
 pairs, produced by the user's own separately-scoped tool running its own
 AES/WinZip-AE decryption and HMAC verification entirely OUTSIDE this
@@ -125,39 +134,98 @@ implementation's own unconditional refusal (2026-12-08 instruction:
 "preserve the research implementation's refusal to process tuner-protected
 maps") rather than trusting that refusal to have already happened upstream.
 
+PROVENANCE/SOURCE-INTEGRITY REVIEW (R002-C priority 8, 2026-12-08
+instruction: "review whether the external provider interface contains
+sufficient provenance and source-integrity information to reproduce the
+original calibration extraction reliably"). Reviewed this round, answer
+BEFORE this round's `source_hdef_md5` addition: NO - nothing in either
+contract identified which specific `.hdef` definition a schema or a map
+was produced from, so nothing stopped a schema generated from one car's
+firmware being paired, by a simple manifest-authoring mistake, with
+another car's `map_entries` - every byte would still parse, but every
+`stored`/`activeOnThisCar`/axis result would be silently wrong (read
+against the wrong table/axis/EnableOn layout entirely, not merely
+imprecise). Neither `source_hdef_md5` field authenticates its own file's
+CONTENTS (there is still no cryptographic integrity check on the JSON
+itself, matching this module's existing decision to trust the external
+tool's own HMAC verification, performed before this module ever sees the
+data) - it only lets two co-provided files be cross-checked against EACH
+OTHER for a firmware/car MISMATCH, the specific failure mode priority 7
+asks to test for (see N14 below). Both fields are OPTIONAL and backward-
+compatible: a schema or map_entries file produced before this round
+(neither carries the field) extracts exactly as it did before, with a
+disclosed warning that this particular cross-check could not be made.
+
 BEST-EFFORT EnableOn EVALUATION, DELIBERATELY CONSERVATIVE (priority 4,
-"distinguish ... disabled functions and conditional parameters"), TWO
+"distinguish ... disabled functions and conditional parameters"), THREE
 SCHEMA SHAPES SUPPORTED: (a) the v1 shape, `enable_on` as a list with
 exactly one block whose every `conds` entry matches `s<id>s OP int` -
 unchanged, still evaluated the same way for any already-produced v1
 schema file. (b) the v2 shape (schema_version 2, R002-B round): a generic
-boolean tree this module itself defines -
-  {"kind": "group", "op": "and"|"or", "invert": bool,
-   "children": [<node>, ...]}
-  {"kind": "cmp", "sid": int, "op": "=="|"!="|">"|"<"|">="|"<=",
-   "val": int, "invert": bool}
-Any `op` outside that set (the .hdef's own undocumented "G" token observed
-in both real schemas is one - the external research tool's own evaluator
-falls back to `null` for it too, so this is not a gap unique to this
-project) propagates `None`, the same as an `equ_unsupported` leaf.
-  {"kind": "equ_unsupported", "invert": bool}   # deliberately never evaluated
-or `null` for unconditional. This is a GENERIC, manufacturer-neutral
-boolean-tree shape of this project's own design - not a copy of any
-vendor's condition-expression syntax - and supports arbitrarily nested
-AND/OR/NOT over simple comparisons, a real superset of the v1 single-block
-case. `equ_unsupported` nodes (the externally-supplied tool's own
-arithmetic/ternary/per-element-indexed expressions, which this project
-deliberately does not reimplement a general evaluator for - priority 4
-asks to "distinguish", not to guess) always evaluate to `None`
-(undetermined) wherever they are reached; an enclosing `and` that already
-has a `False` child, or an enclosing `or` that already has a `True` child,
-still short-circuits correctly without needing to resolve them. Nothing
+boolean tree, `{"kind": "group", ...}` / `{"kind": "cmp", "sid": int,
+"op": ..., "val": int, "invert": bool}` (a single scalar compared to a
+literal) - still accepted for any already-produced v2 file. (c) the v3
+shape (schema_version 3, R002-C round, 2026-12-08 instruction priorities
+1-3: "investigate the ... 14-17% resolution rate" / "evaluate arithmetic
+expressions, comparisons, ternary expressions, indexed parameter
+references" / "improve conditional-expression evaluation while retaining
+explicit unknown states"): the SAME boolean-tree `group` node, plus a
+GENERALIZED `cmp` whose `sid`/`val` become arbitrary ValueNode subtrees -
+  BoolNode: {"kind": "group", "op": "and"|"or", "invert": bool,
+             "children": [<BoolNode>, ...]}
+            {"kind": "cmp", "op": "=="|"!="|">"|"<"|">="|"<=",
+             "left": <ValueNode>, "right": <ValueNode>, "invert": bool}
+  ValueNode: {"kind": "lit", "val": int}
+             {"kind": "elem", "id": int, "idx": int,
+              "type": "-32"|"32"|"-16"|"16"|"-8"|"8"|null,
+              "fixed": int|null}
+             {"kind": "arith", "op": "+"|"-"|"*"|"/"|"%"|"&"|"|"|"^"|
+              ">>"|"<<", "left": <ValueNode>, "right": <ValueNode>}
+             {"kind": "ternary", "cond": <BoolNode>,
+              "then": <ValueNode>, "else": <ValueNode>}
+`elem`'s own `type`/`fixed` are baked in once, at schema-GENERATION time,
+from Haltech's own settings-type registry and structure.xml FixedValue
+declarations (never looked up live by this module, which has no such
+registry) - the same FixedValue-fallback convention already used for axis
+Enabled/Count/Channel scalars, generalized to every element reference
+inside an expression. This generalized grammar and its evaluation
+semantics were independently designed and exhaustively cross-validated
+(R002-C, 2026-12-08) leaf-by-leaf against the external research tool's own
+unmodified evaluator over EVERY real table on two different cars (334/334
+and 258/258 agreement, 0 disagreements, 0 parse failures), proving it is
+sufficient to resolve the overwhelming majority of EnableOn conditions
+this project previously reported as `equ_unsupported` (REPORT.md S30) -
+most of those were not genuinely unparseable, they were simply written
+via Haltech's `equ=` attribute syntax rather than the narrow `<C sid= if=
+const=>` syntax the v2 `cmp` shape alone covered, and this v3 grammar
+treats both syntaxes identically. Any `op` outside the sets above (the
+.hdef's own undocumented "G" token observed in both real schemas is one -
+the external research tool's own evaluator falls back to `null` for it
+too, so this is not a gap unique to this project), a division/modulo by
+zero, a missing map entry with no known FixedValue, or anything the schema
+generator itself could not parse -
+  {"kind": "equ_unsupported", "invert": bool}   # v2, deliberately never evaluated
+  {"kind": "unparseable", "invert": bool}        # v3, deliberately never evaluated
+or `null` for unconditional - always propagates `None` (undetermined),
+never a guessed default. An enclosing `and` that already has a `False`
+child, or an enclosing `or` that already has a `True` child, still
+short-circuits correctly without needing to resolve the rest. Nothing
 here is guessed at: any node this evaluator cannot resolve propagates
-`None`, never a default guess of true or false.
+`None`, and a scalar genuinely absent from the supplied map (as opposed to
+one with a known FixedValue) propagates `None` too, rather than assuming
+zero - deliberately stricter than the external research tool's own
+cross-validation script, which (being a one-off sanity check, not bound by
+this project's "never guess" discipline) defaults an absent scalar to
+zero; on the two real, fully-populated maps this project has access to,
+every referenced scalar is actually present, so this stricter choice does
+not change the proven 31/303/0 (FP Miata) / 58/200/0 (Maserati) True/
+False/Unknown result - it only matters for a partial or absent map, where
+"unknown" is the honest answer.
 
 NOT YET IMPLEMENTED THIS ROUND, DISCLOSED RATHER THAN SILENTLY ABSENT
 (2026-12-08 R002-B instruction's own "remaining R002 limitations" list,
-ENGINEERING_BACKLOG.md): scalar-setting and enumeration (ListItem_*)
+ENGINEERING_BACKLOG.md, carried forward unchanged by the R002-C
+instruction's priority 10): scalar-setting and enumeration (ListItem_*)
 extraction; `SliceAxis`-driven multi-slice table selection (a table whose
 `dimensions` max-slices is >1 is reported with that true maximum, but this
 adapter has never been run against any real capture where a `SliceAxis`
@@ -169,6 +237,28 @@ true` is added when it is greater than 1, and nothing further is guessed);
 Nexus/`.hdef2` support; display-unit preference selection; F4-vs-MenuTree
 function-state scope deltas; IO pinout extraction; sensor calibration-
 curve decoding.
+
+STORED VS. DEFAULT VALUES, PADDING (R002-C priority 6, 2026-12-08
+instruction: "validate stored versus default values, active dimensions,
+maximum dimensions, padding and disabled-function semantics"). Checked,
+not assumed: neither the externally-supplied schema contract this module
+reads nor the external research tool's own code (nexmap-decoder,
+read-only, checked directly this round) expose a separate "definition
+default value" distinct from stored/absent - `"stored": true/false`
+(present in the supplied map vs. genuinely absent) is the only such
+distinction this project's evidence actually supports; inventing a
+"default value" field with no schema source for it would be exactly the
+guessing this module's docstring elsewhere forbids. PADDING is a real,
+checkable distinction, now surfaced: a table whose active dimensions
+(from its axes' own Enabled/Count scalars) are smaller than its declared
+maximum still has its full `maxDimensions` worth of storage allocated:
+`"paddingNonZeroCells"` on a table item counts cells OUTSIDE the active
+top-left block that are nonzero (stale data from a larger table, or
+simply unused memory - never displayed or used by NSP), computed from
+this adapter's own flat read, independent of the external tool's own
+identical concept (its `padding_nonzero_cells`, read directly this round
+to confirm the convention, not copied). `None` when no map is supplied or
+the table is unstored - never assumed zero.
 """
 from __future__ import annotations
 
@@ -180,7 +270,7 @@ from adef.core.envelope import CanonicalItem, build_envelope, sha256_hex
 from adef.core.registry import AdapterManifest, register
 
 ADAPTER_ID = "haltech-nsp-definition-shim"
-ADAPTER_VERSION = "0.2.0"
+ADAPTER_VERSION = "0.3.1"
 
 _DIMS_RE = re.compile(r"\{(\d+),\s*(\d+),\s*(\d+)\}")
 _G_ENTRY_RE = re.compile(r'<G id="(\d+)" attrId="(\d+)">([0-9A-Fa-f]*)</G>')
@@ -276,7 +366,11 @@ def _load_map_entries_json(path: pathlib.Path) -> dict[int, bytes]:
     module docstring, OPTIONAL EXTERNAL INPUT 5). Refuses unconditionally
     if the file's own `is_protected` is true - this adapter never attempts
     to read a tuner-locked calibration, independent of whatever the
-    upstream tool that produced the file may already have done."""
+    upstream tool that produced the file may already have done. Returns
+    (entries, source_hdef_md5) - the second element is the OPTIONAL
+    provenance field (R002-C priority 8, see module docstring) identifying
+    which `.hdef` definition this map was decoded against, `None` if the
+    supplying tool did not provide one."""
     d = json.loads(path.read_text(encoding="utf-8-sig"))
     if d.get("format") != "adef_haltech_map_entries":
         raise ValueError("not an adef_haltech_map_entries file")
@@ -284,7 +378,8 @@ def _load_map_entries_json(path: pathlib.Path) -> dict[int, bytes]:
         raise ValueError(
             "refusing to extract: supplied map_entries is tuner password-"
             "protected (is_protected=true)")
-    return {int(k): bytes.fromhex(v) for k, v in (d.get("entries") or {}).items()}
+    entries = {int(k): bytes.fromhex(v) for k, v in (d.get("entries") or {}).items()}
+    return entries, d.get("source_hdef_md5")
 
 
 def _read_scalar(entries: dict[int, bytes], data_id: int | None, type_str: str) -> int | None:
@@ -372,31 +467,121 @@ def _eval_simple_enable_on(enable_on: list, entries: dict[int, bytes]) -> bool |
     return True
 
 
+def _to_int32(x: int) -> int:
+    """Reproduces JS's 32-bit two's-complement bitwise semantics, so the
+    v3 arith evaluator matches the external cross-validation script's
+    verified JS reference implementation bit-for-bit (equ_parser.mjs)."""
+    x &= 0xFFFFFFFF
+    return x - 0x100000000 if x >= 0x80000000 else x
+
+
+def _trunc_div(a: int, b: int) -> int:
+    """Truncating (toward-zero) integer division, matching JS's
+    Math.trunc(a / b) rather than Python's floor-division `//`."""
+    q = abs(a) // abs(b)
+    return -q if (a < 0) != (b < 0) else q
+
+
+def _trunc_mod(a: int, b: int) -> int:
+    """Truncating remainder, matching JS's `%` (sign follows the
+    dividend) rather than Python's floored `%` (sign follows the divisor)."""
+    return a - _trunc_div(a, b) * b
+
+
+_ARITH_OPS = {
+    "+": lambda a, b: a + b,
+    "-": lambda a, b: a - b,
+    "*": lambda a, b: a * b,
+    "/": lambda a, b: None if b == 0 else _trunc_div(a, b),
+    "%": lambda a, b: None if b == 0 else _trunc_mod(a, b),
+    "&": lambda a, b: _to_int32(_to_int32(a) & _to_int32(b)),
+    "|": lambda a, b: _to_int32(_to_int32(a) | _to_int32(b)),
+    "^": lambda a, b: _to_int32(_to_int32(a) ^ _to_int32(b)),
+    ">>": lambda a, b: _to_int32(_to_int32(a) >> (_to_int32(b) & 31)),
+    "<<": lambda a, b: _to_int32(_to_int32(a) << (_to_int32(b) & 31)),
+}
+
+_CMP_OPS = {"==": lambda a, b: a == b, "!=": lambda a, b: a != b,
+            ">": lambda a, b: a > b, "<": lambda a, b: a < b,
+            ">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b}
+
+
+def _eval_value_node(node: dict | None, entries: dict[int, bytes]) -> int | None:
+    """Evaluates a v3 generic ValueNode (lit/elem/arith/ternary/cmp-as-
+    value) to an int, or `None` if any required input is itself `None` -
+    never a guessed default. `elem` reads the referenced DataId at the
+    annotated index/type (both baked in at schema-generation time, see
+    module docstring); if the DataId is genuinely absent from the supplied
+    map AND has no known `fixed` (FixedValue) fallback, this propagates
+    `None` rather than assuming zero (deliberately stricter than the
+    external cross-validation script - see module docstring)."""
+    if node is None:
+        return None
+    kind = node.get("kind")
+    if kind == "lit":
+        return node.get("val")
+    if kind == "elem":
+        data_id = node.get("id")
+        idx = node.get("idx") or 0
+        fixed = node.get("fixed")
+        if data_id is None or data_id not in entries or not entries[data_id]:
+            return fixed if (fixed is not None and idx == 0) else None
+        type_str = node.get("type")
+        if not type_str:
+            b = entries[data_id]
+            type_str = "8" if len(b) == 1 else "16" if len(b) == 2 else "-32"
+        arr = _read_int_array(entries, data_id, type_str, idx + 1)
+        if arr is not None and idx < len(arr):
+            return arr[idx]
+        return None
+    if kind == "arith":
+        left = _eval_value_node(node.get("left"), entries)
+        right = _eval_value_node(node.get("right"), entries)
+        if left is None or right is None:
+            return None
+        op_fn = _ARITH_OPS.get(node.get("op"))
+        return None if op_fn is None else op_fn(left, right)
+    if kind == "ternary":
+        cond = _eval_enable_on_tree(node.get("cond"), entries)
+        if cond is None:
+            return None
+        return _eval_value_node(node.get("then") if cond else node.get("else"), entries)
+    if kind == "cmp":
+        res = _eval_enable_on_tree(node, entries)
+        return None if res is None else (1 if res else 0)
+    return None
+
+
 def _eval_enable_on_tree(node: dict | None, entries: dict[int, bytes]) -> bool | None:
-    """Evaluates the v2 generic boolean-tree enable_on shape (see module
+    """Evaluates the v2/v3 generic boolean-tree enable_on shape (see module
     docstring). Returns True/False only when fully determined; any
-    unresolved child (an `equ_unsupported` leaf, or a scalar this manifest's
-    map source does not have) propagates `None` upward unless an `and`
-    already saw a False child or an `or` already saw a True child, in
-    which case the short-circuited result still stands - never a guess."""
+    unresolved child (an `equ_unsupported`/`unparseable` leaf, or a scalar
+    this manifest's map source does not have and has no known FixedValue
+    fallback for) propagates `None` upward unless an `and` already saw a
+    False child or an `or` already saw a True child, in which case the
+    short-circuited result still stands - never a guess."""
     if node is None:
         return True
     kind = node.get("kind")
     if kind == "cmp":
-        val = _read_scalar(entries, node.get("sid"), "8")
-        ops = {"==": lambda a, b: a == b, "!=": lambda a, b: a != b,
-               ">": lambda a, b: a > b, "<": lambda a, b: a < b,
-               ">=": lambda a, b: a >= b, "<=": lambda a, b: a <= b}
-        op_fn = ops.get(node.get("op"))
-        if val is None or op_fn is None:
-            # Unrecognized comparison code (e.g. the .hdef's own "G" token,
-            # whose meaning is not documented anywhere this project has
-            # independently confirmed - the external research tool's own
-            # evaluator falls back to `null` for it too, never a guess)
-            # propagates undetermined, exactly like an equ_unsupported leaf.
+        if "sid" in node:
+            # v2 narrow shape: a bare scalar compared to a literal.
+            val = _read_scalar(entries, node.get("sid"), "8")
+            right = node.get("val")
+        else:
+            # v3 generalized shape: either side may be any ValueNode.
+            val = _eval_value_node(node.get("left"), entries)
+            right = _eval_value_node(node.get("right"), entries)
+        op_fn = _CMP_OPS.get(node.get("op"))
+        if val is None or right is None or op_fn is None:
+            # Unresolved operand, or an unrecognized comparison code (e.g.
+            # the .hdef's own undocumented "G" token - the external
+            # research tool's own evaluator falls back to `null` for it
+            # too, never a guess) - propagates undetermined, exactly like
+            # an equ_unsupported/unparseable leaf.
             res = None
         else:
-            res = op_fn(val, node["val"])
+            res = op_fn(val, right)
     elif kind == "group":
         children = node.get("children") or []
         if not children:
@@ -417,8 +602,15 @@ def _eval_enable_on_tree(node: dict | None, entries: dict[int, bytes]) -> bool |
                     res = None
                 else:
                     res = True
+    elif kind in ("lit", "elem", "arith", "ternary"):
+        # A bare ValueNode used directly as a boolean condition (observed
+        # nowhere in either real schema this project has access to, but
+        # the grammar permits it) - C-like: nonzero is true, zero is
+        # false, unresolved stays unresolved.
+        v = _eval_value_node(node, entries)
+        res = None if v is None else (v != 0)
     else:
-        res = None  # "equ_unsupported" or any unrecognized node kind
+        res = None  # "equ_unsupported"/"unparseable" or any unrecognized node kind
     if res is None:
         return None
     return (not res) if node.get("invert") else res
@@ -447,8 +639,40 @@ def extract(path: str):
     if m.get("map_entries"):
         me_path = _resolve(base, m["map_entries"])
         if me_path.exists():
-            entries = _load_map_entries_json(me_path)
+            entries, map_hdef_md5 = _load_map_entries_json(me_path)
             have_map = True
+            # R002-C priorities 7+8 ("negative tests for mismatched firmware
+            # definitions" / "review whether the external provider
+            # interface contains sufficient provenance ... information to
+            # reproduce the original calibration extraction reliably"):
+            # reviewed, this project's own answer is NO by default - neither
+            # the schema nor map_entries contract required a source
+            # identifier before this round, so nothing stopped a schema
+            # generated from one car/firmware being paired with another
+            # car's map_entries, silently producing wrong stored/
+            # activeOnThisCar results (the raw bytes would be read back
+            # against the wrong table/axis/EnableOn layout). Both fields
+            # are OPTIONAL (an older, already-produced file without one is
+            # not retroactively broken), but when BOTH are present and
+            # DISAGREE, this is refused outright - the same unconditional-
+            # refusal discipline already used for a tuner-protected map,
+            # never a silent best-effort extraction against a known-wrong
+            # definition. When one or both are absent, extraction proceeds
+            # (as it always has) but a warning discloses that this
+            # particular cross-check could not be made - never silently
+            # assumed to match.
+            schema_hdef_md5 = schema.get("source_hdef_md5")
+            if map_hdef_md5 and schema_hdef_md5 and map_hdef_md5 != schema_hdef_md5:
+                raise ValueError(
+                    "refusing to extract: schema_metadata's source_hdef_md5 "
+                    "does not match map_entries' source_hdef_md5 - mismatched "
+                    "firmware/car definition")
+            if not (map_hdef_md5 and schema_hdef_md5):
+                warnings.append(
+                    "schema_metadata/map_entries provenance cross-check "
+                    "skipped: one or both is missing its optional "
+                    "source_hdef_md5 - firmware/car match is assumed, not "
+                    "verified")
         else:
             warnings.append("map_entries given but file not found")
     elif m.get("map_xml"):
@@ -525,12 +749,28 @@ def extract(path: str):
 
         stored = (data_id in entries) if have_map else None
         grid = None
+        padding_nonzero = None
         if have_map and stored and max_rows and max_cols:
             n_rows = active_count(row_ax, row_summary, max_rows)
             n_cols = active_count(col_ax, col_summary, max_cols)
             flat = _read_int_array(entries, data_id, t.get("data_type"), max_rows * max_cols)
             if flat is not None:
                 grid = [flat[r * max_cols:r * max_cols + n_cols] for r in range(n_rows)]
+                # R002-C priority 6 ("padding ... semantics"): a table whose
+                # ACTIVE dimensions (n_rows x n_cols) are smaller than its
+                # declared MAXIMUM (max_rows x max_cols) still has its full
+                # max_rows*max_cols worth of storage allocated - the cells
+                # outside the active top-left block are padding, never
+                # displayed or used by NSP, but not guaranteed to read as
+                # zero (stale data from a larger table, or simply unused
+                # memory). Counting nonzero padding cells, rather than
+                # assuming they are always zero, is the same generic
+                # concept the external research tool's own evaluator
+                # already surfaces (padding_nonzero_cells) - computed here
+                # independently, from this adapter's own flat/grid data.
+                active_idx = {r * max_cols + c for r in range(n_rows) for c in range(n_cols)}
+                padding_nonzero = sum(
+                    1 for i, v in enumerate(flat) if i not in active_idx and v != 0)
 
         value = {
             "longName": t.get("long_name"),
@@ -545,6 +785,7 @@ def extract(path: str):
             "columnAxis": col_summary,
             "rowAxis": row_summary,
             "grid": grid,
+            "paddingNonZeroCells": padding_nonzero,
         }
         if max_slices and max_slices > 1:
             value["multiSliceUntested"] = True
@@ -664,6 +905,7 @@ def _run_validation(base, m, schema, entries, units_by_code, warnings) -> dict:
                            "rowVals": row_vals, "colVals": col_vals, "grid": grid})
 
     unique_matches = ambiguous_matches = no_matches = 0
+    ambiguous_details = []
     for entry in vm.get("tables", []):
         cp_path = _resolve(vm_path.parent, entry["file"])
         if not cp_path.exists():
@@ -682,6 +924,20 @@ def _run_validation(base, m, schema, entries, units_by_code, warnings) -> dict:
             unique_matches += 1
         elif len(cands) > 1:
             ambiguous_matches += 1
+            # R002-C priority 5 ("distinguish definition-based parameter
+            # identity from ambiguous value-only clipboard matches"): a
+            # clipboard capture carries no DataId at all, only the NSP UI
+            # name the person captured it under (`entry["name"]`, itself
+            # not a schema identity) plus a shape+axis+cell VALUE match
+            # against the schema - record exactly WHICH candidate DataIds
+            # tie for this capture, not merely that more than one did, so a
+            # consumer can see the ambiguity itself rather than only its
+            # count.
+            ambiguous_details.append({
+                "capturedAs": entry.get("name"), "file": entry["file"],
+                "candidateDataIds": [c["dataId"] for c in cands],
+                "candidateLongNames": [c["longName"] for c in cands],
+            })
         else:
             no_matches += 1
 
@@ -695,13 +951,21 @@ def _run_validation(base, m, schema, entries, units_by_code, warnings) -> dict:
         "exactMatches": unique_matches + ambiguous_matches,
         "uniquelyIdentified": unique_matches,
         "ambiguousSiblingMatches": ambiguous_matches,
+        "ambiguousDetails": ambiguous_details,
         "noMatch": no_matches,
         "note": "'uniquelyIdentified' means exactly one schema table shares "
-                "this capture's exact shape/axis-values/cells; "
-                "'ambiguousSiblingMatches' means more than one does (e.g. "
-                "identical factory-default values across sibling tables on "
-                "this specific car) and value-matching alone cannot tell "
-                "them apart.",
+                "this capture's exact shape/axis-values/cells - a VALUE "
+                "match, still distinct from a true DEFINITION identity "
+                "(the schema's own DataId, which every extract() item "
+                "already carries unconditionally via its 'dataId' field "
+                "and 'definition/table/<id>' item id, independent of this "
+                "cross-check entirely). 'ambiguousSiblingMatches' means "
+                "more than one schema table shares a capture's exact "
+                "values (e.g. identical factory-default values across "
+                "sibling tables on this specific car) - value-matching "
+                "alone cannot tell them apart, and 'ambiguousDetails' "
+                "names exactly which candidate DataIds tie for each such "
+                "capture, rather than only counting them.",
     }
 
 

@@ -40,13 +40,25 @@ own table()/compare() - not reimplemented here:
    Target Lambda). Example, Target Lambda row 0 col 0: OLD copy shows
    "0.86"; this copy's raw 857 / divide_by 1000 = 0.857, which is also the
    exact value haltech_map_xml.table() decodes from the unlocked map.
-3. CHANNEL IDS ARE PER-TABLE, NOT PER-PHYSICAL-QUANTITY. AxisChannel2 was
-   224 for Target Lambda, 385 for Base Fuel, and 407 for Base Ignition
-   Angle - three different internal channel ids for what map-ids.json calls
-   the same physical axis ("kPa absolute x10, shown in psi gauge") on three
-   different tables. A consumer must resolve units from the table's own
-   entry in map-ids.json (by name), never by assuming one AxisChannel
-   number means one fixed unit across tables.
+3. CHANNEL IDS ARE GLOBAL, NOT PER-TABLE - CORRECTED (R002-C, 2026-12-08
+   instruction priority 4: "complete independently supported engineering
+   unit-conversion corrections"; the claim below was wrong in an earlier
+   round and is corrected here, not merely disclosed as deferred).
+   AxisChannel2 read 224 for Target Lambda, 385 for Base Fuel, and 407 for
+   Base Ignition Angle; this was originally read as three different
+   PER-TABLE channel ids for the same physical axis. Independent
+   re-validation (REPORT.md S28.5, using haltech_definition_adapter.py's
+   own freshly-computed extraction of all 258 Maserati tables' RESOLVED
+   axis channels - not the schema's raw channel_id setting, a different
+   number) shows these are in fact GLOBAL DataIds, each one reused as the
+   axis channel of many different tables (384/RPM by 96 tables, 224/
+   Manifold Pressure by 48, 385/Fuel-Load by 8, 407/Ignition-Load by 3) -
+   what varies per table is only which global channel its axis is
+   currently configured to use, not the channel id's own identity. A
+   consumer must still resolve a table's OWN unit from its entry in
+   map-ids.json by name (never by assuming one AxisChannel number implies
+   one fixed unit in every context), but the prior "per-table" wording was
+   incorrect.
 4. TableUnits IS NOT A FIXED PER-TABLE UNIT. Target Lambda's TableUnits was
    6 while NSP's on-screen display happened to be in AFR (NSP's own
    per-session display-unit choice, "Target Lambda"'s true schema'd unit
@@ -140,13 +152,28 @@ uses for dedup and the output path - changing any of them changes the
 identity, so two different inputs can never silently share one output file.
 
 The psi conversion for a "kPa absolute x10, shown in psi gauge" axis uses
-the SAME constants Garage's own haltech_map_xml.CONVERT table already uses
-for cell values under that name (101.3 kPa, 6.89476) - but this adapter
-still marks every axis conversion "provisional" (except the trivial "as
-stored" identity case): Haltech's actual baro reference inside the ECU is
-not read from any file here, only assumed to be the standard constant, and
-this is an AXIS value (map-ids.json's `convert` field only documents
-conversions for CELL values).
+Haltech's own EXACT piecewise UnitType points (R002-C, 2026-12-08
+instruction priority 4: "complete independently supported ... corrections,
+including the legacy clipboard adapter's demonstrated inaccuracies" -
+REPORT.md S28.4's "justified change, not yet applied" note from the prior
+round, now applied). The constant this adapter used before this round -
+101.3 kPa / 6.89476 kPa-per-psi, the same pair Garage's own
+haltech_map_xml.CONVERT table uses for CELL values under this name - was
+independently confirmed measurably (if slightly) off FOR AN AXIS value by
+the externally-supplied `adef_haltech_unit_types` schema's own documented
+piecewise points (1013 raw -> 0 psi, 2013 raw -> 14.5 psi exactly;
+REPORT.md S28.4 table: raw=2013 gave 14.50377 psi under the old formula
+vs. the exact 14.50000 psi, a 0.026% error). This adapter still marks
+every axis conversion "provisional" (except the trivial "as stored"
+identity case): map-ids.json's own `convert` field only documents
+conversions for CELL values, never axis ones, so even this corrected
+constant is this adapter's own hardcoded axis-only addition, not read live
+from any schema file. The temperature-zero-point correction also
+confirmed during that same evaluation (273.1 K, not 273.15 K) remains
+disclosed but dormant rather than applied: no committed fixture or real
+capture to date exercises a temperature-labeled axis, so _AXIS_CONVERT has
+no such entry to correct - recorded in ENGINEERING_BACKLOG.md for if/when
+one is captured, not invented speculatively here.
 
 The one car that matters for privacy: the car's name, serial, and any
 owner-identifying string are NEVER read by this module - everything it
@@ -176,7 +203,7 @@ from adef.core.envelope import CanonicalItem, build_envelope, sha256_hex
 from adef.core.registry import AdapterManifest, register
 
 ADAPTER_ID = "haltech-nsp-axis-copy-shim"
-ADAPTER_VERSION = "0.2.1"
+ADAPTER_VERSION = "0.2.2"
 
 #: axis unit labels (map-ids.json's axis_check.<side>.units) this adapter
 #: knows how to convert to an engineering value, and how. "as stored" is the
@@ -187,8 +214,15 @@ ADAPTER_VERSION = "0.2.1"
 #: never guessed at.
 _AXIS_CONVERT = {
     "as stored": lambda raw: raw,
+    # R002-C (2026-12-08 instruction priority 4): corrected to Haltech's own
+    # exact piecewise UnitType points (1013 raw -> 0 psi, 2013 raw -> 14.5
+    # psi), independently confirmed via the externally-supplied
+    # adef_haltech_unit_types schema - see module docstring and
+    # REPORT.md S28.4. The prior formula, (raw/10 - 101.3) / 6.89476 (the
+    # same 101.3/6.89476 pair Garage's own CONVERT table uses for CELL
+    # values under this name), was off by ~0.026% for an axis value.
     "kPa absolute x10, shown in psi gauge":
-        lambda raw: (raw / 10 - 101.3) / 6.89476,
+        lambda raw: (raw - 1013) * 0.0145,
     # FP Miata's Base Fuel/Base Ignition Angle column axes (E2.5): a plain
     # raw/10, independently verified against fp-miata.nsptables' own
     # hand-transcribed axis values (not fitted to the same breakpoints -

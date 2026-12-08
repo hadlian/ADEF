@@ -3616,3 +3616,207 @@ ENGINEERING_BACKLOG.md as an open item, not resolved by this section.
   disclosed limitations; not independently investigated here.
 - **Licensing and distribution review** — §29.6 above explicitly does
   *not* resolve this; it is recorded as open.
+
+## 30. R002-C — EnableOn Resolution Gap Closed, Unit Corrections Applied, Provenance Review (2026-12-08 instruction)
+
+Following commit `f3d9df4` (combined R002-A/R002-B checkpoint, verified
+against `origin/main` with a clean working tree and every original
+source file unchanged), this round addressed R002-C's ten priorities
+against `haltech_definition_adapter.py` and, where in scope, the legacy
+`haltech_nsp_adapter.py`.
+
+### 30.1 Root cause of the "~14-17%" EnableOn resolution rate (priority 1)
+
+The figure reported at the end of R002-B was never a fundamental limit of
+this project's "never guess" evaluator design — it was a generator bug.
+`gen_definition_schema.mjs` (the external, un-committed schema generator)
+converted a `.hdef` condition leaf to `equ_unsupported` whenever it carried
+Haltech's `equ=` XML attribute, without ever attempting to parse that
+attribute's text, even though the attribute's grammar is a conventional
+C-like expression language. A read-only classification pass
+(`analyze_equ_exprs.mjs`) over every real `equ=` leaf on both cars found
+that the overwhelming majority — FP Miata 1220/1981 (61.6%) plus 461/1981
+(23.3%) more, Maserati 664/1129 (58.8%) plus 289/1129 (25.6%) more, ~84-85%
+combined on both cars — are either the exact `s<id>s OP literal` shape the
+already-supported `cmp` node already handles, or a tautology/reversed-
+operand comparison trivially equivalent to it. The remainder are
+arithmetic (158 FP / 133 Mas), indexed element references `s<id>e<idx>s`
+(220 FP / 140 Mas), bitwise (80 FP / 20 Mas), and ternary (64 FP / 24 Mas)
+expressions — none of them exotic, all expressible in one small,
+generic, manufacturer-neutral recursive-descent grammar.
+
+### 30.2 A generic ValueNode/BoolNode grammar, verified before being trusted
+
+Before writing a single line of the production Python port, a reference
+implementation (`equ_parser.mjs`, scratchpad) was built and cross-validated
+leaf-by-leaf against the external research tool's own unmodified evaluator
+(`createEvaluator().evalEnableOn`/`evalNode`, never modified) over **every**
+real table on **both** cars:
+
+| Car | Tables | Agree | Disagree | Parse failures | True / False / Unknown |
+|---|---:|---:|---:|---:|---|
+| FP Miata | 334 | **334** | **0** | **0** | 31 / 303 / **0** |
+| Maserati | 258 | **258** | **0** | **0** | 58 / 200 / **0** |
+
+These True/False/Unknown figures exactly match R002-B's own claimed
+numbers for both cars — closing the resolution gap entirely, not merely
+narrowing it. A critical correctness detail was caught by reasoning
+through what Python could actually know, *before* running anything: an
+`elem` ValueNode's correct storage type must be read from Haltech's
+`settingsById` at schema-GENERATION time and baked onto the node (the
+`annotateTypes()` function), because Python has no live settings
+registry at evaluation time. This was proven necessary, not just tidy:
+DataId `27` ("Fuel Tuning Fuel Type") is declared type `-8` (signed),
+used in condition `"s27s == -1"` — read with the byte-length-only
+heuristic (1 byte → unsigned `"8"`) this would decode `255`, not `-1`,
+silently breaking the condition. A second cross-validation pass, using
+only the schema-embeddable `(id, idx, type, fixed)` per `elem` node — no
+live settings lookup at all — reproduced the identical 334/334, 258/258,
+0/0, and 31/303/0, 58/200/0 result, proving the schema format alone
+carries enough information for a faithful, fully-decoupled Python port.
+
+### 30.3 Ported into `haltech_definition_adapter.py`, verified end-to-end
+
+The grammar's evaluation semantics (not its string-parsing — that stays
+entirely in the external generator, never in ADEF's tracked code, per
+this round's own explicit "maintain the separation" instruction) were
+ported as new `_eval_value_node()`/extended `_eval_enable_on_tree()`
+functions, strictly additive to the committed v1 (`_eval_simple_enable_on`)
+and v2 narrow-`cmp` (`sid`/`val`) paths — both untouched, both still used
+by the committed Maserati v1 schema and **T24**/**N13**. Running ADEF's
+own adapter code (not the JS cross-validation) against the regenerated
+real v3 schemas reproduced the exact proven figures:
+
+```
+fp-miata: tables 334/334, activeOnThisCar true/false/unknown = 31/303/0
+maserati: tables 258/258, activeOnThisCar true/false/unknown = 58/200/0
+```
+
+New regression tests **T26** (FP Miata) and **T27** (Maserati, via a
+local-only test manifest pointing at the regenerated schema, since T24
+deliberately keeps using the committed v1 schema per priority 9) assert
+this exactly; both SKIPPED, not PASS, without the real local evidence.
+
+### 30.4 Independently constructed synthetic fixture (priority 2)
+
+`fixtures/haltech_definition_synthetic_v3/` — 16 invented tables, no real
+Haltech DataIds or names — individually exercises every ValueNode/BoolNode
+kind: arithmetic (`+`, bitwise `&`, truncating `/` and `%` matching C/JS
+semantics rather than Python's floor-division, `<<`, `>>`), both branches
+of a ternary, an indexed (`idx>0`) element reference, a nested
+AND-containing-OR "conditional properties" tree, the signed-type
+annotation detail from §30.2 (a byte `0xF9` must decode to `-7`, not
+`249`), the `FixedValue` fallback for an element genuinely absent from the
+map, and — for the "never guess" discipline specifically — that an element
+absent from the map with no known `FixedValue` propagates undetermined
+rather than a guessed value, and that AND/OR still short-circuit correctly
+around an unparseable sibling while a case that *cannot* short-circuit
+stays honestly undetermined. New always-on regression test **T28**
+(16/16 cases pass).
+
+### 30.5 Unit-conversion corrections applied (priority 4)
+
+The prior round's §28.4 "justified change, not yet applied" note is now
+applied to `haltech_nsp_adapter.py`:
+
+- The `"kPa absolute x10, shown in psi gauge"` axis conversion now uses
+  Haltech's own exact piecewise points, `(raw - 1013) * 0.0145`, instead
+  of `(raw/10 - 101.3) / 6.89476` (the latter off by ~0.026% for an axis
+  value — `raw=2013` gave `14.50377` psi instead of the exact `14.50000`).
+- The docstring's "channel IDs are per-table" claim is corrected to
+  "global, dynamically reassigned" — independently re-validated in §28.5
+  (DataId `384`/RPM reused by 96 different tables' axes, `224`/Manifold
+  Pressure by 48, etc.), overturning the original per-table reading of
+  the same `224`/`385`/`407` observation.
+- The temperature-zero-point correction (`273.1 K`, not `273.15 K`)
+  remains **disclosed but dormant**: no committed fixture or real capture
+  exercises a temperature-labeled axis, so there is no code path in
+  `_AXIS_CONVERT` to correct — inventing one with no schema or captured
+  evidence behind it would itself be the "speculative implementation"
+  this project's standing discipline avoids.
+- Reviewed and confirmed: neither the externally-supplied schema contract
+  nor the external research tool's own code expose a distinct "definition
+  default value" separate from stored/absent — `"stored": true/false`
+  remains the only such distinction this project's evidence supports; no
+  fabricated "default" field was added.
+
+### 30.6 Padding semantics (priority 6)
+
+A table whose active dimensions are smaller than its declared maximum
+still has its full `maxDimensions` worth of storage allocated; the cells
+outside the active top-left block ("padding") are not guaranteed to read
+as zero. `haltech_definition_adapter.py` now reports a per-table
+`"paddingNonZeroCells"` count, computed independently from this adapter's
+own already-read flat array (the external research tool's own identical
+concept, `padding_nonzero_cells`, was read only to confirm the convention
+is sound, never copied). Real finding on both cars: **95/334** FP Miata
+tables and **91/258** Maserati tables have nonzero padding — e.g. "Base
+Fuel Tuning" (DataId 2677) carries 625 (FP Miata) / 720 (Maserati) nonzero
+padding cells outside its active grid.
+
+### 30.7 Definition identity vs. ambiguous value-only matches (priority 5)
+
+Every `extract()` table item already carries an unconditional DEFINITION
+identity (`"definition/table/<DataId>"`, from the schema itself) wherever
+the schema lists the table at all — this was never in question. What
+priority 5 asked to sharpen is the validation cross-check's own
+`ambiguousSiblingMatches` count, which previously said only *how many*
+clipboard captures tied between multiple schema tables on VALUE alone,
+not *which* tables tied. `_run_validation()`'s `verification` block now
+also returns `"ambiguousDetails"`: for each ambiguous capture, the
+captured NSP name, its file, and the exact list of candidate DataIds and
+long names that share its shape/axis-values/cells. Verified against the
+synthetic fixture's own known ambiguous pair (DataIds 9001/9005).
+
+### 30.8 Provenance/source-integrity review (priority 8) — real gap found and closed
+
+Reviewed directly, not assumed: before this round, neither
+`adef_haltech_definition_schema` nor `adef_haltech_map_entries` carried
+any identifier of which specific `.hdef` they were produced from. Nothing
+stopped a manifest-authoring mistake from pairing one car/firmware's
+schema with another car's `map_entries` — every byte would still parse
+cleanly, but every `stored`/`activeOnThisCar`/axis result would be
+silently wrong, read against the wrong table/axis/EnableOn layout
+entirely. Both formats gained an OPTIONAL `"source_hdef_md5"` field (the
+same MD5 identifier the external research tool already uses internally to
+pair a `.nexmap` with its matching `.hdef`). When both are present and
+**disagree**, `extract()` now refuses outright (`ValueError`) — the same
+unconditional-refusal discipline already used for a tuner-protected map,
+never a silent best-effort extraction against a known-wrong definition.
+When one or both are absent (every file produced before this round),
+extraction still proceeds exactly as before, but with a disclosed warning
+that this particular cross-check could not be made. Neither field
+authenticates its own file's *contents* — there is still no cryptographic
+integrity check on the JSON itself, consistent with this module's existing
+decision to trust the external tool's own HMAC verification, performed
+before this module ever sees the data; this review's answer is scoped
+specifically to the firmware/car-mismatch failure mode priority 7 asked
+to test for, not a claim of end-to-end source authentication.
+
+### 30.9 Strengthened negative tests (priority 7)
+
+New **N14** (a schema/map_entries pair whose `source_hdef_md5` fields
+disagree is refused; a matching pair extracts cleanly with no provenance
+warning; a pair with the field absent on one side still extracts, but
+discloses the skipped cross-check) and **N15** (the wrong top-level
+`format` string, a corrupted non-hex map-entry value, and a schema
+missing its required `tables` list are each rejected with a clean
+`ValueError` at load time, never a crash or a silently-wrong result).
+
+### 30.10 Preservation and full-suite result (priority 9, 10)
+
+Every existing adapter, test, and fixture not explicitly in scope for one
+of the priorities above is unchanged: the three other Haltech adapters
+(table, scalar, listbox), the MOTEC/MaxxECU/HP Tuners/PDM adapters, the
+committed v1 Maserati schema and **T24**, and the v1/v2 EnableOn code
+paths (`_eval_simple_enable_on`, the narrow `sid`/`val` `cmp` shape) all
+remain byte-for-byte as committed. ENGINEERING_BACKLOG.md's Grok-review
+section and "remaining R002 limitations" list are unchanged except where
+this round's own work directly closed one of them (EnableOn resolution;
+the two now-applied unit-conversion corrections) — the temperature
+correction, Nexus/`.hdef2`, multi-slice, display-unit preferences,
+scalar/enum extraction, F4-vs-MenuTree, IO pinout, and sensor-curve items
+all remain open and disclosed, not silently dropped from the list. Full
+suite: **43/43 passing, 0 skipped** on this machine (T1-T28, N1-N15, T2),
+up from 38/38 at the end of R002-B. E2 is **not** tagged complete; this
+round does not change that status.

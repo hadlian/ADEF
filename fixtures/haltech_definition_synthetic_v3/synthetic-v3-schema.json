@@ -1,0 +1,175 @@
+{
+  "format": "adef_haltech_definition_schema",
+  "schema_version": 3,
+  "source_description": "Invented synthetic schema for ADEF regression testing of the v3 generalized ValueNode/BoolNode EnableOn grammar (R002-C, 2026-12-08 instruction priority 2: 'evaluate arithmetic expressions, comparisons, ternary expressions, indexed parameter references and conditional properties using independently constructed synthetic fixtures'). No proprietary Haltech data, no real DataIds, no real table names - every DataId here (930x/931x operand ids, 920x table ids) is invented for this fixture alone.",
+  "tables": [
+    {
+      "data_id": 9201, "long_name": "Synthetic Arithmetic Sum Gate", "path": "SyntheticV3/ARITH_SUM",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": ">", "invert": false,
+        "left": {"kind": "arith", "op": "+",
+                 "left": {"kind": "elem", "id": 9301, "idx": 0, "type": "8", "fixed": null},
+                 "right": {"kind": "elem", "id": 9302, "idx": 0, "type": "8", "fixed": null}},
+        "right": {"kind": "lit", "val": 10}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9202, "long_name": "Synthetic Ternary True-Branch Gate", "path": "SyntheticV3/TERNARY_TRUE",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "ternary",
+                 "cond": {"kind": "cmp", "op": "==", "invert": false,
+                          "left": {"kind": "elem", "id": 9303, "idx": 0, "type": "8", "fixed": null},
+                          "right": {"kind": "lit", "val": 1}},
+                 "then": {"kind": "lit", "val": 5}, "else": {"kind": "lit", "val": 0}},
+        "right": {"kind": "lit", "val": 5}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9214, "long_name": "Synthetic Ternary Else-Branch Gate", "path": "SyntheticV3/TERNARY_ELSE",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "ternary",
+                 "cond": {"kind": "cmp", "op": "==", "invert": false,
+                          "left": {"kind": "elem", "id": 9310, "idx": 0, "type": "8", "fixed": null},
+                          "right": {"kind": "lit", "val": 1}},
+                 "then": {"kind": "lit", "val": 99}, "else": {"kind": "lit", "val": 5}},
+        "right": {"kind": "lit", "val": 5}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9203, "long_name": "Synthetic Indexed Element Gate", "path": "SyntheticV3/ELEM_INDEX",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "elem", "id": 9304, "idx": 1, "type": "-16", "fixed": null},
+        "right": {"kind": "lit", "val": 7}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9204, "long_name": "Synthetic Nested Conditional Properties Gate", "path": "SyntheticV3/NESTED_COND",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "group", "op": "and", "invert": false, "children": [
+        {"kind": "cmp", "op": "==", "invert": false,
+         "left": {"kind": "elem", "id": 9311, "idx": 0, "type": "8", "fixed": null},
+         "right": {"kind": "lit", "val": 1}},
+        {"kind": "group", "op": "or", "invert": false, "children": [
+          {"kind": "cmp", "op": "==", "invert": false,
+           "left": {"kind": "elem", "id": 9310, "idx": 0, "type": "8", "fixed": null},
+           "right": {"kind": "lit", "val": 1}},
+          {"kind": "cmp", "op": "==", "invert": false,
+           "left": {"kind": "elem", "id": 9311, "idx": 0, "type": "8", "fixed": null},
+           "right": {"kind": "lit", "val": 1}}
+        ]}
+      ]},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9205, "long_name": "Synthetic Bitwise Mask Gate", "path": "SyntheticV3/BITWISE_AND",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "!=", "invert": false,
+        "left": {"kind": "arith", "op": "&",
+                 "left": {"kind": "elem", "id": 9305, "idx": 0, "type": "8", "fixed": null},
+                 "right": {"kind": "lit", "val": 15}},
+        "right": {"kind": "lit", "val": 0}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9206, "long_name": "Synthetic Division Gate", "path": "SyntheticV3/DIVISION",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "arith", "op": "/",
+                 "left": {"kind": "elem", "id": 9306, "idx": 0, "type": "8", "fixed": null},
+                 "right": {"kind": "lit", "val": 4}},
+        "right": {"kind": "lit", "val": 5}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9213, "long_name": "Synthetic Modulo Gate", "path": "SyntheticV3/MODULO",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "arith", "op": "%",
+                 "left": {"kind": "elem", "id": 9306, "idx": 0, "type": "8", "fixed": null},
+                 "right": {"kind": "lit", "val": 6}},
+        "right": {"kind": "lit", "val": 2}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9215, "long_name": "Synthetic Left-Shift Gate", "path": "SyntheticV3/SHIFT_LEFT",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "arith", "op": "<<",
+                 "left": {"kind": "elem", "id": 9301, "idx": 0, "type": "8", "fixed": null},
+                 "right": {"kind": "lit", "val": 2}},
+        "right": {"kind": "lit", "val": 28}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9216, "long_name": "Synthetic Right-Shift Gate", "path": "SyntheticV3/SHIFT_RIGHT",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "arith", "op": ">>",
+                 "left": {"kind": "elem", "id": 9306, "idx": 0, "type": "8", "fixed": null},
+                 "right": {"kind": "lit", "val": 2}},
+        "right": {"kind": "lit", "val": 5}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9207, "long_name": "Synthetic Signed Type Annotation Gate", "path": "SyntheticV3/SIGNED_TYPE",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "elem", "id": 9307, "idx": 0, "type": "-8", "fixed": null},
+        "right": {"kind": "lit", "val": -7}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9208, "long_name": "Synthetic FixedValue Fallback Gate", "path": "SyntheticV3/FIXED_FALLBACK",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "elem", "id": 9308, "idx": 0, "type": "8", "fixed": 42},
+        "right": {"kind": "lit", "val": 42}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9209, "long_name": "Synthetic Missing Scalar No Fixed Gate (expect undetermined)", "path": "SyntheticV3/MISSING_NO_FIXED",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "cmp", "op": "==", "invert": false,
+        "left": {"kind": "elem", "id": 9309, "idx": 0, "type": "8", "fixed": null},
+        "right": {"kind": "lit", "val": 1}},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9210, "long_name": "Synthetic AND Short-Circuit False Gate", "path": "SyntheticV3/AND_SHORT_CIRCUIT",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "group", "op": "and", "invert": false, "children": [
+        {"kind": "cmp", "op": "==", "invert": false,
+         "left": {"kind": "elem", "id": 9310, "idx": 0, "type": "8", "fixed": null},
+         "right": {"kind": "lit", "val": 1}},
+        {"kind": "unparseable", "invert": false, "raw": "invented, never evaluated"}
+      ]},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9211, "long_name": "Synthetic OR Short-Circuit True Gate", "path": "SyntheticV3/OR_SHORT_CIRCUIT",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "group", "op": "or", "invert": false, "children": [
+        {"kind": "cmp", "op": "==", "invert": false,
+         "left": {"kind": "elem", "id": 9311, "idx": 0, "type": "8", "fixed": null},
+         "right": {"kind": "lit", "val": 1}},
+        {"kind": "unparseable", "invert": false, "raw": "invented, never evaluated"}
+      ]},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9212, "long_name": "Synthetic AND Genuinely Undetermined Gate (expect undetermined)", "path": "SyntheticV3/AND_UNDETERMINED",
+      "data_type": "8", "dimensions": "{1,1,1}", "unit_type": 1,
+      "enable_on": {"kind": "group", "op": "and", "invert": false, "children": [
+        {"kind": "cmp", "op": "==", "invert": false,
+         "left": {"kind": "elem", "id": 9311, "idx": 0, "type": "8", "fixed": null},
+         "right": {"kind": "lit", "val": 1}},
+        {"kind": "unparseable", "invert": false, "raw": "invented, never evaluated"}
+      ]},
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    }
+  ],
+  "function_enablers": []
+}

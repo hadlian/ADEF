@@ -1,0 +1,8 @@
+{
+  "format": "haltech_definition_extraction_manifest",
+  "car": "synthetic-v3",
+  "about": "R002-C (2026-12-08 instruction priority 2): an independently constructed, committed synthetic fixture exercising the v3 generalized ValueNode/BoolNode EnableOn grammar (arithmetic, bitwise, shift, division/modulo, ternary, indexed element references, nested AND/OR 'conditional properties', the signed-type annotation correctness detail, the FixedValue fallback, and genuine-unknown propagation around an unparseable sibling) - no real Haltech DataIds, table names, or data. Always runs (fixture lives in fixtures/, never local/), unlike T24-T27 which need real machine-local evidence.",
+  "schema_metadata": "synthetic-v3-schema.json",
+  "unit_types": "synthetic-v3-unit-types.json",
+  "map_entries": "synthetic-v3-map-entries.json"
+}

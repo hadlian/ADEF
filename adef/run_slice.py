@@ -91,6 +91,14 @@ HALTECH_NSP_LISTBOX_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_listbox_s
 HALTECH_NSP_DEFINITION_SYNTHETIC_FILE = (
     ROOT / "fixtures" / "haltech_definition_synthetic"
     / "synthetic.nsp-definition-extraction.json")
+# R002-C: a second, independently constructed synthetic fixture (same
+# discipline as the one above) exercising the v3 generalized ValueNode/
+# BoolNode EnableOn grammar - arithmetic, bitwise, ternary, indexed
+# element references and nested conditional-properties trees - none of
+# which the v1/v2-shape fixture above covers.
+HALTECH_NSP_DEFINITION_SYNTHETIC_V3_FILE = (
+    ROOT / "fixtures" / "haltech_definition_synthetic_v3"
+    / "synthetic-v3.nsp-definition-extraction.json")
 
 
 def _haltech_nsp_manifests() -> list[pathlib.Path]:
@@ -118,7 +126,8 @@ def _candidate_paths() -> list[pathlib.Path]:
              + [HTT_FILE, PDM_FILE, SYNTH_FILE]
              + _haltech_nsp_manifests()
              + [HALTECH_NSP_SYNTHETIC_FILE, HALTECH_NSP_SCALAR_SYNTHETIC_FILE,
-                HALTECH_NSP_LISTBOX_SYNTHETIC_FILE, HALTECH_NSP_DEFINITION_SYNTHETIC_FILE])
+                HALTECH_NSP_LISTBOX_SYNTHETIC_FILE, HALTECH_NSP_DEFINITION_SYNTHETIC_FILE,
+                HALTECH_NSP_DEFINITION_SYNTHETIC_V3_FILE])
     return [p for p in paths if p.exists()]
 
 

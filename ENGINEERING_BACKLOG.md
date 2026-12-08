@@ -596,6 +596,98 @@ refusal added.** Full writeup REPORT.md §29. In order:
   contains). Fixed to match on word boundaries instead — still catches a
   real leaked word, no longer flags an unrelated longer word.
 
+**UPDATE — R002-C (2026-12-08, same-day follow-up instruction):
+EnableOn resolution gap closed; v3 generalized grammar; unit-conversion
+corrections applied; provenance cross-check added.** Full writeup
+REPORT.md §30.
+
+- **The "~14-17%" figure above is CORRECTED, not merely superseded**: it
+  was never a fundamental limitation of what this project's "never guess"
+  evaluator design can resolve. Root cause (confirmed by direct
+  inspection, then fixed): the schema generator was blindly emitting
+  `equ_unsupported` for every `equ=`-attribute-syntax EnableOn leaf,
+  without ever attempting to parse it, even though ~84-85% of those
+  leaves (on both real cars) are the exact same semantic shape the
+  already-supported `cmp` node already handled — just written via a
+  different XML attribute. A generic, manufacturer-neutral expression
+  grammar (arithmetic, bitwise, shift, ternary, indexed element
+  references — the generalized ValueNode/BoolNode shape now documented in
+  `haltech_definition_adapter.py`'s own module docstring, schema_version
+  3) now resolves **every** EnableOn condition on both real cars to a
+  definite True/False: FP Miata 31 true/303 false/**0 unknown** (334/334
+  tables), Maserati 58 true/200 false/**0 unknown** (258/258 tables) —
+  verified three independent ways: (1) leaf-by-leaf cross-validation
+  against the external research tool's own unmodified evaluator over
+  every real table on both cars (334/334 and 258/258 agreement, 0
+  disagreements, 0 parse failures), (2) through ADEF's own Python adapter
+  code against the regenerated real schemas (new **T26**/**T27**
+  regression tests, SKIPPED without local evidence, PASS on this
+  machine), and (3) a dedicated, independently-constructed synthetic
+  fixture (new **T28**, always runs, no real evidence needed) exercising
+  every ValueNode/BoolNode kind individually, including the signed-type
+  annotation correctness detail (a byte read as its schema-declared
+  signed type, not guessed from byte length alone — proven necessary: a
+  real DataId declared type `-8` used in a condition would read 255
+  instead of -1 if the signed annotation were dropped) and the
+  never-guess discipline around missing data.
+- **Unit-conversion corrections from the prior round's "justified change,
+  not yet applied" note are now applied**: `haltech_nsp_adapter.py`'s
+  pressure-axis conversion (`"kPa absolute x10, shown in psi gauge"`) now
+  uses Haltech's own exact piecewise points (`(raw - 1013) * 0.0145`)
+  instead of the ~0.026%-off approximation; the docstring's "channel IDs
+  are per-table" claim is corrected to "global, dynamically reassigned."
+  The temperature-zero-point correction (273.1 K, not 273.15 K) remains
+  disclosed but dormant — no committed fixture or real capture exercises
+  a temperature-labeled axis, so there is no code path to correct yet;
+  inventing one speculatively was deliberately not done.
+- **Padding semantics surfaced**: a table's cells outside its active
+  (vs. maximum) dimensions are still allocated storage and are not
+  guaranteed to read as zero. `haltech_definition_adapter.py` now reports
+  `paddingNonZeroCells` per table, independently computed from this
+  adapter's own data (not copied from the external tool, whose own
+  identical concept was read only to confirm the convention is sound).
+  Real finding: 95/334 FP Miata tables and 91/258 Maserati tables have
+  nonzero padding.
+- **"Stored vs. default value" reviewed, not invented**: neither the
+  externally-supplied schema contract nor the external research tool's
+  own code expose a distinct "definition default value" separate from
+  stored/absent — `"stored": true/false` remains the only such
+  distinction this project's evidence actually supports.
+- **Provenance/source-integrity review (priority 8) — real gap found and
+  closed**: before this round, nothing identified which `.hdef`
+  definition a schema or a `map_entries` file came from, so nothing
+  stopped pairing a schema for one car/firmware with another car's map
+  data — every byte would still parse, silently producing wrong results.
+  Both file formats gained an OPTIONAL `source_hdef_md5` field; when both
+  are present and disagree, `extract()` now refuses outright
+  (`ValueError`), the same unconditional-refusal discipline as the
+  tuner-lock case; when one or both are absent (every file produced
+  before this round), extraction still proceeds, with a disclosed warning
+  that the cross-check could not be made. New **N14** regression test.
+- **Ambiguous-match detail, not just a count (priority 5)**: the
+  definition-vs-clipboard validation cross-check's `ambiguousDetails`
+  field now names exactly which candidate `DataId`s tie for each
+  ambiguous capture, not merely a count — making the distinction between
+  a DEFINITION identity (unconditional, from the schema's own `DataId`)
+  and an AMBIGUOUS VALUE-ONLY clipboard match concrete rather than only
+  asserted.
+- **New negative tests (priority 7)**: **N14** (mismatched firmware/car
+  definition refused), **N15** (malformed `format` string, corrupted
+  non-hex map entry, and a schema missing its required `tables` list all
+  rejected cleanly at load time, never a crash or a silently-wrong
+  result).
+- **All prior adapters, tests and fixtures preserved unmodified in scope**
+  (priority 9): T1-T25 unchanged in behavior (T25's underlying real
+  schema file was regenerated with the richer grammar, which is why
+  T26/T27 exist as new, additional assertions rather than edits to T25
+  itself); the v1/v2 EnableOn shapes and `_eval_simple_enable_on` remain
+  byte-for-byte as committed. Grok's recommendations above and the
+  "remaining R002 limitations" list are unchanged by this round except
+  where this round's own work directly closed one of them (EnableOn
+  resolution; the two unit-conversion corrections now applied).
+- **Full suite: 43/43 passing, 0 skipped on this machine** (T1-T28, N1-N15,
+  T2), up from 38/38 at the end of R002-B.
+
 ## Proposed experiments, not yet run
 
 - **A deliberate, wider search for a genuinely conditional configuration
