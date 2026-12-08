@@ -1552,7 +1552,101 @@ literal page name), not a root-cause fix — tracked in
 `ENGINEERING_BACKLOG.md`. Item 7's navigation automation is unchanged from
 §17.7 this round; no further automation work was attempted here.
 
-## 19. Reproduce
+## 19. E2.4 continued — Sensors subtree
+
+The Sensors subtree was captured next, per the user's own priority order.
+Garage's own `nsp-sensors.json` documents this subtree differently from
+the previous ones: an `overview` (every sensor NSP offers, on or off,
+grouped) and a `wiring` list for each enabled sensor's own Wiring page —
+calibration/filter/diagnostics pages were deliberately left to the F4 list
+(`nsp-functions.json`) by Garage's own account, not repeated there.
+
+### 19.1 The Sensors overview page: 57/57 on/off states cross-checked
+
+Searching for any one enabled sensor's own wiring page (see §19.2) led
+through NSP's own "Sensors" overview page — a single large page listing
+every sensor NSP supports, grouped (Engine, O2, Transmission, Air Con,
+Chassis, Boost/Turbo, Nitrous, Atmospheric, Vehicle Speed, Other), each as
+its own On/Off toggle. `Capture-NspScalarPage.ps1` captured this directly:
+**57 labelled fields**, matching Garage's own `overview` section
+field-for-field by name. Cross-checked by hand against Garage's recorded
+on/off split: **57 of 57 agree** — On: Throttle Position, Manifold
+Pressure, Oil Pressure, Air Temperature, Coolant Temperature, Wideband O2;
+every other sensor Off, including Vehicle Speed Sensor (Garage's own
+"oddities" note on Vehicle Speed, §-level nuance about Drive Train Sensor
+being an inner option rather than a separate enable, is not itself a
+field this page's own on/off toggle can show, and is not re-investigated
+this round).
+
+### 19.2 Five enabled sensors: calibration + Wiring, cross-checked
+
+For each of Throttle Position, Manifold Pressure, Intake Air Temperature
+and Coolant Temperature, this round captured the sensor's own Wiring page
+via `Capture-NspScalarPage.ps1` (reached, for all but Throttle Position,
+only via the search box — these sensors' own tree nodes have no visible
+`Wiring` child until the parent node is explicitly expanded with its own
+arrow, a fiddly target for a scripted click; searching each sensor's own
+`"<Name> Input"` string and clicking the filtered result was faster and
+more reliable than hunting for the right arrow pixel). Oil Pressure's own
+Wiring page was confirmed to have **zero** settings fields
+(`Capture-NspScalarPage.ps1` correctly exits 3, "no labelled controls
+found") — matching Garage's own `"settings": {}` for that exact page, not
+a capture failure.
+
+Every captured Wiring page's fields match Garage's own independently-read
+`wiring` entries for the same `nsp_path` exactly: Throttle Position
+(Switch On/Off Voltage 2.00V/1.00V), Manifold Pressure (Input Type
+Analogue - Voltage), Intake Air Temperature and Coolant Temperature (both:
+Input Type Analogue - Voltage, Pull Up Enable, Switch On/Off Voltage
+2.00V/1.00V) — **4 of 4 wiring pages, 0 mismatches**, checked value-by-value
+against `nsp-sensors.json`'s own `wiring` list.
+
+Each of these same five sensors (plus Oil Pressure) also has its own
+2-to-8-point calibration curve on its main page — a small spreadsheet-style
+grid (Volts → engineering units) distinct from the axis tables "Copy
+Entire Table" targets. This grid's right-click menu does **not** offer
+"Copy Entire Table" (`Capture-NspTable.ps1` fails with exit 5, clipboard
+sequence number unchanged — a different failure mode than the
+no-controls-found exit 3 seen on genuinely scalar-shaped pages elsewhere in
+this project), so these five curves were captured by directly reading the
+grid's own displayed cell text instead (`local/haltech-nsp/maserati/
+maserati.nsp-screenread-calibrations.json`) — the same discipline Garage's
+own OLD method uses throughout, kept in its own manifest and format tag so
+it is never conflated with this project's clipboard- or UI-Automation-
+verified evidence. These five curves are **not independently cross-checked
+against Garage's own evidence this round** (Garage's own sensors evidence
+does not record them either) — a disclosed gap, not a silent one.
+
+### 19.3 Wideband O2 and ECU Temperature
+
+`Sensors - Wideband O2` is a single composite page covering all three
+possible wideband channels (Sensor 1 Enabled/Bank 1/CAN Controller; Sensors
+2-3 Disabled/Unassigned/CAN Controller) — captured directly, matching the
+single enabled channel's configuration implied by the overview page's own
+`Wideband O2 = On` with no other O2 sensor on. `Sensors - ECU Temperature`
+(the ECU's own internal temperature monitor, not part of Garage's
+documented sensor set at all) was captured as a 2-field DTC-severity
+diagnostic page — a genuinely new, small finding, not independently
+verifiable against Garage's evidence for the same reason as §18.2's
+per-injector tables.
+
+### 19.4 What this subtree pass did not attempt
+
+`Sensors / Coolant Temp Bias` was deliberately left uncaptured, matching
+Garage's own documented choice — Garage's `about` note for that page
+states it shows "the same 8 x 8 table already copied... under Intake Air
+Temperature... checked cell by cell on screen, not copied again," and this
+round follows the same reasoning rather than re-deriving it. Each enabled
+sensor's own Filter Scale/Derivative Filter and Diagnostics sub-pages
+(Garage's own note: these live in the F4 list, `nsp-functions.json`, not
+repeated in `nsp-sensors.json`) were not captured this round — a time-boxed
+choice favouring breadth across the user's full prioritised list over
+exhaustive depth on this one subtree; tracked in `ENGINEERING_BACKLOG.md`.
+The disabled sensors (everything the overview page itself reports Off) were
+not probed individually — their own pages are greyed/inactive by
+definition and carry no calibration for this vehicle.
+
+## 20. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF

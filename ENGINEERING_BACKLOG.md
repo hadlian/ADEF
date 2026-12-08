@@ -213,12 +213,29 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   confirm page identity on these pages that doesn't depend on which
   control happens to have focus (e.g. reading the tree's own selected-item
   state instead of the content panel, if that ever becomes addressable).
-- **E2.4's remaining prioritised subtrees are not yet started**: Sensors,
-  Engine Functions (already known to contain further hidden Generic-pattern
-  pages under Idle Control/Idle Up and Boost Control/Corrections, found the
-  same way as the Fuel Tuning ones — REPORT.md §17.3/§18.6), Vehicle
-  Functions, Electrical, Transmission, the remaining configuration/CAN
-  pages (Haltech CAN System, OBDII CAN System, the newly-discovered
-  top-level Generics subtree, Datalog, Vehicle Information), and a
-  dedicated sweep for further disabled/hidden functions beyond the ones
-  already found incidentally.
+- **E2.4's remaining prioritised subtrees are not yet started**: Engine
+  Functions (already known to contain further hidden Generic-pattern pages
+  under Idle Control/Idle Up and Boost Control/Corrections, found the same
+  way as the Fuel Tuning ones — REPORT.md §17.3/§18.6), Vehicle Functions,
+  Electrical, Transmission, the remaining configuration/CAN pages (Haltech
+  CAN System, OBDII CAN System, the newly-discovered top-level Generics
+  subtree, Datalog, Vehicle Information), and a dedicated sweep for further
+  disabled/hidden functions beyond the ones already found incidentally.
+- **Sensors' own Filter Scale/Derivative Filter and Diagnostics sub-pages
+  are not captured** (REPORT.md §19.4) for any of the five enabled sensors
+  - a time-boxed choice favouring breadth across the user's full
+  prioritised subtree list over exhaustive depth on Sensors alone. Garage's
+  own evidence puts these in the F4 function list rather than its Sensors
+  file, so they would need `nsp-functions.json` (already partly used for
+  O2 Control/Transient Throttle, §17) as their reconciliation source.
+- **Five sensor calibration curves (Throttle Position, Manifold Pressure,
+  Oil Pressure, Intake Air Temperature, Coolant Temperature) are
+  screen-read, not clipboard- or UI-Automation-captured** (REPORT.md
+  §19.2): their own grid control's right-click menu has no "Copy Entire
+  Table" option (`Capture-NspTable.ps1` fails distinctly - exit 5,
+  clipboard sequence number unchanged, not the exit-3 "no controls found"
+  seen on true scalar pages), and they are not independently cross-checked
+  against Garage's evidence this round (Garage doesn't document them
+  either). A UI-Automation `GridPattern` read (already known to work at
+  display precision only, per the Deferred improvements entry below) is
+  the next thing to try here, not yet attempted.
