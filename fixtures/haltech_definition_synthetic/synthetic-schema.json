@@ -1,0 +1,70 @@
+{
+  "format": "adef_haltech_definition_schema",
+  "schema_version": 1,
+  "source_description": "Invented synthetic schema for ADEF regression testing. No proprietary Haltech data, no real DataIds, no real table names.",
+  "tables": [
+    {
+      "data_id": 9001,
+      "long_name": "Synthetic Base Fuel",
+      "path": "Synthetic/BASE_FUEL",
+      "data_type": "16",
+      "dimensions": "{1,2,3}",
+      "unit_type": 1,
+      "enable_on": [],
+      "axes": {
+        "ColumnAxis": {"enabled_id": 9011, "data_id": 9012, "data_type": "-32", "count_id": 9013, "channel_id": 9014},
+        "RowAxis": {"enabled_id": 9021, "data_id": 9022, "data_type": "-32", "count_id": 9023, "channel_id": 9024}
+      }
+    },
+    {
+      "data_id": 9005,
+      "long_name": "Synthetic Base Fuel Clone",
+      "path": "Synthetic/BASE_FUEL_CLONE",
+      "data_type": "16",
+      "dimensions": "{1,2,3}",
+      "unit_type": 1,
+      "enable_on": [],
+      "axes": {
+        "ColumnAxis": {"enabled_id": 9011, "data_id": 9012, "data_type": "-32", "count_id": 9013, "channel_id": 9014},
+        "RowAxis": {"enabled_id": 9021, "data_id": 9022, "data_type": "-32", "count_id": 9023, "channel_id": 9024}
+      }
+    },
+    {
+      "data_id": 9002,
+      "long_name": "Synthetic Idle Gain",
+      "path": "Synthetic/IDLE_GAIN",
+      "data_type": "-16",
+      "dimensions": "{1,1,4}",
+      "unit_type": 2,
+      "enable_on": [{"conds": ["s9100s == 1"]}],
+      "axes": {
+        "ColumnAxis": {"enabled_id": 9031, "data_id": 9032, "data_type": "-32", "count_id": 9033, "channel_id": 9034},
+        "RowAxis": null
+      }
+    },
+    {
+      "data_id": 9003,
+      "long_name": "Synthetic Hidden Table",
+      "path": "Synthetic/HIDDEN",
+      "data_type": "8",
+      "dimensions": "{1,1,2}",
+      "unit_type": null,
+      "enable_on": [{"conds": ["s9100s == 0"]}],
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    },
+    {
+      "data_id": 9004,
+      "long_name": "Synthetic Unmapped Table",
+      "path": "Synthetic/UNMAPPED",
+      "data_type": "16",
+      "dimensions": "{1,1,2}",
+      "unit_type": 1,
+      "enable_on": [],
+      "axes": {"ColumnAxis": null, "RowAxis": null}
+    }
+  ],
+  "function_enablers": [
+    {"name": "Synthetic Function A", "data_id": 9100, "data_type": "8"},
+    {"name": "Synthetic Function B (off)", "data_id": 9101, "data_type": "8"}
+  ]
+}

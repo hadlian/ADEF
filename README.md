@@ -154,9 +154,38 @@ FP Miata's own 41 "confirmed" tables are corroborated (ratio-consistent
 against Garage's transcription), never exactly verified (cell-for-cell
 against a binary map.xml, a tier only Maserati can reach, having an
 unlocked map). E2 is not tagged complete.**
+**A parallel reverse-engineering research track (Antigravity's R001) was
+independently evaluated, not assumed** (§27): its headline claims were
+reproduced directly on this machine (258/258 Maserati tables, 68/68
+clipboard cross-check), one assigned discrepancy was resolved (a
+"4×6 vs. 4×8" dimension question turned out to be active-vs-maximum axis
+size, not a contradiction), and the EULA was read directly rather than
+taken on the research report's paraphrase. **A fourth, definition-driven
+Haltech adapter (R002-A, §28) now exists as a genuine production adapter**
+— `adef/adapters/haltech_definition_adapter.py`, with its own regression
+tests (T23 synthetic, T24 real-Maserati) — that reproduces the same
+258-table/142-function/49-unique/19-ambiguous result through ADEF's own
+code, and independently confirmed Haltech's channel `DataId`s are global
+(channel `384` reused by 96 different tables, `224` by 48), not per-table
+as the original table adapter's docstring claimed. Nothing Haltech-
+proprietary is bundled anywhere in this repository; the new adapter's own
+module docstring explains why that boundary does not depend merely on
+keeping files out of Git. **A follow-up research round (R002-B, §29)
+closed FP Miata's value-level gap**: a new, externally-produced
+`map_entries` companion reads the original `.nexmap` directly (no
+unlocked `map.xml` needed), reaching 334/334 tables, 161/161 function
+enablers and 52/52 clipboard-capture exact matches for FP Miata too —
+including a real bug (3 `FixedValue`-locked transmission-table axes)
+found and fixed along the way. `EnableOn` evaluation was generalized to a
+full AND/OR/NOT tree, with its real coverage limit measured and reported
+rather than assumed complete (~14–17% of tables fully resolved, against
+the external tool's own claimed 100%), and the adapter now refuses any
+tuner-protected map unconditionally. Production-distribution licensing
+remains an explicitly open question (§29.6), not resolved by either
+research round.
 This is not a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
-what was built, what 33 measured tests (T1–T22, plus eleven
-negative/mutation tests N1–N11) show, real bugs found and fixed along the
+what was built, what 38 measured tests (T1–T25, plus thirteen
+negative/mutation tests N1–N13) show, real bugs found and fixed along the
 way, places an engineering proposal's own "observed" facts didn't hold up
 under checking, and what was deliberately not attempted yet (time-series
 logs, further specification work, the rest of E2's objectives — see
@@ -170,16 +199,23 @@ repositories and were not modified by this work.
 ```
 adef/core/        envelope.py, registry.py — no manufacturer or format name
                    anywhere (mechanically checked, see REPORT.md T3)
-adef/adapters/     7 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
+adef/adapters/     9 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
                    synthetic fifth, haltech_nsp (E2: application-driven,
-                   reads a clipboard-copy format, not a file parser) and
+                   reads a clipboard-copy format, not a file parser),
                    haltech_nsp_scalar (E2.3 continuation: application-driven,
                    reads scalar/enum/checkbox fields via UI Automation, no
-                   clipboard step)
+                   clipboard step), haltech_nsp_listbox (E2.5: application-
+                   driven, reads Datalog channel-selection lists via UI
+                   Automation, no clipboard step) and haltech_definition
+                   (R002-A/R002-B: definition-driven - reads an externally-
+                   supplied, never-bundled schema + either an unlocked
+                   calibration XML or a generic externally-decoded
+                   map_entries JSON, instead of NSP's live UI; REPORT.md
+                   §28/§29)
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
-tests/run_tests.py T1–T22 + N1–N11, measured and printed, no framework
+tests/run_tests.py T1–T25 + N1–N13, measured and printed, no framework
 tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
                    drive the live, offline NSP session via UI Automation +
                    Win32 (bring the window forward, read the active page,
@@ -200,9 +236,12 @@ tools/reconcile_configs/  per-car reconciliation config (which Garage
                    needs only a new file here plus its own evidence under
                    local/haltech-nsp/<car>/, never a Python change
 fixtures/          one invented, non-automotive fixture for the synthetic
-                   adapter; two invented, non-sensitive Haltech NSP fixtures
+                   adapter; four invented, non-sensitive Haltech NSP fixtures
                    (fixtures/haltech_nsp_synthetic/ for T14,
-                   fixtures/haltech_nsp_scalar_synthetic/ for T16)
+                   fixtures/haltech_nsp_scalar_synthetic/ for T16,
+                   fixtures/haltech_nsp_listbox_synthetic/ for T22,
+                   fixtures/haltech_definition_synthetic/ for T23 - no real
+                   Haltech DataIds or table names anywhere in it)
 local/             real, application-captured evidence (Haltech NSP
                    clipboard copies and scalar-page snapshots) — git-ignored,
                    machine-local; see below
@@ -242,20 +281,27 @@ is the point.
 
 ### Haltech NSP evidence (E2 / E2.3, optional)
 
-Both Haltech adapters (`adef/adapters/haltech_nsp_adapter.py`, the
-clipboard-table shim, and `adef/adapters/haltech_nsp_scalar_adapter.py`,
-the UI-Automation scalar/enum/checkbox shim) need real evidence captured
-against a live NSP session, which is not a Garage file and is not shipped
-here — see REPORT.md's Haltech NSP sections for why, and `local/.gitignore`
-in spirit with `vendor/` and `out/`. `tests/run_tests.py`'s T13/T15/T17
-(Maserati) and T18/T19/T20/T21 (FP Miata, E2.5), plus `run_slice.py`
-itself, all skip the real-evidence path gracefully if absent (reported
-SKIPPED, not a failure, on a machine that has not captured anything, car
-by car) — T14/T16/T22 exercise the same three adapters unconditionally
-against committed, invented, non-sensitive fixtures (`fixtures/
-haltech_nsp_synthetic/`, `fixtures/haltech_nsp_scalar_synthetic/`,
-`fixtures/haltech_nsp_listbox_synthetic/`), so all three adapters' own
-correctness is still checked on every machine.
+Three of the four Haltech adapters (`adef/adapters/haltech_nsp_adapter.py`,
+the clipboard-table shim; `adef/adapters/haltech_nsp_scalar_adapter.py`,
+the UI-Automation scalar/enum/checkbox shim; `adef/adapters/
+haltech_nsp_listbox_adapter.py`, the Datalog channel-list shim) need real
+evidence captured against a live NSP session, which is not a Garage file
+and is not shipped here — see REPORT.md's Haltech NSP sections for why,
+and `local/.gitignore` in spirit with `vendor/` and `out/`. The fourth
+(`adef/adapters/haltech_definition_adapter.py`, R002-A/R002-B, §28/§29)
+instead needs an externally-supplied schema + unit-type JSON this project
+never ships at all, plus either an unlocked calibration XML or a generic
+externally-decoded map-entries JSON — see "Definition-driven Haltech
+evidence" below. `tests/run_tests.py`'s T13/T15/T17/T24/T25 (Maserati and
+FP Miata definition-driven) and T18/T19/T20/T21 (FP Miata, E2.5), plus
+`run_slice.py` itself, all skip the real-evidence path gracefully if
+absent (reported SKIPPED, not a failure, on a machine that has not
+captured anything, car by car) — T14/T16/T22/T23 exercise the same four
+adapters unconditionally against committed,
+invented, non-sensitive fixtures (`fixtures/haltech_nsp_synthetic/`,
+`fixtures/haltech_nsp_scalar_synthetic/`, `fixtures/
+haltech_nsp_listbox_synthetic/`, `fixtures/haltech_definition_synthetic/`),
+so all four adapters' own correctness is still checked on every machine.
 
 **Recreating it uses `tools/haltech_nsp_capture/`, not manual copy/paste**
 (superseding this project's earlier, purely-manual instructions — see
@@ -304,6 +350,41 @@ independent Garage source (human-read OLD-method evidence) using shape +
 implied divide_by as the identity proof, not a name alias (REPORT.md
 §17.1/§17.5–§17.6 explain which of the 28 currently-captured tables each
 method covers, and why).
+
+### Definition-driven Haltech evidence (R002-A/R002-B, optional)
+
+`adef/adapters/haltech_definition_adapter.py` needs a
+`local/haltech-nsp/<car>/<car>.nsp-definition-extraction.json` manifest
+pointing at a few things, **none of them shipped with ADEF and none of
+them to be committed** (the adapter's own module docstring is the full,
+authoritative contract — this is a pointer to it, not a restatement):
+
+1. `schema_metadata` — a JSON file in this project's own documented
+   `adef_haltech_definition_schema` shape (table identities, dimensions,
+   axes, `EnableOn` conditions — either the v1 single-OR-block shape or
+   the v2 generic AND/OR/NOT tree shape, §29.4 — and function enablers).
+   ADEF does not produce this file itself; it is something a user
+   generates with their own, separately-scoped reverse-engineering tooling
+   against a locally-held `.hdef` file, then points this manifest at.
+2. `unit_types` — a JSON file in the `adef_haltech_unit_types` shape
+   (same one `tools/experimental/definition_driven_unit_decode.py` reads).
+3. `map_xml` **or** `map_entries` (either is optional on its own, but one
+   of them is needed for any stored value, not just schema; `map_entries`
+   takes priority if both are given). `map_xml` is an unlocked calibration
+   XML, e.g. Garage's own already-vendored `vendor/garage-snapshot/cars/
+   <car>/source/<file>.map.xml`. `map_entries` (R002-B, §29.2/§29.3) is a
+   generic, externally-produced `{"format": "adef_haltech_map_entries",
+   "is_protected": bool, "entries": {dataId: hexBytes}}` JSON — the path
+   that closed FP Miata's own gap, since it needs no previously-unlocked
+   `map.xml` at all, only the original `.nexmap`. A `map_entries` file
+   whose own `is_protected` is `true` is refused unconditionally.
+
+`validation_manifest` (optional) points at an existing
+`*.nsp-axis-table-copies.json` manifest to cross-check the definition-
+driven extraction against this project's own prior clipboard captures.
+See REPORT.md §28 for what this produced on Maserati, and §27.1 for why
+none of these three inputs ever appear in this repository, and why that
+boundary does not rest merely on `local/` being git-ignored.
 
 ## What this is not
 

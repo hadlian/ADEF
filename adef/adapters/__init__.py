@@ -7,6 +7,7 @@ never imports a specific adapter module itself - see run_slice.py.
 from __future__ import annotations
 
 from adef.adapters import (  # noqa: F401  (imported for registration side effect)
+    haltech_definition_adapter,
     haltech_nsp_adapter,
     haltech_nsp_listbox_adapter,
     haltech_nsp_scalar_adapter,

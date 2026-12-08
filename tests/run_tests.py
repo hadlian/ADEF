@@ -21,6 +21,7 @@ import hashlib
 import io
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -578,7 +579,7 @@ def t10_output_privacy():
             if val and val in text:
                 offenders.append(f"{jf.relative_to(ROOT)}: contains {label}")
         for tok in forbidden_tokens:
-            if tok in text:
+            if re.search(rf"{re.escape(tok)}", text):
                 offenders.append(f"{jf.relative_to(ROOT)}: contains {tok!r} "
                                   f"(from a real source filename)")
         if jf.name != "manifest.json":
@@ -599,7 +600,7 @@ def t10_output_privacy():
         if val and val in console_text:
             offenders.append(f"console output: contains {label}")
     for tok in forbidden_tokens:
-        if tok in console_text:
+        if re.search(rf"{re.escape(tok)}", console_text):
             offenders.append(f"console output: contains {tok!r} "
                               f"(from a real source filename)")
 
@@ -609,7 +610,8 @@ def t10_output_privacy():
                           "hp-tuners-htt-shim", "synthetic-widget-shim",
                           "haltech-nsp-axis-copy-shim",
                           "haltech-nsp-scalar-page-shim",
-                          "haltech-nsp-listbox-shim"}  # synthetic fixtures always present
+                          "haltech-nsp-listbox-shim",
+                          "haltech-nsp-definition-shim"}  # synthetic fixtures always present
     if PDM_FILE.exists():
         expected_adapters.add("motec-pdm-shim")
     present_adapters = {d.name for d in out_dir.iterdir() if d.is_dir()}
@@ -1091,6 +1093,14 @@ def t20_fp_miata_garage_evidence_reconciliation():
 
 
 # --------------------------------------------------------------------- T21
+HALTECH_NSP_DEFINITION_FILE = (ROOT / "local" / "haltech-nsp" / "maserati"
+                                / "maserati.nsp-definition-extraction.json")
+HALTECH_NSP_DEFINITION_FP_MIATA_FILE = (
+    ROOT / "local" / "haltech-nsp" / "fp-miata"
+    / "fp-miata.nsp-definition-extraction.json")
+HALTECH_NSP_DEFINITION_SYNTHETIC_FILE = (
+    ROOT / "fixtures" / "haltech_definition_synthetic"
+    / "synthetic.nsp-definition-extraction.json")
 HALTECH_NSP_LISTBOX_FILE = ROOT / "local" / "haltech-nsp" / "fp-miata" / "fp-miata.nsp-listbox-pages.json"
 HALTECH_NSP_LISTBOX_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_listbox_synthetic"
                                        / "synthetic.nsp-listbox-pages.json")
@@ -1195,6 +1205,162 @@ def t22_haltech_nsp_listbox_synthetic_fixture():
                   "all check out against a hand-built, committed fixture",
             ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}"
                            for label, result in checks))
+
+
+def t23_haltech_definition_synthetic_fixture():
+    """R002-A (2026-12-08 instruction): the new definition-driven adapter
+    (haltech_definition_adapter.py), exercised against an invented,
+    committed, non-sensitive fixture (fixtures/haltech_definition_synthetic/)
+    - no real Haltech DataIds, table names, or calibration values anywhere
+    in it (instruction priority 9: "independently constructed synthetic
+    definition fixtures that contain no proprietary material"). Checks the
+    distinctions priority 4 explicitly asks for, all in one small fixture:
+    a table with no enable_on is unconditionally active; one gated on a
+    scalar that reads false is inactive but still STORED (distinct from a
+    table whose DataId is simply absent from the map, which is neither
+    active nor inactive - unknown/unstored); an axis-less table reads its
+    full declared size, not a silently-truncated 1x1; and the validation
+    cross-check (priority 6) distinguishes a uniquely-identified match from
+    an ambiguous one (two tables sharing one capture's exact values) and a
+    genuine non-match, all three deliberately present in this fixture."""
+    env = _load_envelope_for("haltech-nsp-definition-shim", HALTECH_NSP_DEFINITION_SYNTHETIC_FILE)
+    c = env["content"]
+    by_id = {i["id"]: i for i in c["items"]}
+    v = c["verification"] or {}
+    checks = [
+        ("4 of 5 synthetic tables stored, 1 correctly unknown (absent from map)",
+         c["coverage"]["tables"]["extracted"] == 4 and c["coverage"]["tables"]["unknown"] == 1),
+        ("both synthetic function enablers read (one on, one off)",
+         c["coverage"]["functions"]["extracted"] == 2
+         and by_id["definition/function/9100"]["value"]["enabled"] is True
+         and by_id["definition/function/9101"]["value"]["enabled"] is False),
+        ("table with no enable_on is unconditionally active",
+         by_id["definition/table/9001"]["value"]["activeOnThisCar"] is True),
+        ("table gated on a false scalar condition is inactive but still "
+         "stored (distinct from an absent one)",
+         by_id["definition/table/9003"]["value"]["activeOnThisCar"] is False
+         and by_id["definition/table/9003"]["value"]["stored"] is True),
+        ("table absent from the map is unstored, not guessed at",
+         by_id["definition/table/9004"]["value"]["stored"] is False
+         and by_id["definition/table/9004"]["value"]["grid"] is None),
+        ("an axis-less table reads its full declared 1x2 size, not a "
+         "truncated 1x1",
+         by_id["definition/table/9003"]["value"]["grid"] == [[7, 8]]),
+        ("unit-type lookup resolves divide_by from the externally-supplied "
+         "schema, not a hardcoded constant",
+         by_id["definition/table/9001"]["value"]["divideBy"] == 10
+         and by_id["definition/table/9002"]["value"]["divideBy"] == 1),
+        ("validation cross-check: 1 uniquely identified, 1 ambiguous "
+         "(two tables share one capture's exact values), 1 genuine no-match",
+         v.get("uniquelyIdentified") == 1 and v.get("ambiguousSiblingMatches") == 1
+         and v.get("noMatch") == 1),
+    ]
+    ok = all(result for _, result in checks)
+    report("T23", "Haltech definition-driven adapter, synthetic fixture "
+                  "(always runs, no real evidence or proprietary material "
+                  "needed): active/inactive/unstored distinction, axis-less "
+                  "table sizing, unit lookup and the uniquely-identified-vs-"
+                  "ambiguous validation cross-check all check out",
+            ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}"
+                           for label, result in checks))
+
+
+def t24_haltech_definition_maserati_reproduction():
+    """R002-A priority 3 (2026-12-08 instruction: "Reproduce the 258-table
+    Maserati extraction and 142 function-enabler evaluations through ADEF
+    itself, rather than relying solely on the Antigravity prototype").
+    Needs a manifest under local/haltech-nsp/maserati/ pointing at an
+    externally-supplied schema + unit-type JSON (never shipped with ADEF -
+    see haltech_definition_adapter.py's own docstring) plus Garage's own
+    vendored, already-unlocked Maserati map.xml. Absent, this reports
+    SKIPPED, not PASS - same discipline as every other real-evidence test
+    here (T23 above is the always-on synthetic counterpart). When present,
+    checks this adapter's OWN code reproduces the same headline figures
+    independently confirmed by running Antigravity's own prototype script
+    directly (REPORT.md S27.1): all 258 schema tables accounted for, all
+    142 function enablers evaluated, and the SAME 49 uniquely-identified /
+    19 ambiguous / 0 no-match split this project found when it ran that
+    external script - computed here by this project's own adapter code
+    against the same 68 ADEF clipboard captures, not restated from memory."""
+    if not HALTECH_NSP_DEFINITION_FILE.exists():
+        report("T24", "Haltech definition-driven adapter: reproduces the "
+                      "258-table/142-function-enabler Maserati extraction "
+                      "through ADEF's own adapter code",
+                True, "no local/haltech-nsp/maserati definition-extraction "
+                      "manifest on this machine (needs an externally-supplied "
+                      "schema+unit-type JSON this project never ships - see "
+                      "README; T23 runs unconditionally against a synthetic "
+                      "fixture instead)", status="SKIPPED")
+        return
+    env = _load_envelope_for("haltech-nsp-definition-shim", HALTECH_NSP_DEFINITION_FILE)
+    c = env["content"]
+    v = c["verification"] or {}
+    ok = (c["coverage"]["tables"]["expected"] == 258
+          and c["coverage"]["functions"]["expected"] == 142
+          and v.get("uniquelyIdentified") == 49
+          and v.get("ambiguousSiblingMatches") == 19
+          and v.get("noMatch") == 0)
+    report("T24", "Haltech definition-driven adapter: reproduces the "
+                  "258-table/142-function-enabler Maserati extraction "
+                  "through ADEF's own adapter code",
+            ok, f"tables expected={c['coverage']['tables'].get('expected')}; "
+                f"functions expected={c['coverage']['functions'].get('expected')}; "
+                f"validation={v}")
+
+
+def t25_haltech_definition_fp_miata_reproduction():
+    """R002-B revised objective 1 ("independently reproduce R002-B's
+    reported results") + objective 8 ("distinguish complete definition
+    enumeration from independently verified value coverage"). FP Miata had
+    NO previously-unlocked map.xml at the end of R001 (REPORT.md S27.3) -
+    R002-B's whole point is that this is no longer required, because the
+    externally-supplied 'map_entries' companion (adef_haltech_map_entries,
+    see haltech_definition_adapter.py OPTIONAL EXTERNAL INPUT 5) is read
+    directly from the original .nexmap, never from a previously-unlocked
+    XML. SKIPPED, not PASS, when that externally-produced evidence is
+    absent from this machine - same discipline as T24. When present,
+    checks ADEF's OWN adapter code (not a restatement of the research
+    report's own console output) reproduces: all 334 schema tables and all
+    161 function enablers accounted for, and all 52 of ADEF's own FP Miata
+    clipboard captures (47 manifest + 5 extra transmission tables, per
+    REPORT.md S29) matched exactly with ZERO no-match - the FixedValue
+    axis fallback (S29) is what gets this to 0, not 3, no-matches; 3 of
+    the 52 captures are exactly the Transmission Control tables whose row
+    axis is a structure.xml-declared constant rather than a per-car stored
+    value (R002-B S3.1.4)."""
+    if not HALTECH_NSP_DEFINITION_FP_MIATA_FILE.exists():
+        report("T25", "Haltech definition-driven adapter: reproduces the "
+                      "334-table/161-function-enabler FP Miata extraction "
+                      "through ADEF's own adapter code, from the original "
+                      ".nexmap directly (no previously-unlocked map.xml)",
+                True, "no local/haltech-nsp/fp-miata definition-extraction "
+                      "manifest on this machine (needs an externally-supplied "
+                      "schema+unit-type+map_entries JSON this project never "
+                      "ships - see README; T23 runs unconditionally against "
+                      "a synthetic fixture instead)", status="SKIPPED")
+        return
+    env = _load_envelope_for("haltech-nsp-definition-shim", HALTECH_NSP_DEFINITION_FP_MIATA_FILE)
+    c = env["content"]
+    v = c["verification"] or {}
+    ok = (c["coverage"]["tables"]["expected"] == 334
+          and c["coverage"]["tables"]["extracted"] == 334
+          and c["coverage"]["functions"]["expected"] == 161
+          and c["coverage"]["functions"]["extracted"] == 161
+          and v.get("totalCaptures") == 52
+          and v.get("exactMatches") == 52
+          and v.get("noMatch") == 0)
+    report("T25", "Haltech definition-driven adapter: reproduces the "
+                  "334-table/161-function-enabler FP Miata extraction "
+                  "through ADEF's own adapter code, from the original "
+                  ".nexmap directly (no previously-unlocked map.xml)",
+           ok, f"tables expected/extracted={c['coverage']['tables']['expected']}"
+               f"/{c['coverage']['tables']['extracted']}, "
+               f"functions expected/extracted={c['coverage']['functions']['expected']}"
+               f"/{c['coverage']['functions']['extracted']}, "
+               f"captures exact/total={v.get('exactMatches')}/{v.get('totalCaptures')} "
+               f"(unique={v.get('uniquelyIdentified')}, "
+               f"ambiguous={v.get('ambiguousSiblingMatches')}), "
+               f"noMatch={v.get('noMatch')}")
 
 
 # --------------------------------------------------------------------- T14
@@ -1642,6 +1808,130 @@ def n11_scalar_snapshot_rejects_unrecognised_control_type():
                 f"unrecognised controlType ('RadioButton') rejected: "
                 f"{rejected_control_type}; empty label rejected: {rejected_label}")
 
+def n12_protected_map_entries_refused():
+    """R002-B legal/distribution boundary (2026-12-08 instruction: "Preserve
+    the research implementation's refusal to process tuner-protected
+    maps"): haltech_definition_adapter.py's own 'map_entries' companion
+    loader must refuse unconditionally when the externally-supplied file's
+    own 'is_protected' is true, independent of whatever the upstream tool
+    that produced it may already have done - and that refusal must
+    actually stop extract() from reading anything out of the file, not
+    merely log a warning and continue."""
+    import shutil
+    import tempfile
+    from adef.adapters import haltech_definition_adapter as _hdef
+    src = ROOT / "fixtures" / "haltech_definition_synthetic"
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        for f in src.iterdir():
+            shutil.copy(f, td / f.name)
+        protected_entries = td / "synthetic-protected-map-entries.json"
+        protected_entries.write_text(json.dumps({
+            "format": "adef_haltech_map_entries", "schema_version": 1,
+            "is_protected": True, "entries": {"9100": "01"},
+        }), encoding="utf-8")
+        manifest_path = td / "synthetic-protected.nsp-definition-extraction.json"
+        manifest_path.write_text(json.dumps({
+            "format": "haltech_definition_extraction_manifest",
+            "car": "synthetic-protected",
+            "schema_metadata": "synthetic-schema.json",
+            "unit_types": "synthetic-unit-types.json",
+            "map_entries": "synthetic-protected-map-entries.json",
+        }), encoding="utf-8")
+        refused = False
+        error_type = None
+        try:
+            _hdef.extract(str(manifest_path))
+        except ValueError as exc:
+            refused = True
+            error_type = type(exc).__name__
+        # A non-protected map_entries file (is_protected omitted/false) must
+        # still work normally - this is a refusal of protected maps
+        # specifically, not of the map_entries pathway in general.
+        unprotected_entries = td / "synthetic-unprotected-map-entries.json"
+        unprotected_entries.write_text(json.dumps({
+            "format": "adef_haltech_map_entries", "schema_version": 1,
+            "is_protected": False, "entries": {"9100": "01", "9101": "00"},
+        }), encoding="utf-8")
+        manifest_path2 = td / "synthetic-unprotected.nsp-definition-extraction.json"
+        manifest_path2.write_text(json.dumps({
+            "format": "haltech_definition_extraction_manifest",
+            "car": "synthetic-unprotected",
+            "schema_metadata": "synthetic-schema.json",
+            "unit_types": "synthetic-unit-types.json",
+            "map_entries": "synthetic-unprotected-map-entries.json",
+        }), encoding="utf-8")
+        unprotected_ok = False
+        try:
+            items, level_counts, warnings, verification = _hdef.extract(str(manifest_path2))
+            unprotected_ok = level_counts["functions"]["extracted"] == 2
+        except ValueError:
+            unprotected_ok = False
+    ok = refused and error_type == "ValueError" and unprotected_ok
+    report("N12", "Negative test: a 'map_entries' companion whose own "
+                  "is_protected is true is unconditionally refused by "
+                  "haltech_definition_adapter.py, while an otherwise-"
+                  "identical unprotected map_entries file still extracts "
+                  "normally",
+           ok, f"protected file refused: {refused} (error type: "
+               f"{error_type}); unprotected map_entries still extracts "
+               f"normally: {unprotected_ok}")
+
+
+
+def n13_enable_on_tree_evaluator():
+    """R002-B objective 4/6 ('conditional parameters', 'firmware-specific
+    definition metadata'): the v2 generic boolean-tree enable_on evaluator
+    must correctly short-circuit nested AND/OR/NOT over simple comparisons
+    - including when one branch is an unresolvable 'equ_unsupported' leaf
+    that a short-circuit makes irrelevant - and must never guess when a
+    result genuinely cannot be determined."""
+    from adef.adapters import haltech_definition_adapter as _hdef
+    entries = {9100: b"\x01", 9101: b"\x00"}
+    cases = [
+        (None, True, "no condition at all is unconditionally true"),
+        ({"kind": "cmp", "sid": 9100, "op": "==", "val": 1, "invert": False},
+         True, "simple true comparison"),
+        ({"kind": "cmp", "sid": 9100, "op": "==", "val": 1, "invert": True},
+         False, "inverted true comparison"),
+        ({"kind": "group", "op": "and", "invert": False, "children": [
+            {"kind": "cmp", "sid": 9100, "op": "==", "val": 1, "invert": False},
+            {"kind": "cmp", "sid": 9101, "op": "==", "val": 0, "invert": False},
+        ]}, True, "AND of two true comparisons"),
+        ({"kind": "group", "op": "and", "invert": False, "children": [
+            {"kind": "cmp", "sid": 9101, "op": "==", "val": 1, "invert": False},
+            {"kind": "equ_unsupported", "invert": False},
+        ]}, False, "AND short-circuits to False without needing the "
+                    "unresolvable sibling"),
+        ({"kind": "group", "op": "or", "invert": False, "children": [
+            {"kind": "cmp", "sid": 9100, "op": "==", "val": 1, "invert": False},
+            {"kind": "equ_unsupported", "invert": False},
+        ]}, True, "OR short-circuits to True without needing the "
+                   "unresolvable sibling"),
+        ({"kind": "group", "op": "and", "invert": False, "children": [
+            {"kind": "cmp", "sid": 9100, "op": "==", "val": 1, "invert": False},
+            {"kind": "equ_unsupported", "invert": False},
+        ]}, None, "AND with a true child and an unresolvable one cannot "
+                   "be determined - must not guess True"),
+        ({"kind": "cmp", "sid": 9100, "op": "G", "val": 1, "invert": False},
+         None, "an unrecognised comparison code (the .hdef's own "
+                "undocumented 'G' token) propagates undetermined, not a "
+                "guess or a crash"),
+    ]
+    mismatches = []
+    for node, expected, label in cases:
+        got = _hdef._eval_enable_on_tree(node, entries)
+        if got is not expected:
+            mismatches.append(f"{label}: expected {expected!r}, got {got!r}")
+    ok = not mismatches
+    report("N13", "Negative/behavioral test: the v2 generic enable_on "
+                  "boolean-tree evaluator short-circuits AND/OR correctly "
+                  "around unresolvable children, and never guesses when a "
+                  "result is genuinely undetermined",
+           ok, "all 8 cases matched" if ok else "; ".join(mismatches))
+
+
+
 
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
@@ -1672,6 +1962,9 @@ def main():
     t20_fp_miata_garage_evidence_reconciliation()
     t21_haltech_nsp_listbox_fp_miata()
     t22_haltech_nsp_listbox_synthetic_fixture()
+    t23_haltech_definition_synthetic_fixture()
+    t24_haltech_definition_maserati_reproduction()
+    t25_haltech_definition_fp_miata_reproduction()
     n1_privacy_scan_catches_leaked_token()
     n2_round_trip_catches_corrupted_value()
     n3_completeness_accounting_catches_dropped_count()
@@ -1683,6 +1976,8 @@ def main():
     n9_single_row_table_without_axis1_section()
     n10_single_cell_table_without_either_axis_section()
     n11_scalar_snapshot_rejects_unrecognised_control_type()
+    n12_protected_map_entries_refused()
+    n13_enable_on_tree_evaluator()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")

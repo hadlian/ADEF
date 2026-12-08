@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Invented synthetic calibration XML for ADEF regression testing.
+     No real Haltech DataIds, no real calibration values, no vehicle data. -->
+<SyntheticMap>
+  <Data>
+    <G id="9100" attrId="0">01</G>
+    <G id="9101" attrId="0">00</G>
+    <G id="9011" attrId="0">01</G>
+    <G id="9012" attrId="0">00000064000000C80000012C</G>
+    <G id="9013" attrId="0">03</G>
+    <G id="9014" attrId="0">01F4</G>
+    <G id="9021" attrId="0">01</G>
+    <G id="9022" attrId="0">0000000A00000014</G>
+    <G id="9023" attrId="0">02</G>
+    <G id="9024" attrId="0">01F5</G>
+    <G id="9001" attrId="0">006F00DE014D01BC022B029A</G>
+    <G id="9005" attrId="0">006F00DE014D01BC022B029A</G>
+    <G id="9031" attrId="0">01</G>
+    <G id="9032" attrId="0">000003E8000007D0</G>
+    <G id="9033" attrId="0">02</G>
+    <G id="9034" attrId="0">01F6</G>
+    <G id="9002" attrId="0">FFFBFFF600000000</G>
+    <G id="9003" attrId="0">0708</G>
+  </Data>
+</SyntheticMap>

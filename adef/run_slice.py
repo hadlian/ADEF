@@ -84,24 +84,32 @@ HALTECH_NSP_SCALAR_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_scalar_syn
                                       / "synthetic.nsp-scalar-pages.json")
 HALTECH_NSP_LISTBOX_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_listbox_synthetic"
                                        / "synthetic.nsp-listbox-pages.json")
+# R002-A: definition-driven extraction manifest. Its own schema_metadata/
+# unit_types/map_xml companion files are externally-supplied and local
+# (never shipped with ADEF - see haltech_definition_adapter.py's own
+# docstring), same as the other three Haltech manifests' companions.
+HALTECH_NSP_DEFINITION_SYNTHETIC_FILE = (
+    ROOT / "fixtures" / "haltech_definition_synthetic"
+    / "synthetic.nsp-definition-extraction.json")
 
 
 def _haltech_nsp_manifests() -> list[pathlib.Path]:
     """Every real, captured Haltech NSP manifest across every vehicle
-    directory under local/haltech-nsp/ - table-copy, scalar-page and
-    listbox manifests alike, found by filename pattern
+    directory under local/haltech-nsp/ - table-copy, scalar-page, listbox
+    and definition-extraction manifests alike, found by filename pattern
     (*.nsp-axis-table-copies.json / *.nsp-scalar-pages.json /
-    *.nsp-listbox-pages.json), never by a hardcoded vehicle name. A vehicle
-    directory with no manifest yet (or the whole local/haltech-nsp/
-    directory, on a machine that has captured nothing) simply contributes
-    nothing - sorted so the run order is stable regardless of directory
-    listing order."""
+    *.nsp-listbox-pages.json / *.nsp-definition-extraction.json), never by
+    a hardcoded vehicle name. A vehicle directory with no manifest yet (or
+    the whole local/haltech-nsp/ directory, on a machine that has captured
+    nothing) simply contributes nothing - sorted so the run order is stable
+    regardless of directory listing order."""
     if not HALTECH_NSP_DIR.is_dir():
         return []
     return sorted(
         list(HALTECH_NSP_DIR.glob("*/*.nsp-axis-table-copies.json"))
         + list(HALTECH_NSP_DIR.glob("*/*.nsp-scalar-pages.json"))
         + list(HALTECH_NSP_DIR.glob("*/*.nsp-listbox-pages.json"))
+        + list(HALTECH_NSP_DIR.glob("*/*.nsp-definition-extraction.json"))
     )
 
 
@@ -110,7 +118,7 @@ def _candidate_paths() -> list[pathlib.Path]:
              + [HTT_FILE, PDM_FILE, SYNTH_FILE]
              + _haltech_nsp_manifests()
              + [HALTECH_NSP_SYNTHETIC_FILE, HALTECH_NSP_SCALAR_SYNTHETIC_FILE,
-                HALTECH_NSP_LISTBOX_SYNTHETIC_FILE])
+                HALTECH_NSP_LISTBOX_SYNTHETIC_FILE, HALTECH_NSP_DEFINITION_SYNTHETIC_FILE])
     return [p for p in paths if p.exists()]
 
 

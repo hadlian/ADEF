@@ -1,0 +1,9 @@
+AxisChannel2: 502
+AxisBehaviour2: 1
+AxisValues2:	1000	2000
+
+TableUnits: 2
+
+CellValues:
+
+-5	-10

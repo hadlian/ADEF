@@ -1,0 +1,14 @@
+AxisChannel1: 501
+AxisBehaviour1: 1
+AxisValues1:	10	20
+
+AxisChannel2: 500
+AxisBehaviour2: 1
+AxisValues2:	100	200	300
+
+TableUnits: 1
+
+CellValues:
+
+111	222	333
+444	555	666

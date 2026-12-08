@@ -1,0 +1,8 @@
+{
+  "format": "haltech_definition_extraction_manifest",
+  "car": "synthetic",
+  "schema_metadata": "synthetic-schema.json",
+  "unit_types": "synthetic-unit-types.json",
+  "map_xml": "synthetic-map.xml",
+  "validation_manifest": "synthetic-validation.nsp-axis-table-copies.json"
+}

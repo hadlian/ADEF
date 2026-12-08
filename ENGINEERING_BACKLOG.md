@@ -506,6 +506,96 @@ by ADEF), was independently evaluated this round — reproduced directly
   §27.5) — this is an addition to ADEF's evidence base, not a planned
   replacement for E2.
 
+**UPDATE — R002-A (2026-12-08, same-day follow-up instruction): graduated
+from demonstration to a real, tested production adapter.**
+`adef/adapters/haltech_definition_adapter.py` now exists, registered
+alongside the other three Haltech adapters, with its own regression tests
+(**T23**, synthetic, always runs; **T24**, real Maserati evidence,
+SKIPPED without it — both pass on this machine, full writeup REPORT.md
+§28). Through this adapter's OWN code (not Antigravity's script),
+confirmed independently a second time: 258/258 Maserati tables, 142/142
+function enablers, the same 49-unique/19-ambiguous/0-no-match split
+against all 68 ADEF clipboard captures, and — newly computed this round,
+not merely re-asserted from R001 — that channel `DataId 384` (RPM) is
+reused as the axis channel of **96** different tables and `224` (Manifold
+Pressure) of **48**, independently confirming the "channels are global,
+not per-table" correction with fresh numbers (REPORT.md §28.5). The
+pressure/temperature constant corrections now have concrete before/after
+numbers (REPORT.md §28.4: `14.50377` vs `14.50000` psi at `raw=2013`;
+`99.950` vs `100.000` °C at `raw=3731`) — still **not applied** to
+`haltech_nsp_adapter.py` itself, per instruction item 10 ("keep the
+existing ... adapters operational") and the standing discipline against
+unscoped adapter surgery; this remains the one open, scoped follow-up.
+FP Miata's own value-level gap (§27.3) is unchanged — still schema-only,
+still a separate Antigravity research task's own scope, not duplicated
+here.
+
+**UPDATE — R002-B (2026-12-08, same-day follow-up instruction): FP
+Miata's value-level gap is closed; EnableOn generalized; tuner-lock
+refusal added.** Full writeup REPORT.md §29. In order:
+
+- **FP Miata now reaches the same value-verified tier as Maserati.** A new
+  optional `map_entries` manifest companion (adapter docstring, OPTIONAL
+  EXTERNAL INPUT 5) reads a generic, externally-produced `{dataId:
+  hexBytes}` JSON sourced directly from the original `.nexmap` — no
+  previously-unlocked `map.xml` needed. Through the adapter's own code:
+  334/334 tables, 161/161 function enablers, **52/52** ADEF clipboard
+  captures exact, `0` no-match (new **T25** regression test, real
+  evidence, SKIPPED without it).
+- **A real bug caught and fixed in the process**: the first run against
+  real FP Miata evidence produced 49/52, not 52/52 — all 3 misses were
+  the Transmission Control tables whose row axis is a `structure.xml`
+  `FixedValue` constant, not a per-car stored scalar (REPORT.md §29.3).
+  Fixed by extending the schema generator and the adapter's axis-reading
+  code to fall back to that constant only when the scalar is genuinely
+  absent from the map.
+- **`EnableOn` generalized from a single OR-block to a full AND/OR/NOT
+  tree** (a generic, manufacturer-neutral JSON shape this project defines
+  itself, schema_version 2, backward-compatible with the v1 shape).
+  Honest, measured coverage reported, not assumed complete: this
+  evaluator fully resolves only **48/334** FP Miata tables and **43/258**
+  Maserati tables (the rest use arithmetic/ternary/per-element-indexed
+  `equ` expressions this project deliberately does not evaluate) — a real
+  **~14–17%** resolution rate against the external tool's own claimed
+  100%. Implementing full `equ`/`d0` evaluation in Python is explicitly
+  deferred, not attempted, per "prioritize demonstrated results over
+  speculative implementation." New **N13** regression test covers the
+  tree evaluator's AND/OR short-circuiting.
+- **Tuner-lock refusal, independently enforced**: a `map_entries` file
+  whose own `is_protected` is true is unconditionally refused
+  (`ValueError`), mirroring the external tool's own refusal rather than
+  trusting it to have already happened upstream. New **N12** regression
+  test.
+- **Remaining R002 limitations, explicitly disclosed, not implemented
+  this round** (2026-12-08 instruction's own list): Nexus and `.hdef2`
+  support; multi-slice (`SliceAxis`-driven) table selection — a table's
+  true maximum dimensions are reported and flagged `multiSliceUntested`
+  when `> 1`, but no slice-walking logic exists, since R002-B's own report
+  states every validated real capture on both cars had `activeSlices ==
+  1` (nothing to test against yet); display-unit preference selection
+  (first `UnitType` variant only, not the user's chosen unit system);
+  scalar-setting and enumeration (`ListItem_*`) extraction (schema
+  contract remains table/function-enabler-scoped); F4-vs-MenuTree
+  function-state scope deltas; IO pinout extraction; sensor
+  calibration-curve decoding.
+- **Licensing and distribution review — still open, explicitly not
+  resolved this round** (REPORT.md §29.6): production *distribution* of
+  anything (ADEF, or a build depending on the external research tool) is
+  kept as a question separate from local interoperability research, and
+  the external report's own `s.47D` argument is not treated as settling
+  it. ADEF's own repository/adapter code is unaffected either way (still
+  zero Haltech DataIds, zero decryption logic, zero vendored schema) —
+  what remains genuinely open is whether, and under what terms, the
+  *external* `nexmap-decoder` tool or its output could ever be
+  distributed, which needs actual legal review this project cannot
+  provide.
+- **Test-suite bug found and fixed along the way, unrelated to Haltech**:
+  T10's filename-derived privacy-token check matched raw substrings
+  (`"MODE"`, from an unrelated real evidence file's name, collided with
+  the common word "MODEL" that this round's new evidence legitimately
+  contains). Fixed to match on word boundaries instead — still catches a
+  real leaked word, no longer flags an unrelated longer word.
+
 ## Proposed experiments, not yet run
 
 - **A deliberate, wider search for a genuinely conditional configuration

@@ -1,0 +1,18 @@
+{
+  "table_units": [
+    {
+      "code": 1,
+      "enum_name": "SynthPercent",
+      "variants": [
+        {"display_name": "Percent", "short_unit": "%", "linear_model": {"implied_divide_by": 10}}
+      ]
+    },
+    {
+      "code": 2,
+      "enum_name": "SynthRaw",
+      "variants": [
+        {"display_name": "Raw", "short_unit": "", "linear_model": {"implied_divide_by": 1}}
+      ]
+    }
+  ]
+}

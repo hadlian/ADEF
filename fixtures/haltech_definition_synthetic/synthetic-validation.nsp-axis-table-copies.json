@@ -1,0 +1,8 @@
+{
+  "format": "haltech_nsp_axis_table_copies",
+  "tables": [
+    {"name": "Synthetic Base Fuel Capture (ambiguous)", "file": "base-fuel.copytable.txt"},
+    {"name": "Synthetic Idle Gain Capture (unique)", "file": "idle-gain.copytable.txt"},
+    {"name": "Synthetic No-Match Capture", "file": "no-match.copytable.txt"}
+  ]
+}
