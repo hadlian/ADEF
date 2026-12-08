@@ -1,0 +1,14 @@
+{
+  "format": "haltech_nsp_listbox_snapshot",
+  "page": "Synthetic Datalog Group 2",
+  "groups": [
+    {
+      "label": "Channels in Group 1",
+      "labelMethod": "position",
+      "x": 400,
+      "count": 2,
+      "countLabel": "9 / 20 Channels",
+      "items": ["Synthetic Oil Pressure", "Synthetic Fuel Pressure"]
+    }
+  ]
+}

@@ -1,10 +1,14 @@
 <#
 .SYNOPSIS
   Captures one already-selected Haltech NSP table via "Copy Entire Table
-  (Including Axis Setup)", with the three checks together that ADEF E2.3's
-  continuation asked for: active-page identity, clipboard freshness, and
-  the captured shape against an expected signature - not just a clipboard
-  dump taken on faith (REPORT.md sec15, ENGINEERING_BACKLOG.md).
+  (Including Axis Setup)", with the checks together that ADEF E2.3's
+  continuation and E2.5's 2026-12-08 instruction (priority 2: "Integrate
+  focus verification into the actual navigation and capture scripts. Do
+  not rely solely on a separate diagnostic script") asked for: OS-level
+  foreground focus, active-page identity, the composite-overview-page
+  click-toggles-state risk, clipboard freshness, and the captured shape
+  against an expected signature - not just a clipboard dump taken on faith
+  (REPORT.md sec15, sec25.15/25.19-25.20, ENGINEERING_BACKLOG.md).
 
 .DESCRIPTION
   This script does NOT navigate the NSP tree (it has no automatable
@@ -14,10 +18,27 @@
   before calling this). Given that, it automates everything else without
   any further mouse clicks sent by a human or by computer-use:
 
-    1. Foreground the NSP window by PID (never spawns a new instance).
+    1. Foreground the NSP window by PID (never spawns a new instance), then
+       INDEPENDENTLY VERIFY via GetForegroundWindow/GetWindowThreadProcessId
+       that it actually is the OS foreground window now - SetForegroundWindow
+       can silently fail (Windows' focus-stealing prevention) and this
+       project has already hit a real incident from assuming it worked
+       (REPORT.md sec25.15: a second NSP instance spawned because the first
+       wasn't actually focused). This check was previously a SEPARATE
+       diagnostic (Confirm-NspFocus.ps1, kept as a standalone tool an
+       operator can still run by hand) - it is now inlined here too, so a
+       capture cannot proceed on a focus assumption nobody checked.
     2. Read the active-page description panel via UI Automation and
        require it to contain -ExpectedPageSubstring BEFORE doing anything -
        refuses to copy the wrong table.
+    2b. Reject a COMPOSITE OVERVIEW PAGE (active-page text ending in
+       "- Corrections" with nothing after it, or exactly "Lambda
+       Corrections") before any click is sent - on these pages a row's
+       enable-radio and its label text share one clickable CheckBox, so a
+       click meant to "select" a row actually TOGGLES whether it's enabled
+       (REPORT.md sec25.13). Same pattern Confirm-NspFocus.ps1 already
+       checked separately; inlined here for the same reason as the focus
+       check above.
     3. Record the clipboard's current sequence number (Win32
        GetClipboardSequenceNumber), find the open table's (0,0) DATA cell
        via GridPattern (not a guessed pixel coordinate - the grid's own
@@ -92,6 +113,8 @@ public static class NspCapture {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
     [DllImport("user32.dll")] public static extern int GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 }
 "@ -Language CSharp
 
@@ -124,12 +147,26 @@ if ([NspCapture]::IsIconic($hwnd)) { [NspCapture]::ShowWindow($hwnd, 9) | Out-Nu
 [NspCapture]::SetForegroundWindow($hwnd) | Out-Null
 Start-Sleep -Milliseconds 300
 
+$fgHwnd = [NspCapture]::GetForegroundWindow()
+$fgPid = 0
+[void][NspCapture]::GetWindowThreadProcessId($fgHwnd, [ref]$fgPid)
+if ($fgPid -ne $ProcessId) {
+    Write-Error "FOCUS MISMATCH: requested process $ProcessId does not have OS focus after SetForegroundWindow (foreground pid is $fgPid). Refusing to send any click/key - SetForegroundWindow can silently fail (Windows focus-stealing prevention); see REPORT.md sec25.15 for the incident this guards against."
+    exit 9
+}
+
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 
 $pageBefore = Get-NspActivePageText -Root $root
 if ($null -eq $pageBefore -or $pageBefore -notlike "*$ExpectedPageSubstring*") {
     Write-Error "ACTIVE PAGE MISMATCH before copy: expected to contain '$ExpectedPageSubstring', got '$pageBefore'"
     exit 2
+}
+
+$trimmedPageBefore = $pageBefore.Trim()
+if ($trimmedPageBefore -match '- Corrections\s*$' -or $trimmedPageBefore -match '^Lambda Corrections\s*$') {
+    Write-Error "OVERVIEW-PAGE RISK: active page '$pageBefore' looks like a composite overview page where a row's enable-radio and label share one clickable CheckBox - a click here can TOGGLE enabled state rather than navigate (REPORT.md sec25.13). Refusing to proceed; navigate to the specific leaf page instead (e.g. via Search-NspTree.ps1)."
+    exit 10
 }
 
 $gridCond = New-Object System.Windows.Automation.PropertyCondition(

@@ -18,6 +18,17 @@
   Name - not yet handled by this script) is left out rather than guessed
   at, keeping this reader honest about its own scope.
 
+  E2.5's 2026-12-08 instruction (priority 2) asks to "integrate focus
+  verification into the actual navigation and capture scripts" rather than
+  relying only on a separate diagnostic (Confirm-NspFocus.ps1, still kept
+  as a standalone tool). This script never clicks, but it is always called
+  right after a navigation click done elsewhere (computer-use or an
+  operator) - a stale or wrong-window read is exactly as misleading here as
+  a wrong-window click would be elsewhere, so it independently verifies via
+  GetForegroundWindow/GetWindowThreadProcessId that the requested NSP
+  window actually is the OS foreground window before reading anything, not
+  only after SetForegroundWindow is called.
+
 .PARAMETER ProcessId
   The Windows process id of the running NSP instance.
 
@@ -48,6 +59,8 @@ public static class NspScalarForeground {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 }
 "@ -Language CSharp
 
@@ -68,6 +81,14 @@ if ($hwnd -eq [IntPtr]::Zero) { Write-Error "Process $ProcessId has no main wind
 if ([NspScalarForeground]::IsIconic($hwnd)) { [NspScalarForeground]::ShowWindow($hwnd, 9) | Out-Null }
 [NspScalarForeground]::SetForegroundWindow($hwnd) | Out-Null
 Start-Sleep -Milliseconds 300
+
+$fgHwnd = [NspScalarForeground]::GetForegroundWindow()
+$fgPid = 0
+[void][NspScalarForeground]::GetWindowThreadProcessId($fgHwnd, [ref]$fgPid)
+if ($fgPid -ne $ProcessId) {
+    Write-Error "FOCUS MISMATCH: requested process $ProcessId does not have OS focus after SetForegroundWindow (foreground pid is $fgPid). Refusing to read field values from a window that is not actually focused - SetForegroundWindow can silently fail (Windows focus-stealing prevention); see REPORT.md sec25.15 for the incident this guards against."
+    exit 4
+}
 
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
 

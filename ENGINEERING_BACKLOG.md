@@ -92,12 +92,13 @@ REPORT.md keeps the history, this file doesn't need to.
   through the same `adef/run_slice.py`/adapters as Maserati, shape
   agreement and (where a conversion rule is already independently known)
   cell-level agreement confirmed against this car's own Garage evidence
-  (**41 confirmed, 0 path-only, 3 inconclusive, 0 mismatch, 3
-  no-ground-truth** — §25.5/§25.10/§25.13/§25.20–§25.23, revised up from
-  an initial 8/2/1/0, then 10/0/1/0, then 22/0/1/0 after the first
-  subtree sweep, then 41/0/3/0/3 after this round's Engine
-  Functions/Vehicle Functions/Engine Configuration sweep and the Stage 2
-  discovery). `tools/reconcile_garage_evidence.py` generalized first to a
+  (**41 confirmed, 0 path-only, 3 inconclusive, 0 mismatch, 8
+  no-ground-truth** — §25.5/§25.10/§25.13/§25.20–§25.23/§25.27, revised up
+  from an initial 8/2/1/0, then 10/0/1/0, then 22/0/1/0 after the first
+  subtree sweep, then 41/0/3/0/3 after the Engine Functions/Vehicle
+  Functions/Engine Configuration sweep and the Stage 2 discovery, then
+  41/0/3/0/8 after this round's Transmission subtree sweep found 5 more
+  genuinely new tables). `tools/reconcile_garage_evidence.py` generalized first to a
   per-car `CARS` registry (§25.4), then fully externalized to
   `tools/reconcile_configs/<car>.json` (§25.12) — both cars' configs are
   tracked in git and neither needs a hardcoded Python name mapping
@@ -132,21 +133,44 @@ REPORT.md keeps the history, this file doesn't need to.
   functions, not a gap; see §25.14 for why that check mattered.) Whether
   the row-order and per-table-channel-id findings generalize was not
   specifically re-tested beyond what the captured tables already show (no
-  contradiction found).
+  contradiction found). This round's Transmission subtree sweep
+  (§25.27) found Garage's "settings/wiring-only" conclusion was NOT
+  exhaustive after all for this one subtree: 5 genuine, previously-
+  uncaptured calibration tables exist under Transmission Control's own
+  child pages (Auto Mode Shift Points, RPM Shift Point, Shift Inhibit,
+  Shift Duration, Flat Shift Link Delay) — Garage's own
+  `nsp-transmission.json` only ever transcribed the top-level
+  Transmission settings page, never walked into any `Function:` toggle's
+  own subtree. Electrical and CAN were live re-checked and ARE genuinely
+  settings-only, as previously concluded.
 - **ListBox extraction** (named open in §25.15) — implemented and tested
-  this round (§25.21): NSP's Datalog channel-selection lists turned out
-  to expose `ListItem` elements under an unnamed `ControlType.Table`
-  parent, not `ControlType.List` as first assumed (a generalizable UI
-  Automation finding for any future NSP page with this kind of UI, not
-  specific to Datalog). The corrected read-only extraction, tested
-  against the live page, reproduced Garage's own independently
-  transcribed 8-channel "Group 1" list exactly, word-for-word — a genuine
-  blind confirmation, not just a script that runs without error.
+  as a diagnostic in the prior round (§25.21); brought to full production
+  quality this round (§25.25): `-OutFile`/active-page verification added,
+  a canonical `haltech_nsp_listbox_snapshot` format defined, a new Python
+  adapter (`adef/adapters/haltech_nsp_listbox_adapter.py`) written
+  following the scalar-page adapter's own pattern, and two new regression
+  tests (T21/T22) added — **33/33 tests pass**. NSP's Datalog
+  channel-selection lists expose `ListItem` elements under an unnamed
+  `ControlType.Table` parent, not `ControlType.List` as first assumed (a
+  generalizable UI Automation finding for any future NSP page with this
+  kind of UI, not specific to Datalog); the production capture reproduced
+  Garage's own independently transcribed 8-channel "Group 1" list exactly,
+  word-for-word — a genuine blind confirmation. Group labelling (there is
+  no UI-Automation-reachable "Available Channels"/"Channels in Group N"
+  header text — confirmed by `Probe-NspListLabels.ps1`) is done by
+  on-screen position and explicitly marked `labelMethod: "position"`
+  rather than presented as an NSP-reported name. The nearest-counter
+  cross-check this round caught and fixed a real bug in itself: without a
+  distance cutoff, "Available Channels" (327 items) was falsely attached
+  to Group 1's own "8 / 20 Channels" counter; fixed with a 50px cutoff.
 - **Capture-safety hardening** (named open implicitly by §25.13's
-  incident) — new read-only `Confirm-NspFocus.ps1` (§25.19) checks OS
-  focus and flags the specific composite-overview-page risk pattern
-  before any click, generalizing the lesson from both the
-  second-NSP-instance and the Corrections-overview-page incidents.
+  incident) — a separate, standalone `Confirm-NspFocus.ps1` (§25.19)
+  checked OS focus and the composite-overview-page risk pattern in the
+  prior round; this round (§25.26) INLINES both checks directly into
+  `Capture-NspTable.ps1` and `Capture-NspScalarPage.ps1` themselves, so a
+  capture cannot proceed on an unchecked focus assumption rather than
+  relying on an operator remembering to run a separate script first.
+  `Confirm-NspFocus.ps1` itself is unchanged and still usable standalone.
 - **OCR/vision and disabled/hidden-function enumeration** (named in the
   E2.1 objective list) — not investigated; UI Automation (below) was
   investigated instead and answered part of this list more cheaply.
@@ -156,8 +180,39 @@ REPORT.md keeps the history, this file doesn't need to.
   table's true scale factor, `TableUnits`' numeric-code legend,
   `map-ids.json`'s own unresolved parameter matches, `divide_by`/`convert`
   provenance, firmware-schema differences, FP Miata's missing unlocked
-  `map.xml`). Identified, not pursued — REA/Ghidra are the car owner's own
-  separate tools, run through a different environment than this one.
+  `map.xml`). This round delivered the actual handoff document,
+  `ANTIGRAVITY_RESEARCH_PROMPT.md` (REPORT.md §25.24) — reviews this
+  project's own findings first (to avoid duplicating completed research),
+  names `NSP.dll` as the primary target, confirms NSP is .NET 9 managed IL
+  (a .NET decompiler, not Ghidra's native disassembler, is the directly
+  applicable tool) and flags that `NSP.deps.json` lists `Obfuscar/2.2.49`
+  — `NSP.dll`'s own symbol names are very likely renamed. Still identified,
+  not pursued, by ADEF itself — REA/Ghidra are the car owner's own separate
+  tools, run through a different environment than this one.
+- **Composite-control extraction, continued** (REPORT.md §25.28) — three
+  further composite-control shapes found this round, documented as
+  investigation findings rather than force-fit into an existing adapter:
+  dynamic condition-builder pages (Shift to First, Spool-up Gear — rows
+  share a generic "is" label with no positional disambiguation, and their
+  channel-select/value controls aren't reached by the existing Edit/
+  ComboBox/CheckBox walk at all), a 2×10 grid-of-ComboBoxes page (Outputs
+  For Gear), and button-triggered calibration controls (Paddle Shift
+  Inputs' "Calibrate" buttons — out of this project's offline-only scope
+  by definition, not a capture gap).
+- **Measurement-category taxonomy** (REPORT.md §25.29) — this round
+  clarified, in writing, the mapping between the instruction's five terms
+  (captured/corroborated/exactly verified/inconclusive/unverified) and
+  this project's existing mechanisms: "corroborated" = ratio/shape-
+  consistent against Garage's hand transcription (`CONFIRMED` in
+  `reconcile_garage_evidence.py`); "exactly verified" = cell-for-cell
+  against an unlocked `map.xml`'s binary (Maserati only —
+  `haltech_nsp_adapter.py`'s own `verification` block; FP Miata can never
+  reach this tier, having no unlocked map); "inconclusive" = compared but
+  undecidable (both sides all-zero); "unverified" = captured with no
+  ground truth to compare against at all (`NO_GROUND_TRUTH`/`PATH_ONLY`).
+  No code changed; this closes a real risk of conflating "corroborated"
+  with "exactly verified" when reporting FP Miata's own numbers, since
+  that car can only ever reach the former.
 
 ## Windows UI Automation (E2.3 / E2.3 continuation) — investigated, partially usable
 

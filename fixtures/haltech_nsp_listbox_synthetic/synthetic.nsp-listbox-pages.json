@@ -1,0 +1,8 @@
+{
+  "format": "haltech_nsp_listbox_pages",
+  "about": "Invented, non-sensitive fixture - not a real car, not real Haltech data. Exercises haltech_nsp_listbox_adapter.py end to end (position-based group labelling, nearest-counter cross-check including a deliberate disagreement) on any machine, with no real NSP capture required. See ENGINEERING_BACKLOG.md / REPORT.md (E2.5).",
+  "pages": [
+    {"name": "Synthetic Datalog", "file": "synthetic-datalog.listbox.json"},
+    {"name": "Synthetic Datalog Group 2", "file": "synthetic-datalog-b.listbox.json"}
+  ]
+}

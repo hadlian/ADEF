@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from adef.adapters import (  # noqa: F401  (imported for registration side effect)
     haltech_nsp_adapter,
+    haltech_nsp_listbox_adapter,
     haltech_nsp_scalar_adapter,
     hp_tuners_htt_adapter,
     maxxecu_adapter,

@@ -118,9 +118,37 @@ Transmission, Generics, Haltech CAN System, OBDII CAN System and Datalog
 checking) remain open for FP Miata. A structured Elite 750 vs. Elite 1000
 comparison is in §25.16. A concrete REA/Ghidra/Antigravity research
 question list, grounded in this project's own actual unresolved gaps, is
-in §25.18. E2 is not tagged complete.**
+in §25.18 — the actual handoff document is
+**[ANTIGRAVITY_RESEARCH_PROMPT.md](ANTIGRAVITY_RESEARCH_PROMPT.md)**
+(§25.24), delivered this round for the owner's own separate use.
+**ListBox extraction is now production-quality, not just a verified
+diagnostic** (§25.25): `-OutFile`/active-page verification, a canonical
+`haltech_nsp_listbox_snapshot` format, a new Python adapter, and two new
+regression tests (T21/T22). Group labelling is an explicitly-marked
+position-based heuristic (NSP exposes no "Available Channels"/"Channels in
+Group N" header text to UI Automation), cross-checked against each
+group's own on-screen counter — a cross-check that itself caught and fixed
+a real false-match bug this round. **The focus/overview-page safety checks
+are now inlined directly into `Capture-NspTable.ps1` and
+`Capture-NspScalarPage.ps1` themselves** (§25.26), not left to a separate
+diagnostic an operator could forget to run. **A live spot-check of
+Electrical/Transmission/CAN/remaining Sensors (§25.27) found Garage's own
+inventory was not exhaustive for Transmission after all**: 5 genuine,
+previously-uncaptured calibration tables exist under Transmission
+Control's own child pages, taking FP Miata to **41 confirmed, 0
+path-only, 3 inconclusive, 0 mismatch, 8 no-ground-truth**; Electrical and
+CAN were re-confirmed genuinely settings-only. Three further
+composite-control shapes (a dynamic condition-builder page, a grid of
+ComboBoxes, button-triggered calibration controls) were found and
+documented, not yet captured (§25.28). The instruction's five measurement
+terms (captured/corroborated/exactly verified/inconclusive/unverified) are
+now explicitly mapped onto this project's existing mechanisms (§25.29) —
+FP Miata's own 41 "confirmed" tables are corroborated (ratio-consistent
+against Garage's transcription), never exactly verified (cell-for-cell
+against a binary map.xml, a tier only Maserati can reach, having an
+unlocked map). E2 is not tagged complete.**
 This is not a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
-what was built, what 31 measured tests (T1–T20, plus eleven
+what was built, what 33 measured tests (T1–T22, plus eleven
 negative/mutation tests N1–N11) show, real bugs found and fixed along the
 way, places an engineering proposal's own "observed" facts didn't hold up
 under checking, and what was deliberately not attempted yet (time-series
@@ -144,7 +172,7 @@ adef/adapters/     7 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
-tests/run_tests.py T1–T20 + N1–N11, measured and printed, no framework
+tests/run_tests.py T1–T22 + N1–N11, measured and printed, no framework
 tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
                    drive the live, offline NSP session via UI Automation +
                    Win32 (bring the window forward, read the active page,
@@ -213,13 +241,14 @@ the UI-Automation scalar/enum/checkbox shim) need real evidence captured
 against a live NSP session, which is not a Garage file and is not shipped
 here — see REPORT.md's Haltech NSP sections for why, and `local/.gitignore`
 in spirit with `vendor/` and `out/`. `tests/run_tests.py`'s T13/T15/T17
-(Maserati) and T18/T19/T20 (FP Miata, E2.5), plus `run_slice.py` itself,
-all skip the real-evidence path gracefully if absent (reported SKIPPED,
-not a failure, on a machine that has not captured anything, car by car)
-— T14/T16 exercise the same two adapters unconditionally against
-committed, invented, non-sensitive fixtures (`fixtures/
-haltech_nsp_synthetic/`, `fixtures/haltech_nsp_scalar_synthetic/`), so both
-adapters' own correctness is still checked on every machine.
+(Maserati) and T18/T19/T20/T21 (FP Miata, E2.5), plus `run_slice.py`
+itself, all skip the real-evidence path gracefully if absent (reported
+SKIPPED, not a failure, on a machine that has not captured anything, car
+by car) — T14/T16/T22 exercise the same three adapters unconditionally
+against committed, invented, non-sensitive fixtures (`fixtures/
+haltech_nsp_synthetic/`, `fixtures/haltech_nsp_scalar_synthetic/`,
+`fixtures/haltech_nsp_listbox_synthetic/`), so all three adapters' own
+correctness is still checked on every machine.
 
 **Recreating it uses `tools/haltech_nsp_capture/`, not manual copy/paste**
 (superseding this project's earlier, purely-manual instructions — see

@@ -82,13 +82,16 @@ HALTECH_NSP_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_synthetic"
                                / "synthetic.nsp-axis-table-copies.json")
 HALTECH_NSP_SCALAR_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_scalar_synthetic"
                                       / "synthetic.nsp-scalar-pages.json")
+HALTECH_NSP_LISTBOX_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_listbox_synthetic"
+                                       / "synthetic.nsp-listbox-pages.json")
 
 
 def _haltech_nsp_manifests() -> list[pathlib.Path]:
     """Every real, captured Haltech NSP manifest across every vehicle
-    directory under local/haltech-nsp/ - table-copy and scalar-page
-    manifests alike, found by filename pattern (*.nsp-axis-table-copies.json
-    / *.nsp-scalar-pages.json), never by a hardcoded vehicle name. A vehicle
+    directory under local/haltech-nsp/ - table-copy, scalar-page and
+    listbox manifests alike, found by filename pattern
+    (*.nsp-axis-table-copies.json / *.nsp-scalar-pages.json /
+    *.nsp-listbox-pages.json), never by a hardcoded vehicle name. A vehicle
     directory with no manifest yet (or the whole local/haltech-nsp/
     directory, on a machine that has captured nothing) simply contributes
     nothing - sorted so the run order is stable regardless of directory
@@ -98,6 +101,7 @@ def _haltech_nsp_manifests() -> list[pathlib.Path]:
     return sorted(
         list(HALTECH_NSP_DIR.glob("*/*.nsp-axis-table-copies.json"))
         + list(HALTECH_NSP_DIR.glob("*/*.nsp-scalar-pages.json"))
+        + list(HALTECH_NSP_DIR.glob("*/*.nsp-listbox-pages.json"))
     )
 
 
@@ -105,7 +109,8 @@ def _candidate_paths() -> list[pathlib.Path]:
     paths = (sorted(E35_DIR.rglob("*.e35")) + list(MAXX_FILES)
              + [HTT_FILE, PDM_FILE, SYNTH_FILE]
              + _haltech_nsp_manifests()
-             + [HALTECH_NSP_SYNTHETIC_FILE, HALTECH_NSP_SCALAR_SYNTHETIC_FILE])
+             + [HALTECH_NSP_SYNTHETIC_FILE, HALTECH_NSP_SCALAR_SYNTHETIC_FILE,
+                HALTECH_NSP_LISTBOX_SYNTHETIC_FILE])
     return [p for p in paths if p.exists()]
 
 

@@ -608,7 +608,8 @@ def t10_output_privacy():
     expected_adapters = {"motec-e35-shim", "maxxecu-save-shim",
                           "hp-tuners-htt-shim", "synthetic-widget-shim",
                           "haltech-nsp-axis-copy-shim",
-                          "haltech-nsp-scalar-page-shim"}  # synthetic fixtures always present
+                          "haltech-nsp-scalar-page-shim",
+                          "haltech-nsp-listbox-shim"}  # synthetic fixtures always present
     if PDM_FILE.exists():
         expected_adapters.add("motec-pdm-shim")
     present_adapters = {d.name for d in out_dir.iterdir() if d.is_dir()}
@@ -982,8 +983,14 @@ def t19_haltech_nsp_scalar_cross_model_generalization():
     complement than Maserati's (74 fields here, all CheckBox - vs.
     Maserati's 57 mixed-kind overview), so this specifically checks the
     adapter resolves a different field COUNT and set correctly for the
-    second vehicle, not just replaying the same numbers. SKIPPED, not PASS,
-    without real evidence (same discipline as T13/T15/T17/T18)."""
+    second vehicle, not just replaying the same numbers. The manifest has
+    since grown past that one page (E2.5 priority 3's Transmission
+    sub-function sweep added more scalar pages alongside it - mixed Edit/
+    ComboBox/CheckBox kinds, unlike the all-CheckBox Sensors overview) -
+    this test scopes its Sensors-overview-specific assertions to that one
+    page's own items by id prefix, and separately checks that EVERY page
+    in the manifest (not just that one) extracts with 0 unknown. SKIPPED,
+    not PASS, without real evidence (same discipline as T13/T15/T17/T18)."""
     if not FP_MIATA_SCALAR_FILE.exists():
         report("T19", "Haltech NSP scalar-page adapter generalizes, "
                       "unmodified, to FP Miata's own, differently-sized "
@@ -993,20 +1000,28 @@ def t19_haltech_nsp_scalar_cross_model_generalization():
         return
     env = _load_envelope_for("haltech-nsp-scalar-page-shim", FP_MIATA_SCALAR_FILE)
     c = env["content"]
-    manifest_page_count = len(json.loads(
-        FP_MIATA_SCALAR_FILE.read_text(encoding="utf-8-sig"))["pages"])
-    page_items = [i for i in c["items"] if i["level"] == "fields"]
+    manifest = json.loads(FP_MIATA_SCALAR_FILE.read_text(encoding="utf-8-sig"))
+    manifest_page_count = len(manifest["pages"])
+    sensors_overview_name = manifest["pages"][0]["name"]
+    sensors_overview_prefix = f"scalarpage/{sensors_overview_name}/"
+    sensors_overview_items = [i for i in c["items"]
+                               if i["level"] == "fields"
+                               and i["id"].startswith(sensors_overview_prefix)]
+    all_field_items = [i for i in c["items"] if i["level"] == "fields"]
     pages_cov = c["coverage"]["pages"]
     ok = (pages_cov["extracted"] == manifest_page_count and pages_cov["unknown"] == 0
-          and len(page_items) == 74
+          and len(sensors_overview_items) == 74
           and all(i["kind"] == "checkbox" and i["value"].get("controlType") == "CheckBox"
-                  for i in page_items))
+                  for i in sensors_overview_items)
+          and len(all_field_items) >= 74)
     report("T19", "Haltech NSP scalar-page adapter generalizes, unmodified, "
                   "to FP Miata's own, differently-sized Sensors overview page",
             ok, f"{pages_cov['extracted']}/{manifest_page_count} pages extracted, "
-                f"{pages_cov['unknown']} unknown; {len(page_items)} field(s) "
-                f"(expect 74, all checkbox - FP Miata's richer sensor "
-                f"complement vs. Maserati's 57 mixed-kind overview)")
+                f"{pages_cov['unknown']} unknown; Sensors overview page "
+                f"({sensors_overview_name!r}): {len(sensors_overview_items)} "
+                f"field(s) (expect 74, all checkbox - FP Miata's richer sensor "
+                f"complement vs. Maserati's 57 mixed-kind overview); "
+                f"{len(all_field_items)} field(s) total across all pages")
 
 
 # --------------------------------------------------------------------- T20
@@ -1044,19 +1059,27 @@ def t20_fp_miata_garage_evidence_reconciliation():
     # Throttle Ignition Correction, Idle Control Proportional Gain, Knock
     # Control Bank 1 Long Term Trim - each genuinely all-zero on both
     # independent sources, two of them adaptive/learned-value tables with
-    # nothing yet learned on this tune), 0 mismatch, and exactly 3
-    # no-ground-truth (Fuel Tuning Stage 2's Base Fuel/Firing Angle
-    # BTDC/Dead Time - confirmed genuinely absent from every FP Miata
-    # Garage source file, REPORT.md §25.14/§25.17/§25.18 - captured live
-    # anyway as new evidence Garage does not have, deliberately left
-    # unmapped rather than force-compared against anything). The 2026-12-08
-    # round's instruction-driven sweep (REPORT.md §25.13 continuation)
-    # added the whole previously-uncaptured Engine Functions subtree (14
-    # tables across Decel/Main Limiter/RPM Limiter Corrections/Fuel
-    # Pump/Idle Control/Knock/Thermofan), Vehicle Functions in full (Pit
-    # Lane Speed Limiter, Aux Limiter), two more Engine Configuration
-    # single-cell settings, and the Stage 2 discovery.
-    ok = (n_mismatch == 0 and n_no_gt == 3 and n_confirmed >= 41
+    # nothing yet learned on this tune), 0 mismatch, and exactly 8
+    # no-ground-truth: Fuel Tuning Stage 2's Base Fuel/Firing Angle
+    # BTDC/Dead Time (confirmed genuinely absent from every FP Miata
+    # Garage source file, REPORT.md §25.14/§25.17/§25.18) PLUS five
+    # Transmission Control tables found this round (Auto Mode Shift
+    # Points, RPM Shift Point, Shift Inhibit, Shift Duration, Flat Shift
+    # Link Delay) - Garage's own nsp-transmission.json transcribed only
+    # the top-level Transmission settings page and never walked into the
+    # Transmission Control/Line Pressure Control/Torque Converter/Paddle
+    # Shift Inputs function subtree that NSP's own UI reveals once each
+    # function's own child pages are opened (REPORT.md E2.5 priority-3
+    # live spot-check). All 8 captured live anyway as new evidence Garage
+    # does not have, deliberately left unmapped rather than force-compared
+    # against anything. The 2026-12-08 round's instruction-driven sweep
+    # (REPORT.md §25.13 continuation) added the whole previously-
+    # uncaptured Engine Functions subtree (14 tables across Decel/Main
+    # Limiter/RPM Limiter Corrections/Fuel Pump/Idle Control/Knock/
+    # Thermofan), Vehicle Functions in full (Pit Lane Speed Limiter, Aux
+    # Limiter), two more Engine Configuration single-cell settings, the
+    # Stage 2 discovery, and (this round) the Transmission subtree sweep.
+    ok = (n_mismatch == 0 and n_no_gt == 8 and n_confirmed >= 41
           and base_fuel_path == "Fuel Tuning / Base")
     report("T20", "FP Miata Garage-evidence reconciliation: ADEF's captured "
                   "tables agree with Garage's own independent evidence for "
@@ -1065,6 +1088,113 @@ def t20_fp_miata_garage_evidence_reconciliation():
                 f"{len(result['inconclusive'])} inconclusive, "
                 f"{len(result['path_only'])} path-only, {n_no_gt} "
                 f"no-ground-truth; Base Fuel resolved path={base_fuel_path!r}")
+
+
+# --------------------------------------------------------------------- T21
+HALTECH_NSP_LISTBOX_FILE = ROOT / "local" / "haltech-nsp" / "fp-miata" / "fp-miata.nsp-listbox-pages.json"
+HALTECH_NSP_LISTBOX_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_listbox_synthetic"
+                                       / "synthetic.nsp-listbox-pages.json")
+
+
+def t21_haltech_nsp_listbox_fp_miata():
+    """E2.5 priority 1 (2026-12-08 instruction: "Integrate the new ListBox
+    extraction capability into the production capture workflow and
+    canonical output, with regression tests"). The listbox adapter
+    (haltech_nsp_listbox_adapter.py), read from ADEF's ACTUAL written
+    output under out/, against FP Miata's real Datalog capture. Checks the
+    one thing this capability exists to prove: NSP's own "Channels in Group
+    1" list, captured independently via UI Automation (no clipboard, no
+    manual transcription), matches Garage's own hand-read
+    nsp-datalog.json transcription exactly, in both membership and order -
+    "RPM, Throttle Position, Manifold Pressure, Coolant Temperature, Intake
+    Air Temperature, Battery Voltage, Ignition 1 Angle, Injector Output 1
+    Duty Cycle". Real evidence under local/ is machine-local and
+    git-ignored - absent, this reports SKIPPED, not PASS (same discipline
+    as T13/T15: T22 below is the always-on synthetic counterpart)."""
+    if not HALTECH_NSP_LISTBOX_FILE.exists():
+        report("T21", "Haltech NSP listbox adapter: FP Miata's captured "
+                      "Datalog 'Channels in Group 1' list matches Garage's "
+                      "own transcription exactly",
+                True, "no local/haltech-nsp listbox evidence on this "
+                      "machine (see README; T22 runs unconditionally "
+                      "against a synthetic fixture instead)", status="SKIPPED")
+        return
+    env = _load_envelope_for("haltech-nsp-listbox-shim", HALTECH_NSP_LISTBOX_FILE)
+    c = env["content"]
+    group1 = next((i for i in c["items"]
+                    if i["id"] == "listboxpage/Datalog/Channels in Group 1"), None)
+    expected_group1 = ["RPM", "Throttle Position", "Manifold Pressure",
+                       "Coolant Temperature", "Intake Air Temperature",
+                       "Battery Voltage", "Ignition 1 Angle",
+                       "Injector Output 1 Duty Cycle"]
+    # NSP's own UI renders "Battery Voltage" with a trailing space in this
+    # list (confirmed on screen, not a capture bug) - stripped before
+    # comparing, since Garage's own hand transcription has no trailing space
+    # and the two are the same channel.
+    actual_group1 = [s.strip() for s in group1["value"]["items"]] if group1 else None
+    available = next((i for i in c["items"]
+                       if i["id"] == "listboxpage/Datalog/Available Channels"), None)
+    ok = (group1 is not None and actual_group1 == expected_group1
+          and group1["value"]["countLabelAgrees"] is True
+          and available is not None
+          # "Available Channels" has no on-screen counter of its own - the
+          # adapter must not fabricate a cross-check for it (fixed this
+          # pass after the first live capture showed a false match).
+          and available["value"]["countLabel"] is None
+          and c["coverage"]["pages"]["unknown"] == 0)
+    report("T21", "Haltech NSP listbox adapter: FP Miata's captured "
+                  "Datalog 'Channels in Group 1' list matches Garage's "
+                  "own transcription exactly",
+            ok, f"Group 1 items match Garage: {actual_group1 == expected_group1}; "
+                f"countLabel agrees: {group1['value']['countLabelAgrees'] if group1 else None}; "
+                f"Available Channels correctly has no fabricated countLabel: "
+                f"{available['value']['countLabel'] is None if available else None}; "
+                f"warnings={c['warnings']}")
+
+
+def t22_haltech_nsp_listbox_synthetic_fixture():
+    """Always-on counterpart to T21 (mirrors T14/T16's rationale): exercises
+    the same adapter against an invented, committed, non-sensitive fixture
+    (fixtures/haltech_nsp_listbox_synthetic/), so this adapter's own
+    correctness - position-based labelling, the honest 'groups' expected=
+    None denominator, and the countLabel cross-check (including a
+    DELIBERATE disagreement, to prove a genuine mismatch is reported as
+    countLabelAgrees=False rather than silently accepted) - is checked on
+    every machine, never skipped."""
+    env = _load_envelope_for("haltech-nsp-listbox-shim", HALTECH_NSP_LISTBOX_SYNTHETIC_FILE)
+    c = env["content"]
+    by_id = {i["id"]: i for i in c["items"]}
+    checks = [
+        ("both synthetic pages extracted, 0 unknown",
+         c["coverage"]["pages"]["extracted"] == 2 and c["coverage"]["pages"]["unknown"] == 0),
+        ("'groups' level has no invented independent denominator",
+         c["coverage"]["groups"]["expected"] is None),
+        ("leftmost group labelled 'Available Channels' by position, full "
+         "5-item membership captured",
+         by_id["listboxpage/Synthetic Datalog/Available Channels"]["value"]["labelMethod"]
+             == "position"
+         and len(by_id["listboxpage/Synthetic Datalog/Available Channels"]["value"]["items"]) == 5),
+        ("second group labelled 'Channels in Group 1', countLabel agrees "
+         "with actual count (3)",
+         by_id["listboxpage/Synthetic Datalog/Channels in Group 1"]["value"]["count"] == 3
+         and by_id["listboxpage/Synthetic Datalog/Channels in Group 1"]
+             ["value"]["countLabelAgrees"] is True),
+        ("a DELIBERATELY disagreeing countLabel (9 claimed vs 2 actual "
+         "items) is reported as countLabelAgrees=False, not silently "
+         "accepted",
+         by_id["listboxpage/Synthetic Datalog Group 2/Channels in Group 1"]
+             ["value"]["count"] == 2
+         and by_id["listboxpage/Synthetic Datalog Group 2/Channels in Group 1"]
+             ["value"]["countLabelAgrees"] is False),
+    ]
+    ok = all(result for _, result in checks)
+    report("T22", "Haltech NSP listbox adapter, synthetic fixture (always "
+                  "runs, no real evidence needed): position-based labelling, "
+                  "the honest 'groups' denominator and the countLabel "
+                  "cross-check (agreement AND a deliberate disagreement) "
+                  "all check out against a hand-built, committed fixture",
+            ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}"
+                           for label, result in checks))
 
 
 # --------------------------------------------------------------------- T14
@@ -1540,6 +1670,8 @@ def main():
     t18_haltech_nsp_cross_model_generalization()
     t19_haltech_nsp_scalar_cross_model_generalization()
     t20_fp_miata_garage_evidence_reconciliation()
+    t21_haltech_nsp_listbox_fp_miata()
+    t22_haltech_nsp_listbox_synthetic_fixture()
     n1_privacy_scan_catches_leaked_token()
     n2_round_trip_catches_corrupted_value()
     n3_completeness_accounting_catches_dropped_count()

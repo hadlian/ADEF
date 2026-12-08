@@ -2684,6 +2684,271 @@ invented. It remains the clearest concrete case for §25.18's
 REA/Ghidra/Antigravity question list, not a gap this project's own tooling
 can close further.
 
+### 25.24 Antigravity/REA/Ghidra research prompt — delivered (2026-12-08 instruction, priority 6)
+
+`ANTIGRAVITY_RESEARCH_PROMPT.md` (new top-level file) is the complete
+research-handoff document the instruction asked for. It is explicitly
+outside ADEF's own pipeline — nothing in `adef/`, `tools/` or the test
+suite depends on it — and is handed off for the owner's own separate
+Antigravity/REA/Ghidra work against software they already own and run
+offline. It reviews this project's own findings first, so the
+reverse-engineering effort does not duplicate completed research (§25.18's
+question list, the clipboard-format work of §13.2, and every established
+`divide_by`/`convert` methodology), names `NSP.dll` (not `NSP.exe`) as the
+primary target, confirms NSP is .NET 9 managed IL (not a native binary) so
+a .NET decompiler is the directly-applicable tool rather than Ghidra's
+native disassembler, and flags a concrete, load-bearing risk before anyone
+starts: `NSP.deps.json` lists `Obfuscar/2.2.49`, so `NSP.dll`'s own
+symbol names are very likely renamed and a decompile should not be
+expected to show readable class/method names right away. It poses the
+instruction's seven numbered reverse-engineering questions (TableUnits
+codes, axis-channel IDs, parameter-ID/map-offset relationships, scaling/
+conversion provenance, embedded-vs-remote metadata, the unlocated-table and
+one `INCONCLUSIVE`-table cases, and direct-extraction potential via the
+`NetNamedPipe` dependency found in `NSP.deps.json`) against concrete,
+already-captured values (e.g. observed `TableUnits` codes 2/6/13/97/28/0;
+axis-channel IDs 229/224/1446), not abstractly.
+
+### 25.25 ListBox extraction — production integration, canonical format and regression tests (2026-12-08 instruction, priority 1)
+
+The prior round's `Capture-NspListBoxes.ps1` was diagnostic-only (no
+`-OutFile`, no active-page verification, no defined canonical format). This
+round brought it to the same production standard as
+`Capture-NspTable.ps1`/`Capture-NspScalarPage.ps1`:
+
+- **`-ExpectedPageSubstring`/`-OutFile` and active-page verification before
+  and after the read** (identical discipline to the other two capture
+  scripts — refuses to write a snapshot from the wrong page).
+- **A defined canonical format, `haltech_nsp_listbox_snapshot`**: one JSON
+  file per page, each list group reported as `{label, labelMethod, x, y,
+  count, countLabel, items}`.
+- **Group labelling is a documented heuristic, not a discovered NSP
+  name.** `Probe-NspListLabels.ps1` (kept, read-only) established that
+  NSP's own on-screen group headers ("Available Channels", "Channels in
+  Group N") are NOT independently reachable as named UI Automation Text
+  elements — only each group's "N / M Channels" counter is. The production
+  script labels by on-screen left-to-right POSITION instead (leftmost =
+  "Available Channels", the rest "Channels in Group 1", "Channels in Group
+  2", …) and records `labelMethod: "position"` alongside every label, so a
+  caller never mistakes this project's own inference for something NSP
+  itself reported.
+- **A cross-check, not a silent trust**: each group's nearest on-screen
+  "N / M Channels" counter (by X-position) is attached as `countLabel`, and
+  the new Python adapter (`adef/adapters/haltech_nsp_listbox_adapter.py`)
+  computes `countLabelAgrees` by comparing the counter's claimed count
+  against the group's own actual item count. **A real bug was caught and
+  fixed by this cross-check during this very capture**: the first live run
+  attached Group 1's counter ("8 / 20 Channels") to the unrelated
+  "Available Channels" list (327 items) because it was the geometrically
+  nearest counter found, with no cutoff — a false match, not a true
+  cross-check. Fixed by adding a 50px distance cutoff (every genuine
+  counter sits within a few pixels of its own group's Table, confirmed
+  from the live data); "Available Channels" now correctly reports
+  `countLabel: null` rather than a misattributed value. This is exactly
+  the kind of "reliable field-label attribution" problem priority 4 asks
+  to keep investigating — recorded here as a found-and-fixed instance, not
+  a theoretical risk.
+- **New regression tests, T21/T22** (`tests/run_tests.py`): T21 (SKIPPED
+  without real local evidence) parses FP Miata's actual captured Datalog
+  snapshot and asserts its "Channels in Group 1" list matches Garage's own
+  `nsp-datalog.json` transcription exactly — "RPM, Throttle Position,
+  Manifold Pressure, Coolant Temperature, Intake Air Temperature, Battery
+  Voltage, Ignition 1 Angle, Injector Output 1 Duty Cycle" — in both
+  membership and order (NSP's own UI renders "Battery Voltage" with a
+  trailing space; stripped before comparing, confirmed on screen, not a
+  capture bug). T22 (always runs, no real evidence needed) exercises the
+  same adapter against an invented, committed, non-sensitive fixture
+  (`fixtures/haltech_nsp_listbox_synthetic/`), including a DELIBERATELY
+  disagreeing counter (9 claimed vs. 2 actual items) to prove a genuine
+  mismatch is reported as `countLabelAgrees: False`, not silently accepted.
+  `adef/run_slice.py` and `adef/adapters/__init__.py` updated so the new
+  manifest format (`*.nsp-listbox-pages.json`) and adapter are discovered
+  the same way the axis-copy and scalar-page ones already are. **33/33
+  tests pass.**
+
+### 25.26 Focus verification inlined into the actual capture scripts, not left as a separate diagnostic (2026-12-08 instruction, priority 2)
+
+The prior round's `Confirm-NspFocus.ps1` was a separate, standalone
+diagnostic an operator had to remember to run before a capture. This round
+inlines the same two checks directly into `Capture-NspTable.ps1` and
+`Capture-NspScalarPage.ps1` themselves, so a capture cannot proceed on an
+unchecked assumption:
+
+- **OS-level foreground-focus verification** via
+  `GetForegroundWindow`/`GetWindowThreadProcessId`, run immediately after
+  `SetForegroundWindow` — because `SetForegroundWindow` can silently fail
+  (Windows' own focus-stealing prevention), and this project already hit a
+  real incident from assuming it worked (§25.15: a second NSP instance was
+  spawned because the first wasn't actually OS-focused). A mismatch now
+  aborts the capture before any click or key is sent (`Capture-NspTable.ps1`
+  exit 9, `Capture-NspScalarPage.ps1` exit 4), rather than reading or
+  clicking blind.
+- **The composite-overview-page risk** (active-page text ending in
+  "- Corrections" with nothing after it, or exactly "Lambda Corrections" —
+  §25.13's finding that a row click on these pages TOGGLES enabled state
+  rather than navigating) is now checked inside `Capture-NspTable.ps1`
+  itself, before the right-click is sent (exit 10), not only by a separate
+  tool an operator might skip.
+- Both checks were verified live this round: the focus check passed
+  silently on a genuine, correctly-focused capture (re-captured the known
+  "Fuel Tuning - Base" table through the updated script — shape
+  unchanged, 19×21); the overview-page regex was unit-verified against
+  both known risky page names ("Ignition Tuning - Corrections", "Lambda
+  Corrections" → flagged) and known-safe ones ("Fuel Tuning - Corrections
+  - Post Start Correction", "Fuel Tuning - Base" → not flagged). FP
+  Miata's own tree was searched for a live "- Corrections"/"Lambda
+  Corrections" overview page and has none (that finding was specific to
+  the Maserati/Elite 750) — this project does not claim to have exercised
+  the real abort path live on this car, only the equivalent-logic unit
+  check plus the already-proven standalone script's prior live catch
+  (§25.19: a real focus mismatch when the terminal, not NSP, had focus).
+  `Confirm-NspFocus.ps1` itself is unchanged and kept as a standalone tool
+  an operator can still run by hand.
+
+### 25.27 Transmission subtree: Garage's own inventory was not exhaustive here either (2026-12-08 instruction, priority 3)
+
+§25.14 already established, by analytical inspection of Garage's own JSON,
+that Electrical/Transmission/CAN/Datalog/Generics/IO-report contain no
+`"copied"` tables — but the 2026-12-08 instruction explicitly asks not to
+assume that conclusion is exhaustive and to verify it live, the same
+discipline already applied successfully to Engine Functions and Stage 2
+(§25.13, §25.22). Doing so this round found it was NOT exhaustive for
+Transmission:
+
+- **Electrical** (top-level page, Battery Voltage, Battery Voltage /
+  Diagnostics): live-navigated and re-confirmed settings-only, matching
+  Garage's `nsp-electrical.json` transcription exactly, field for field.
+  No table found anywhere in this subtree — the earlier analytical
+  conclusion holds here.
+- **Transmission**: Garage's own `nsp-transmission.json` transcribed only
+  the ONE top-level "Transmission" settings page (Drive Type, Transmission
+  Type, a list of `Function: …` enable toggles). It never walked into any
+  of those functions' own child pages — and five of them (Transmission
+  Control, Line Pressure Control, Accumulator Back-Pressure Control,
+  Torque Converter, Paddle Shift Inputs) turn out to have real child pages
+  once opened live, the same "a disabled/unexplored function subtree can
+  still hold real data" pattern already established for Boost Control,
+  Fuel Pump, Main Limiter, etc. (§25.14/§25.20) — applied here to an
+  entire tree Garage simply never opened, not just a captured-but-disabled
+  page. **Five genuine, previously-uncaptured calibration tables were
+  found and captured live**, all under "Transmission Control" (itself a
+  `Function:` toggle, off on this car — FP Miata likely being a manual
+  gearbox, consistent with "Transmission Type" and the "Auto Mode"/
+  "RPM Shift Point" naming):
+  - `Transmission Control Auto Mode Shift Points` (6×16: 6 shift pairs ×
+    16 Engine Demand % breakpoints)
+  - `Transmission Control RPM Shift Point` (3×1: 3 shift pairs, no column
+    axis — a single-column table, the column-axis analogue of the
+    already-known "single-row tables omit AxisChannel1" pattern)
+  - `Transmission Control Shift Inhibit` (1×2)
+  - `Transmission Control Shift Duration` (6×7)
+  - `Transmission Control Flat Shift Link Delay` (6×7)
+
+  All five captured via the now-focus-verified `Capture-NspTable.ps1`
+  (§25.26), added to `local/haltech-nsp/fp-miata/fp-miata.nsp-axis-table-
+  copies.json`, and deliberately left UNMAPPED in `name_map` — exactly the
+  Stage 2 discovery's own methodology (§25.22) — since Garage genuinely
+  has no transcription of them to compare against. FP Miata's own
+  reconciliation total rises accordingly: **3 → 8 no-ground-truth tables**
+  (T20's threshold and comment updated to match); confirmed count (41) and
+  mismatch count (0) are both unaffected, since nothing about the existing
+  47 tables changed.
+  - `Line Pressure Control`, `Accumulator Back-Pressure Control`, `Torque
+    Converter` and `Paddle Shift Inputs` themselves are settings-only (no
+    table) and were captured as new scalar-page evidence instead — added
+    to `local/haltech-nsp/fp-miata/fp-miata.nsp-scalar-pages.json`
+    alongside the pre-existing Sensors-overview page. (T19 updated to
+    scope its Sensors-overview-specific assertions to that one page's own
+    item ids, since the manifest now holds pages with mixed Edit/ComboBox/
+    CheckBox kinds, not only the all-CheckBox overview it originally
+    tested against.)
+- **CAN**: Haltech CAN System, I/O Expander Box A, Single Wideband Box
+  live-checked — all settings/device-enable only (Single Wideband Box is a
+  single "Disable Device" button and nothing else), matching Garage's
+  `nsp-can-system.json` transcription; no table found. The earlier
+  analytical conclusion holds here too.
+- **Remaining Sensors**: two of the four Transmission-area sensor slots
+  (Transmission Line Pressure — "No Calibration Required"; Transmission
+  Input RPM Sensor — one scalar field, "Number of Teeth") and one
+  previously-unseen page outside the Sensors overview checklist itself
+  (Sensors / Electrical Load Switch — one ComboBox field, "Input Mode")
+  were live-checked and captured as new scalar-page evidence; none holds a
+  table.
+
+**Net effect**: Garage's "no copied tables in these subtrees" conclusion
+is now independently confirmed, not merely assumed, for Electrical/CAN/the
+checked Sensors slots — and is corrected, not merely re-confirmed, for
+Transmission, where real new evidence existed that neither Garage's
+transcription nor this project's own earlier analytical pass (§25.14) had
+found. This is the outcome the instruction's "don't assume Garage's
+inventory is exhaustive" discipline exists to catch.
+
+### 25.28 Composite-control findings this round (priority 4 continuation)
+
+Beyond the ListBox labelling fix (§25.25), three further composite-control
+shapes were found and documented this round, none yet given its own
+adapter (recorded as investigation findings, consistent with how the
+Lambda Corrections CheckBox-fidelity limitation was handled rather than
+immediately built around):
+
+- **Condition-builder pages** (`Transmission - Transmission Control -
+  Shift to First`, `Spool-up Gear`): a dynamic "Number Of Conditions"
+  ComboBox controls how many condition rows exist, each row holding a
+  channel-select button (`Select` → a per-row `SelectedChannel.Name`
+  display), a comparison-operator ComboBox ("Equal To"/"Greater Than"/…),
+  a value field, and an "And"/"Or" combiner before the next row. Running
+  the existing `Capture-NspScalarPage.ps1` against one of these pages
+  (as a diagnostic, not claimed as a real capture) surfaced the exact
+  field-label-attribution problem priority 4 asks about: every row's
+  comparison-operator ComboBox shares the SAME generic label ("is"), so a
+  flat field list cannot tell which condition a given "is" belongs to
+  without also knowing row order — and the per-row numeric value field and
+  channel-select control were not captured at all (no recognized, non-empty
+  Name reached by the existing Edit/ComboBox/CheckBox walk). A real,
+  reported gap, not papered over: extending capture to these pages would
+  need to walk rows by position (mirroring the ListBox fix's own
+  position-based approach) rather than by Name alone.
+- **Grid-of-ComboBoxes pages** (`Transmission - Transmission Control -
+  Outputs For Gear`): a 2-row (Output 1/Output 2) × 10-column (Park,
+  Reverse, Neutral, 1st–8th Gear) matrix of independent ComboBoxes, all
+  "Off" on this car. Structurally a table of enum values, not of numbers —
+  neither the table adapter (clipboard-copy only) nor the scalar-page
+  adapter (treats ComboBoxes as a flat list, no row/column structure) is a
+  correct fit as-is.
+- **Button-triggered calibration controls** (`Transmission - Paddle Shift
+  Inputs`' two "Calibrate" buttons, next to Up-shift/Down-shift Request
+  Voltage fields): a control type with no value to read at all — it
+  triggers a live, non-offline calibration action in the real ECU connection
+  case, which is out of this project's offline-only scope by definition,
+  not a capture gap.
+
+None of these three were force-fit into the existing scalar-page capture;
+each is recorded here as a genuinely different composite-control shape,
+for a future round (or the Antigravity/REA investigation, §25.24, which
+could resolve the condition-builder channel-ID question directly from
+`NSP.dll` rather than needing UI Automation to walk it at all).
+
+### 25.29 Measurement categories, kept separate (2026-12-08 instruction, priority 5)
+
+The instruction asks to "preserve separate measurements of captured,
+corroborated, exactly verified, inconclusive and unverified information."
+These five terms already correspond to distinct, existing mechanisms in
+this project — this section makes the mapping explicit so the terms are
+never blurred together in a report or a reader's head:
+
+| Term | What it means here | Where it lives in code |
+|---|---|---|
+| **Captured** | Extracted from NSP into a canonical item at all, independent of whether it has been compared to anything yet. | Any `CanonicalItem` an adapter's `extract()`/`run()` produces; `envelope.py`'s `extractionStatus` (`complete`/`partial`) measures captured-vs-expected coverage, nothing about correctness. |
+| **Corroborated** | Captured AND found consistent with a second, independent source, but via an inferred ratio/shape match, not a byte-for-byte proof. | `tools/reconcile_garage_evidence.py`'s `CONFIRMED` list: identical cell-grid shape plus a single consistent implied `divide_by` (or a known affine `convert`, or an exact-rounded round-trip) against Garage's own hand transcription. This is the right word for FP Miata's 41 "confirmed" tables — strong agreement, not cryptographic proof. |
+| **Exactly verified** | Captured AND checked cell-for-cell against an independent BINARY ground truth, not a second person's transcription. | `adef/adapters/haltech_nsp_adapter.py`'s own `verification` block: cell-for-cell against the car's unlocked `map.xml` (Maserati only — FP Miata has no unlocked map, so NOTHING on this car can reach this tier; its 41 "confirmed" tables are corroborated, never claimed as exactly verified). Conflating these two words for FP Miata would overstate its evidence. |
+| **Inconclusive** | Captured, compared, and the comparison itself cannot distinguish "same table" from "different table" — typically because the table is all-zero on both independent sources, so no ratio/shape test is possible. | `reconcile_garage_evidence.py`'s `INCONCLUSIVE` list (FP Miata: 3, all genuinely all-zero on both sides, §25.17/§25.23) — a structural limit of the method, not a failure to look. |
+| **Unverified** | Captured, but no comparison was attempted at all — typically because no ground truth exists to compare against. | `reconcile_garage_evidence.py`'s `NO_GROUND_TRUTH` list (FP Miata: 8 after this round — the 3 Stage 2 tables §25.22 plus the 5 Transmission tables §25.27) and `PATH_ONLY` (a name/path resolved via the legacy `.nsptables` file but no independent cell data exists to compare, 0 for FP Miata this round, 1 for Maserati, §25.5). Distinct from `INCONCLUSIVE`: these were never actually checked against anything, not checked-and-undecidable. |
+
+(A sixth category, `MISMATCH`, exists in the same script and is
+deliberately not in the instruction's list: it means a captured table was
+compared and DISAGREED — not a measurement-completeness category but an
+active red flag. FP Miata and Maserati both currently report 0.)
+
 ## 26. Reproduce
 
 ```

@@ -1,0 +1,22 @@
+{
+  "format": "haltech_nsp_listbox_snapshot",
+  "page": "Synthetic Datalog",
+  "groups": [
+    {
+      "label": "Available Channels",
+      "labelMethod": "position",
+      "x": 100,
+      "count": 5,
+      "countLabel": null,
+      "items": ["Synthetic RPM", "Synthetic Throttle Position", "Synthetic Coolant Temperature", "Synthetic Battery Voltage", "Synthetic Ignition Angle"]
+    },
+    {
+      "label": "Channels in Group 1",
+      "labelMethod": "position",
+      "x": 400,
+      "count": 3,
+      "countLabel": "3 / 20 Channels",
+      "items": ["Synthetic RPM", "Synthetic Throttle Position", "Synthetic Coolant Temperature"]
+    }
+  ]
+}
