@@ -890,11 +890,13 @@ def t17_garage_evidence_reconciliation():
     # 21 from the original Fuel Tuning-scoped reconciliation (E2.3 round 3),
     # 12 more from E2.4's extension into Ignition Tuning and Engine
     # Configuration, 10 more from Engine Functions' Idle Control and Main
-    # Limiter, 3 more from Vehicle Functions' Launch Control - zero
+    # Limiter, 3 more from Vehicle Functions' Launch Control, 4 more from
+    # Transmission's Flat Shift (1 true table + 3 settings-scalar readings,
+    # all reusing nsp-functions.json's existing "func" source) - zero
     # mismatches, and Base Ignition Angle's true path corrected to Ignition
     # Tuning - NOT Fuel Tuning, contrary to this project's own earlier
     # (E2.3 continuation round 2) coverage inventory.
-    ok = (n_mismatch == 0 and n_confirmed >= 46 and base_ign_path == "Ignition Tuning / Base")
+    ok = (n_mismatch == 0 and n_confirmed >= 50 and base_ign_path == "Ignition Tuning / Base")
     report("T17", "Garage-evidence reconciliation: ADEF's captured tables "
                   "agree with Garage's own independent OLD-method evidence "
                   "(shape + implied divide_by, not name alone)",

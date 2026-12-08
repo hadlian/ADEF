@@ -1763,7 +1763,68 @@ path_only/no_ground_truth counts unchanged. **T17**'s threshold moved from
 `≥43` to `≥46`. **28/28 tests pass**; T2 confirms zero source files
 changed.
 
-## 22. Reproduce
+## 22. E2.4 continued — Electrical subtree
+
+Garage's own Maserati evidence documents no tables anywhere under
+`Electrical` — this subtree is scalar settings only, so no new Garage
+source file or `reconcile_garage_evidence.py` extension was needed here.
+
+Captured: the `Electrical` overview page (12 power/lights/body-control
+toggles, via `Capture-NspScalarPage.ps1`); `Battery Voltage` (2 fields);
+`Battery Voltage - Diagnostics` (6 fields). All three registered into
+`maserati.nsp-scalar-pages.json`. No tables exist in this subtree to copy,
+so `maserati.nsp-axis-table-copies.json` is unchanged by this section.
+
+No independent Garage cross-check was attempted for the Electrical
+scalars themselves (Garage's own Maserati sources do not transcribe this
+subtree at all) — these three pages are captured evidence, not yet
+reconciled against a second source. **28/28 tests pass**; T2 confirms
+zero source files changed.
+
+## 23. E2.4 continued — Transmission subtree
+
+Captured: the `Transmission` overview page (14 fields); the `Flat Shift`
+function's own group settings (12 fields, read via
+`Capture-NspScalarPage.ps1`); its 4 child tables — `Cut Percentage`,
+`Ignition Retard` and `Recovery Time` (each a conceptually-scalar single
+value rendered in NSP's table-grid control, the same pattern as §21's
+Launch Control End RPM — `-ExpectedAxis1Count 0 -ExpectedAxis2Count 0`,
+with one axis-count correction needed per table before the right shape was
+guessed), and `Torque Reduction Time` (a true 3×5 table, RPM × Manifold
+Pressure).
+
+Like Idle Control and Main Limiter (§20), `Flat Shift` is itself an F4
+function documented in Garage's `nsp-functions.json`, under
+`Transmission / Flat Shift` — the same source already loaded for those two
+subtrees, so no new Garage source file was needed. Unlike Idle Control and
+Main Limiter, Garage recorded three of this page's four values as
+`settings` scalars (`Cut Percentage: "100.0 %"`, `Ignition Retard: "0.0 °"`,
+`Recovery Time: "0 ms"`) rather than `tables` entries — `reconcile_garage_evidence.py` previously had no way to read a `"func"`
+page's `settings` dict (only its `tables`); a new `_garage_pages_from_functions()` helper and a `"func"` entry in `SETTINGS_SOURCE_PAGES` fixed
+this by exposing the same `nsp-functions.json` pages through the existing
+`settings_scalar` reconciliation path (already used for Derivative Filter,
+the Ignition Tuning Generic pages and Launch Control's End RPM). `Torque
+Reduction Time` reuses the pre-existing `"func"`/`garage_functions` table
+path unchanged.
+
+Reconciliation after this addition: **50 CONFIRMED** (46 carried over from
+§21, plus all 4 of Flat Shift's — Cut Percentage's raw 1000 against
+Garage's 100.0% implies a clean divide_by of 10; Ignition Retard and
+Recovery Time both confirm as exact zero/zero matches; Torque Reduction
+Time's 15 cells all read 500 on both sides, divide_by 1), still **0
+MISMATCH**, inconclusive/path_only/no_ground_truth counts unchanged.
+**T17**'s threshold moved from `≥46` to `≥50`. **28/28 tests pass**; T2
+confirms zero source files changed.
+
+One UI quirk observed but not investigated further: NSP showed a small red
+error-style marker next to the `Flat Shift` group's `Conditional Trigger`
+and `Flat Shift Input Enable` rows (both themselves read "off" and greyed,
+consistent with this vehicle's Trigger Options). It did not block the
+capture, did not appear on re-screenshot after dismissing it, and is noted
+here as an open question rather than explained — see
+`ENGINEERING_BACKLOG.md`.
+
+## 24. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF

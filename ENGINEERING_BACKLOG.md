@@ -213,18 +213,31 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   confirm page identity on these pages that doesn't depend on which
   control happens to have focus (e.g. reading the tree's own selected-item
   state instead of the content panel, if that ever becomes addressable).
-- **E2.4's remaining prioritised subtrees are not yet started**: Vehicle
-  Functions, Electrical, Transmission, the remaining configuration/CAN
-  pages (Haltech CAN System, OBDII CAN System, the newly-discovered
-  top-level Generics subtree, Datalog, Vehicle Information), and a
-  dedicated sweep for further disabled/hidden functions beyond the ones
-  already found incidentally. Engine Functions' own hidden Generic Idle Up
-  1-4 pages are now captured (REPORT.md §20.1, all confirmed off); the
-  earlier-suspected Boost Control/Corrections Generic pages turned out not
-  to exist on this vehicle at all - Boost Control itself is absent from the
-  live nav tree entirely, consistent with every Boost/Turbo-group sensor
-  reading Off on the Sensors overview page (§19.1) - so that specific
-  concern is resolved, not merely deferred.
+- **E2.4's remaining prioritised subtrees are not yet started**: the
+  remaining configuration/CAN pages (Haltech CAN System, OBDII CAN System,
+  the newly-discovered top-level Generics subtree, Datalog, Vehicle
+  Information), and a dedicated sweep for further disabled/hidden
+  functions beyond the ones already found incidentally. Vehicle Functions
+  (REPORT.md §21), Electrical (§22) and Transmission (§23) are now all
+  captured. Engine Functions' own hidden Generic Idle Up 1-4 pages are now
+  captured (REPORT.md §20.1, all confirmed off); the earlier-suspected
+  Boost Control/Corrections Generic pages turned out not to exist on this
+  vehicle at all - Boost Control itself is absent from the live nav tree
+  entirely, consistent with every Boost/Turbo-group sensor reading Off on
+  the Sensors overview page (§19.1) - so that specific concern is resolved,
+  not merely deferred.
+- **Electrical's own scalar pages have no independent Garage cross-check**
+  (REPORT.md §22): Garage's Maserati evidence documents no tables at all
+  under this subtree, and its scalar settings were not transcribed either
+  - the three captured pages (overview, Battery Voltage, Battery Voltage -
+  Diagnostics) are evidence, not yet reconciled against a second source.
+- **An unexplained red error-style marker appeared next to Transmission -
+  Flat Shift's `Conditional Trigger` and `Flat Shift Input Enable` rows**
+  (REPORT.md §23) - both rows themselves read "off"/greyed, consistent
+  with this vehicle's configuration, and the marker did not block the
+  capture or reappear on a fresh screenshot. Not investigated further; a
+  real fix would need to reproduce it deliberately and read whatever
+  tooltip or status text NSP attaches to it.
 - **Engine Functions' `Decel` has no Garage evidence to reconcile against**
   (REPORT.md §20.2): unlike every other function captured in this subtree,
   `Decel` does not appear anywhere in Garage's F4 function list by name

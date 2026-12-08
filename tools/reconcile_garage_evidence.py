@@ -96,6 +96,18 @@ def _garage_tables_from_functions(path: pathlib.Path) -> dict:
     return out
 
 
+def _garage_pages_from_functions(path: pathlib.Path) -> list:
+    """Same source as _garage_tables_from_functions above, but returns the
+    raw 'page' dicts themselves (nsp_path + settings + tables), so a
+    function page's own 'settings' scalars (e.g. Flat Shift's Cut
+    Percentage/Ignition Retard/Recovery Time) can be read the same way
+    fuel/ignition/engconf/vehiclefn pages already are, via
+    _garage_settings_scalar."""
+    d = _load_json(path)
+    funcs = d["columns"]["col1"] + d["columns"]["col2"]
+    return [f["page"] for f in funcs if f.get("page")]
+
+
 def _garage_settings_scalar(pages: list, nsp_path: str, key: str) -> float:
     """Finds one page by its exact nsp_path and reads a single named
     'settings' value (e.g. '0.0 % (one cell; copied; limits ...)'),
@@ -177,9 +189,10 @@ def main():
     garage_engconf = _garage_tables_from_pages(engconf["pages"], "Engine Configuration")
     vehiclefn = _load_json(CAR / "source" / "nsp-vehicle-functions.json")
     garage_vehiclefn = _garage_tables_from_pages(vehiclefn["pages"], "Vehicle Functions")
+    func_pages = _garage_pages_from_functions(CAR / "source" / "nsp-functions.json")
     SETTINGS_SOURCE_PAGES = {
         "fuel": fuel["pages"], "ignition": ignition["pages"], "engconf": engconf["pages"],
-        "vehiclefn": vehiclefn["pages"],
+        "vehiclefn": vehiclefn["pages"], "func": func_pages,
     }
 
     manifest = _load_json(LOCAL_MANIFEST)
@@ -300,6 +313,26 @@ def main():
         "Vehicle Functions - Launch Control - End RPM": (
             "settings_scalar",
             ("vehiclefn", "Vehicle Functions / Launch Control / End RPM", "Launch Control End RPM"),
+        ),
+        # E2.4 additions: Transmission - Flat Shift, another F4 function
+        # page (nsp-functions.json), same source as Idle Control/Main
+        # Limiter above. Torque Reduction Time is a true table there
+        # (reused via the existing "func" kind/garage_functions dict); Cut
+        # Percentage, Ignition Retard and Recovery Time are single-value
+        # 'settings' entries on that same page, read via the new
+        # func_pages/"func" SETTINGS_SOURCE_PAGES entry above.
+        "Transmission - Flat Shift - Torque Reduction Time": ("func", "Flat Shift Torque Reduction Time"),
+        "Transmission - Flat Shift - Cut Percentage": (
+            "settings_scalar",
+            ("func", "Transmission / Flat Shift", "Cut Percentage"),
+        ),
+        "Transmission - Flat Shift - Ignition Retard": (
+            "settings_scalar",
+            ("func", "Transmission / Flat Shift", "Ignition Retard"),
+        ),
+        "Transmission - Flat Shift - Recovery Time": (
+            "settings_scalar",
+            ("func", "Transmission / Flat Shift", "Recovery Time"),
         ),
     }
 
