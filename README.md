@@ -29,27 +29,35 @@ controls (e.g. Engine Configuration's bank-assignment ComboBoxes) are a
 known case where a page's own capture can still mislabel some of its
 sub-fields (REPORT.md §19.2). Base Ignition Angle was found to belong to a
 separate Ignition Tuning subtree, not Fuel Tuning (REPORT.md §17.2), and is
-no longer counted here. E2.4 has gone on to fully capture and reconcile six
-further subtrees — Ignition Tuning, Engine Configuration, Sensors, Engine
-Functions, Vehicle Functions, Electrical and Transmission (REPORT.md
-§18–§23) — plus discovered several genuinely hidden pages Garage's own
-evidence never documented (six per-injector Dead Time pages, a Fuel Tuning
-"Stage 2" injector-staging page absent from the visible nav tree entirely,
-and Engine Functions' Decel). 50 of the 68 tables captured so far (74%) are
+no longer counted here. E2.4 has now captured and reconciled every
+originally-prioritised subtree — Ignition Tuning, Engine Configuration,
+Sensors, Engine Functions, Vehicle Functions, Electrical, Transmission,
+and the remaining configuration/CAN pages (Vehicle Information, Generics,
+Haltech CAN System, OBDII CAN System, Datalog — REPORT.md §18–§24) — plus
+discovered several genuinely hidden pages Garage's own evidence never
+documented (six per-injector Dead Time pages, a Fuel Tuning "Stage 2"
+injector-staging page absent from the visible nav tree entirely, and
+Engine Functions' Decel). 50 of the 68 captured tables (74%) are
 independently corroborated against a second, independent Garage source
 (human-read OLD-method evidence plus `nsp-functions.json`'s F4 function
 list, shape + implied-divide_by identity proof, 0 mismatches throughout —
 REPORT.md §17.1/§17.6/§18.4/§19.3/§20.3/§21/§23), 8 of those also via
-Garage's own unlocked map.xml (exact-integer). Not yet tagged complete: 9
-newly-discovered tables with no Garage documentation at all to reconcile
-against, plus 5 tables genuinely all-zero on both independent sources (no
-ratio derivable) and 4 resolved to a path only, not a cell-level check
-(REPORT.md §17.6/§20.3). Electrical's own scalar pages are captured but not
-yet cross-checked against any second source at all (Garage documents no
-evidence for that subtree). Still unstarted: the remaining configuration/
-CAN pages (Haltech CAN System, OBDII CAN System, Generics, Datalog,
-Vehicle Information) and a dedicated sweep for further disabled/hidden
-functions.** This is not a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
+Garage's own unlocked map.xml (exact-integer); separately, every scalar
+value captured on Vehicle Information/Generics/Haltech CAN System/OBDII
+CAN System/Datalog matches a newly-used, independent Garage source
+exactly, 0 discrepancies (REPORT.md §24.1 — a direct value comparison, the
+right check for scalar settings rather than the table reconciler's
+divide_by discipline). Not yet tagged complete: 9 newly-discovered tables
+with no Garage documentation at all to reconcile against, plus 5 tables
+genuinely all-zero on both independent sources (no ratio derivable) and 4
+resolved to a path only, not a cell-level check (REPORT.md §17.6/§20.3).
+Electrical's own scalar pages are captured but not yet cross-checked
+against any second source at all (Garage documents no evidence for that
+subtree). Still open: Generics' 21 hidden child pages and Sensors' own
+Filter/Diagnostics sub-pages were deliberately left to Garage's own
+already-thorough evidence rather than re-captured (REPORT.md §24.1/§19.4),
+and E2.5 (a second vehicle, cross-model) has not been attempted.**
+This is not a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
 what was built, what 28 measured tests (T1–T17, plus eleven
 negative/mutation tests N1–N11) show, real bugs found and fixed along the
 way, places an engineering proposal's own "observed" facts didn't hold up

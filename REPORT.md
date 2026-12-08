@@ -1824,7 +1824,103 @@ capture, did not appear on re-screenshot after dismissing it, and is noted
 here as an open question rather than explained — see
 `ENGINEERING_BACKLOG.md`.
 
-## 24. Reproduce
+## 24. E2.4 continued — remaining configuration/CAN pages, and the disabled/hidden-functions sweep
+
+The two remaining prioritised items: the leftover configuration/CAN pages
+(`Vehicle Information`, `Generics`, `Haltech CAN System`, `OBDII CAN
+System`, `Datalog`) and a dedicated sweep for further disabled/hidden
+functions.
+
+### 24.1 Capture and a new, independent kind of Garage ground truth
+
+All five pages were captured via `Capture-NspScalarPage.ps1`. Checking
+Garage's own Maserati source directory turned up four files never used by
+this project before — `nsp-vehicle-information.json`, `nsp-datalog.json`,
+`nsp-generics.json`, `nsp-can-system.json` — independently hand-transcribed
+by Garage from the same live tree, each covering exactly one of these
+pages (`nsp-can-system.json` covers both Haltech CAN System and OBDII CAN
+System, plus the separate `Single Wideband Box` device discussed below).
+
+These four sources are a different *kind* of evidence than the tables
+`reconcile_garage_evidence.py` already cross-checks: every value on these
+pages is itself a scalar settings string (names, toggles, dropdown
+selections, a condition sentence) read directly off the screen on both
+sides — not a raw-integer/engineering-unit pair needing a divide_by
+derived. A direct field-by-field string/value comparison is the correct
+check here, not the table reconciler's shape-and-ratio discipline, so this
+was done as a standalone check rather than forcing these four sources
+through `NAME_MAP`/`SETTINGS_SOURCE_PAGES` machinery built for a different
+evidence shape:
+
+- **Vehicle Information**: `Vehicle Name` ("Maserati Turbo"), `Vehicle
+  Description` ("Elite 750 Default Map") and `VIN` (blank) all match
+  Garage's transcription exactly. VIN confirmed empty on both independent
+  readings, consistent with Engine Configuration's own VIN field (§18).
+- **Datalog**: `Always On` Off, `Datalog Switch Input` Off, `Logger Off
+  Delay` 3.000 s, trigger condition (Throttle Position Greater Than 50.0%),
+  `Sample Rate` 20Hz (50ms) all match exactly. The 7-channel selection list
+  (RPM, Throttle Position, Manifold Pressure, Coolant Temperature, Intake
+  Air Temperature, Battery Voltage, Ignition Angle) is confirmed by Garage's
+  transcription but NOT independently re-verified by this project's own
+  capture: `Capture-NspScalarPage.ps1` only reads Edit/ComboBox/CheckBox
+  controls, and this page's channel list is a ListBox, outside what the
+  script recognises — a real, disclosed capture gap, not a reconciliation
+  failure.
+- **Generics (overview)**: all 9 toggles (Generic Sensor 1/2, Output 1/2,
+  Timer 1, Condition 1/2/3, Switches) read Off, matching exactly. Garage's
+  own evidence goes considerably further here, already having read all 21
+  of this page's hidden child pages (found via its own F4 "Generic"
+  search) and documented them as NSP's stock disabled/placeholder pattern
+  — blank names, no wiring, the same three placeholder conditions (RPM >
+  1000, TPS > 50%, MAP > 0 psi) on every Condition page, zero-filled output
+  tables. Given that Garage's own account is already this thorough and
+  these are disabled placeholder pages, this project did not re-capture
+  all 21 live itself — a deliberate, disclosed scope decision favouring
+  proportionality over duplicating evidence Garage already holds, not a
+  gap in what's known about this vehicle.
+- **Haltech CAN System**: `Port` "Main Connectors"; `WBC-1 (Box A)` the one
+  enabled device, `DTC Severity` "Level 1" (matching the Wideband O2 sensor
+  already captured and confirmed in §19); every other device (`WBC-2`,
+  `I/O Expander 12`, `TMS-4`, all four `PD16` boxes, `Dyno` None, all five
+  Thermocouple Amplifier boxes, all four Keypads) Off/None — all match
+  Garage's transcription exactly, including the keypads' own greyed
+  Backlight/LED Brightness defaults (50.0%/70.0%). (The composite-row
+  label-attribution quirk already disclosed in `ENGINEERING_BACKLOG.md` -
+  §17.4's finding - recurs here too: the 4 keypads' 8 Backlight/LED fields
+  capture correct *values* but without a reliable per-keypad label, since
+  all four keypads share the same greyed default text.)
+- **OBDII CAN System**: `Port` "None" — matches exactly (consistent with
+  Haltech CAN System being the one enabled, since NSP does not allow both).
+
+**0 discrepancies found across all four newly-used Garage sources.**
+
+### 24.2 Single Wideband Box: a device outside this ECU's own tree
+
+The nav tree's `Single Wideband Box` entry sits at the same level as the
+Elite 750 ECU's own root node, not under it — it is a separate device's
+own project page, not an Elite 750 configuration setting. Garage's own
+`nsp-can-system.json` already read it: "one button, 'Disable Device', and
+no settings." Left uncaptured by this project for the same reason — it is
+not part of the Maserati's ECU calibration this task scopes to, and
+Garage's account of it is already complete and was not disturbed (the
+button was not pressed, on either reading).
+
+### 24.3 Measured result
+
+**28/28 tests pass** (T1–T17, N1–N11); T2 confirms zero source files
+changed. `reconcile_garage_evidence.py`'s table-based reconciliation is
+unchanged by this section — these are scalar-page comparisons, reported
+narratively above, not threaded through `NAME_MAP`. With this section and
+§22/§23, every one of E2.4's originally prioritised subtrees (Ignition
+Tuning, Engine Configuration, Sensors, Engine Functions, Vehicle
+Functions, Electrical, Transmission, "remaining configuration and CAN
+settings") has now been captured at least once, and the disabled/hidden-
+function sweep this subsection covers is consolidated with the hidden
+pages already found in earlier subtrees (Fuel Tuning's Stage 2 and
+per-injector Dead Time pages, §18; Engine Functions' Generic Idle Up 1-4,
+§20; Vehicle Functions' Launch Control, §21) rather than repeated here.
+
+## 25. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF

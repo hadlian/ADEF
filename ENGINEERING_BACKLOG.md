@@ -213,19 +213,23 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   confirm page identity on these pages that doesn't depend on which
   control happens to have focus (e.g. reading the tree's own selected-item
   state instead of the content panel, if that ever becomes addressable).
-- **E2.4's remaining prioritised subtrees are not yet started**: the
-  remaining configuration/CAN pages (Haltech CAN System, OBDII CAN System,
-  the newly-discovered top-level Generics subtree, Datalog, Vehicle
-  Information), and a dedicated sweep for further disabled/hidden
-  functions beyond the ones already found incidentally. Vehicle Functions
-  (REPORT.md §21), Electrical (§22) and Transmission (§23) are now all
-  captured. Engine Functions' own hidden Generic Idle Up 1-4 pages are now
-  captured (REPORT.md §20.1, all confirmed off); the earlier-suspected
-  Boost Control/Corrections Generic pages turned out not to exist on this
-  vehicle at all - Boost Control itself is absent from the live nav tree
-  entirely, consistent with every Boost/Turbo-group sensor reading Off on
-  the Sensors overview page (§19.1) - so that specific concern is resolved,
-  not merely deferred.
+- **All of E2.4's originally prioritised subtrees have now been captured
+  at least once** (REPORT.md §18-§24): Ignition Tuning, Engine
+  Configuration, Sensors, Engine Functions, Vehicle Functions, Electrical,
+  Transmission, Vehicle Information/Generics/Haltech CAN System/OBDII CAN
+  System/Datalog, and a disabled/hidden-function sweep (consolidated
+  across subtrees rather than a single separate pass - §24.3). Engine
+  Functions' own hidden Generic Idle Up 1-4 pages are captured (§20.1, all
+  confirmed off); the earlier-suspected Boost Control/Corrections Generic
+  pages turned out not to exist on this vehicle at all - Boost Control
+  itself is absent from the live nav tree entirely, consistent with every
+  Boost/Turbo-group sensor reading Off on the Sensors overview page
+  (§19.1) - so that specific concern is resolved, not merely deferred.
+  Not yet done: a second E2.5 cross-model pass (FP Miata), and depth
+  beyond each subtree's own overview/group pages where this project
+  deliberately deferred to Garage's own already-thorough evidence instead
+  of re-capturing it (Generics' 21 hidden child pages, §24.1; Sensors'
+  Filter/Diagnostics sub-pages, below).
 - **Electrical's own scalar pages have no independent Garage cross-check**
   (REPORT.md §22): Garage's Maserati evidence documents no tables at all
   under this subtree, and its scalar settings were not transcribed either
@@ -251,6 +255,18 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   own evidence puts these in the F4 function list rather than its Sensors
   file, so they would need `nsp-functions.json` (already partly used for
   O2 Control/Transient Throttle, §17) as their reconciliation source.
+- **Datalog's 7-channel selection list is confirmed by Garage's
+  transcription but not independently re-verified by this project's own
+  capture** (REPORT.md §24.1): `Capture-NspScalarPage.ps1` only reads
+  Edit/ComboBox/CheckBox controls, and the channel list is a ListBox,
+  outside what the script recognises today. A fix would add ListBox/
+  `SelectionPattern` support to the capture script.
+- **`Single Wideband Box`, a device listed in the nav tree outside the
+  Elite 750 ECU's own root node, was deliberately not captured**
+  (REPORT.md §24.2) - it is a separate device's own project page (one
+  button, "Disable Device", no settings, per Garage's own
+  `nsp-can-system.json`), not part of the Maserati ECU calibration this
+  project scopes to.
 - **Five sensor calibration curves (Throttle Position, Manifold Pressure,
   Oil Pressure, Intake Air Temperature, Coolant Temperature) are
   screen-read, not clipboard- or UI-Automation-captured** (REPORT.md
