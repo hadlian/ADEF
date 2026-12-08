@@ -1733,7 +1733,37 @@ remaining F4-documented entries that live under other subtrees by
 §19) are not re-captured here. No further navigation automation work was
 attempted this round.
 
-## 21. Reproduce
+## 21. E2.4 continued — Vehicle Functions subtree
+
+Garage's own `nsp-vehicle-functions.json` documents this subtree as
+entirely off for this vehicle: "Every one is off. The tree hides the pages
+of functions that are off; typing a name in the F4 search box shows them,
+greyed." This round's live capture confirms the same thing independently:
+the `Vehicle Functions` overview page's 12 road/dash/motorsport toggles
+were captured via `Capture-NspScalarPage.ps1` and **all 12 read Off**,
+matching Garage's own account exactly.
+
+`Launch Control` (the one function Garage itself went on to read via the
+search box, specifically because it's otherwise hidden) was captured the
+same way here: its own group settings (13 fields, greyed/disabled), its
+`Fuel Correction` and `Ignition Advance` tables (both 7×8, RPM × Fuel-Load
+axes), its `End RPM` page (captured as a 1×1 table — `Capture-
+NspScalarPage.ps1` fails on this one with exit 3, since the field is
+greyed with no addressable Edit control in this disabled state, a milder
+variant of the scalar-rendered-as-table pattern seen since §16), and its
+`Wiring` page (1 field). All three of Launch Control's tables cross-check
+exactly against Garage's own `nsp-vehicle-functions.json` — **3 of 3
+confirmed, 0 mismatches** (the `End RPM` single value via the
+`settings_scalar` reconciliation path already built for Derivative Filter
+and the Ignition Tuning Generic pages in §18.4).
+
+Reconciliation after this addition: **46 CONFIRMED** (43 carried over from
+§20.3, plus Launch Control's 3), still **0 MISMATCH**, inconclusive/
+path_only/no_ground_truth counts unchanged. **T17**'s threshold moved from
+`≥43` to `≥46`. **28/28 tests pass**; T2 confirms zero source files
+changed.
+
+## 22. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF

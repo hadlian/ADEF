@@ -175,7 +175,12 @@ def main():
     garage_ignition = _garage_tables_from_pages(ignition["pages"], "Ignition Tuning")
     engconf = _load_json(CAR / "source" / "nsp-engine-config.json")
     garage_engconf = _garage_tables_from_pages(engconf["pages"], "Engine Configuration")
-    SETTINGS_SOURCE_PAGES = {"fuel": fuel["pages"], "ignition": ignition["pages"], "engconf": engconf["pages"]}
+    vehiclefn = _load_json(CAR / "source" / "nsp-vehicle-functions.json")
+    garage_vehiclefn = _garage_tables_from_pages(vehiclefn["pages"], "Vehicle Functions")
+    SETTINGS_SOURCE_PAGES = {
+        "fuel": fuel["pages"], "ignition": ignition["pages"], "engconf": engconf["pages"],
+        "vehiclefn": vehiclefn["pages"],
+    }
 
     manifest = _load_json(LOCAL_MANIFEST)
     base = LOCAL_MANIFEST.parent
@@ -285,6 +290,17 @@ def main():
         "Engine Functions - Idle Control - Derivative Gain": ("func", "Idle Control Derivative Gain"),
         "Engine Functions - Idle Control - Ign Corr": ("func", "Idle Control Ignition Correction"),
         "Engine Functions - Main Limiter - End RPM": ("func", "Main RPM Limiter End RPM"),
+        # E2.4 additions: Vehicle Functions - Launch Control, read entirely
+        # through the search box since the whole page is greyed/disabled on
+        # this vehicle (Vehicle Functions overview: every road/dash/
+        # motorsport function off) - cross-checked against
+        # nsp-vehicle-functions.json, which Garage read the same way.
+        "Vehicle Functions - Launch Control - Fuel Correction": ("vehiclefn", "Launch Control Fuel Correction"),
+        "Vehicle Functions - Launch Control - Ignition Advance": ("vehiclefn", "Launch Control Ignition"),
+        "Vehicle Functions - Launch Control - End RPM": (
+            "settings_scalar",
+            ("vehiclefn", "Vehicle Functions / Launch Control / End RPM", "Launch Control End RPM"),
+        ),
     }
 
     print(f"{'ADEF table':50s} {'Garage match':45s} {'shape':>10s}  verdict")
@@ -351,6 +367,7 @@ def main():
         gdict = {
             "fuel": garage_fuel, "func": garage_functions,
             "ignition": garage_ignition, "engconf": garage_engconf,
+            "vehiclefn": garage_vehiclefn,
         }[kind]
         g = gdict.get(garage_name)
         if g is None:

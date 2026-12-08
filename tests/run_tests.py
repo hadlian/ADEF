@@ -882,19 +882,19 @@ def t17_garage_evidence_reconciliation():
     n_confirmed = len(result["confirmed"])
     n_mismatch = len(result["mismatch"])
     base_ign_path = result["legacy_paths"].get("Base Ignition Angle")
-    # Pinned to what this round actually found (REPORT.md): at least 43
+    # Pinned to what this round actually found (REPORT.md): at least 46
     # tables independently confirmed (ratio-consistent or, where Garage's
     # own rounding precision dominates a small-magnitude table, an exact
     # rounded round-trip instead - CONFIRMED_VIA_ROUNDING, still counted as
     # confirmed here since it is a 100%, not approximate, per-cell match) -
     # 21 from the original Fuel Tuning-scoped reconciliation (E2.3 round 3),
     # 12 more from E2.4's extension into Ignition Tuning and Engine
-    # Configuration, 10 more from E2.4's further extension into Engine
-    # Functions' Idle Control and Main Limiter - zero mismatches, and Base
-    # Ignition Angle's true path corrected to Ignition Tuning - NOT Fuel
-    # Tuning, contrary to this project's own earlier (E2.3 continuation
-    # round 2) coverage inventory.
-    ok = (n_mismatch == 0 and n_confirmed >= 43 and base_ign_path == "Ignition Tuning / Base")
+    # Configuration, 10 more from Engine Functions' Idle Control and Main
+    # Limiter, 3 more from Vehicle Functions' Launch Control - zero
+    # mismatches, and Base Ignition Angle's true path corrected to Ignition
+    # Tuning - NOT Fuel Tuning, contrary to this project's own earlier
+    # (E2.3 continuation round 2) coverage inventory.
+    ok = (n_mismatch == 0 and n_confirmed >= 46 and base_ign_path == "Ignition Tuning / Base")
     report("T17", "Garage-evidence reconciliation: ADEF's captured tables "
                   "agree with Garage's own independent OLD-method evidence "
                   "(shape + implied divide_by, not name alone)",
