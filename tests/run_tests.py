@@ -882,21 +882,26 @@ def t17_garage_evidence_reconciliation():
     n_confirmed = len(result["confirmed"])
     n_mismatch = len(result["mismatch"])
     base_ign_path = result["legacy_paths"].get("Base Ignition Angle")
-    # Pinned to what this round actually found (REPORT.md): at least 46
-    # tables independently confirmed (ratio-consistent or, where Garage's
-    # own rounding precision dominates a small-magnitude table, an exact
-    # rounded round-trip instead - CONFIRMED_VIA_ROUNDING, still counted as
-    # confirmed here since it is a 100%, not approximate, per-cell match) -
-    # 21 from the original Fuel Tuning-scoped reconciliation (E2.3 round 3),
-    # 12 more from E2.4's extension into Ignition Tuning and Engine
-    # Configuration, 10 more from Engine Functions' Idle Control and Main
-    # Limiter, 3 more from Vehicle Functions' Launch Control, 4 more from
-    # Transmission's Flat Shift (1 true table + 3 settings-scalar readings,
-    # all reusing nsp-functions.json's existing "func" source) - zero
-    # mismatches, and Base Ignition Angle's true path corrected to Ignition
-    # Tuning - NOT Fuel Tuning, contrary to this project's own earlier
-    # (E2.3 continuation round 2) coverage inventory.
-    ok = (n_mismatch == 0 and n_confirmed >= 50 and base_ign_path == "Ignition Tuning / Base")
+    # Pinned to what this round actually found (REPORT.md): at least 53
+    # tables independently confirmed (ratio-consistent, an exact rounded
+    # round-trip where Garage's own rounding precision dominates a small-
+    # magnitude table, or - E2.5 - a known, already-established conversion
+    # function applied directly rather than a ratio fitted to these cells)
+    # - 50 from E2.3/E2.4 (see history below), plus 3 more from E2.5: Target
+    # Lambda/Base Fuel/Base Ignition Angle upgraded from PATH_ONLY once
+    # their legacy .nsptables entries turned out to carry a real cell-data
+    # file, not just a path (REPORT.md §25-era finding, generalized via
+    # table_known_conversion/kind "legacy" - §25.4/§25.5's own net of
+    # changes also gained this for free). History: 21 from the original
+    # Fuel Tuning-scoped reconciliation (E2.3 round 3), 12 more from E2.4's
+    # extension into Ignition Tuning and Engine Configuration, 10 more from
+    # Engine Functions' Idle Control and Main Limiter, 3 more from Vehicle
+    # Functions' Launch Control, 4 more from Transmission's Flat Shift (1
+    # true table + 3 settings-scalar readings) - zero mismatches throughout,
+    # and Base Ignition Angle's true path corrected to Ignition Tuning -
+    # NOT Fuel Tuning, contrary to this project's own earlier (E2.3
+    # continuation round 2) coverage inventory.
+    ok = (n_mismatch == 0 and n_confirmed >= 53 and base_ign_path == "Ignition Tuning / Base")
     report("T17", "Garage-evidence reconciliation: ADEF's captured tables "
                   "agree with Garage's own independent OLD-method evidence "
                   "(shape + implied divide_by, not name alone)",
@@ -1034,15 +1039,23 @@ def t20_fp_miata_garage_evidence_reconciliation():
     n_mismatch = len(result["mismatch"])
     n_no_gt = len(result["no_gt"])
     base_fuel_path = result["legacy_paths"].get("Base Fuel")
-    # Pinned to what this round actually found: all 11 captured tables
-    # accounted for - 8 confirmed (6 plain-ratio, 2 via
-    # table_known_conversion), 2 path-only (Base Fuel/Base Ignition Angle,
-    # the two NEW-method tables with no cell data in the legacy source,
-    # same as Maserati's equivalent two), 1 inconclusive
+    # Pinned to what this round actually found: all 23 captured tables
+    # accounted for - 22 confirmed (17 plain-ratio, 5 via
+    # table_known_conversion: Oil Pressure Minimum, Fuel Cranking,
+    # Transient Throttle Fuel Enrichment Rate, and - once fp-miata.
+    # nsptables' own legacy entries turned out to carry a real cell-data
+    # file, not just a path - Base Fuel and Base Ignition Angle too; see
+    # REPORT.md), 0 path-only, 1 inconclusive
     # (Transient Throttle Ignition Correction - genuinely all-zero on both
     # independent sources, the same table map-ids.json's own search could
-    # never locate at all), 0 mismatch, 0 no-ground-truth.
-    ok = (n_mismatch == 0 and n_no_gt == 0 and n_confirmed >= 8
+    # never locate at all), 0 mismatch, 0 no-ground-truth. E2.5's priority-1
+    # subtree sweep (REPORT.md §25.13) added the Fuel Tuning remainder
+    # (Post Start Correction, Transient Throttle Coolant Temp Corr, Stage 1
+    # Firing Angle BTDC/Dead Time), the whole Ignition Tuning tree
+    # (Cranking, Zero Demand, 3 Corrections), and two further Sensors
+    # tables this project's own earlier Sensors pass had missed (Coolant
+    # Temp Bias, Manifold Pressure Filter Scale/Derivative Filter).
+    ok = (n_mismatch == 0 and n_no_gt == 0 and n_confirmed >= 22
           and base_fuel_path == "Fuel Tuning / Base")
     report("T20", "FP Miata Garage-evidence reconciliation: ADEF's captured "
                   "tables agree with Garage's own independent evidence for "

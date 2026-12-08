@@ -88,22 +88,37 @@ REPORT.md keeps the history, this file doesn't need to.
   against what the new copy method can reach.
 - **E2.5 — FP Miata (Elite 1000, firmware 3.01.2), cross-model.** Under
   way (REPORT.md §25). Confirmed generalized with zero adapter code
-  change: 11 axis tables + a 74-field scalar page captured and processed
+  change: 23 axis tables + a 74-field scalar page captured and processed
   through the same `adef/run_slice.py`/adapters as Maserati, shape
   agreement and (where a conversion rule is already independently known)
   cell-level agreement confirmed against this car's own Garage evidence
-  (8 confirmed, 2 path-only, 1 inconclusive, 0 mismatch — §25.5).
-  `tools/reconcile_garage_evidence.py` generalized to a per-car `CARS`
-  registry (§25.4), re-verified not to change Maserati's own 50/0 result.
-  Still open, not yet attempted: the fuller subtree expansion (Fuel
-  Tuning/Ignition Tuning/Engine Configuration/Sensors/Engine Functions/
-  Vehicle Functions/Electrical/Transmission/CAN/Datalog/hidden-functions
-  beyond the 11+1 pages captured so far); the "stored x10" axis-unit label
-  on this car's Base Fuel/Base Ignition Angle column axes remains raw/
-  unconverted pending a second independent data point (§25.8); whether
-  the row-order and per-table-channel-id findings generalize was not
-  specifically re-tested beyond what the 11 captured tables already show
-  (no contradiction found).
+  (**22 confirmed, 0 path-only, 1 inconclusive, 0 mismatch, 0
+  no-ground-truth** — §25.5/§25.10/§25.13, revised up from an initial
+  8/2/1/0, then 10/0/1/0, then 22/0/1/0 after the priority-1 subtree
+  sweep). `tools/reconcile_garage_evidence.py` generalized first to a
+  per-car `CARS` registry (§25.4), then fully externalized to
+  `tools/reconcile_configs/<car>.json` (§25.12) — re-verified not to
+  change Maserati's own result beyond a matching improvement (50→**53**
+  confirmed, same investigation applied to Maserati's own legacy entries
+  — §25.10). The "stored x10" axis-unit label on this car's Base
+  Fuel/Base Ignition Angle column axes is now converted
+  (`_AXIS_CONVERT`), independently verified against a second source
+  before adding it (§25.11). This round's subtree sweep (§25.13) added
+  the whole Ignition Tuning tree (previously entirely uncaptured for
+  this car), the Fuel Tuning remainder, and two more Sensors tables.
+  Still open: Engine Functions, Vehicle Functions, Electrical,
+  Transmission, Generics, Haltech CAN System, OBDII CAN System, Datalog;
+  and a genuinely undocumented Fuel Tuning Stage 2 subtree, confirmed
+  absent from every FP Miata Garage source file (§25.14) — concrete
+  evidence that Garage's own FP Miata inventory is not exhaustive either,
+  mirroring Maserati's own Stage 2/per-injector findings in E2.4. (Three
+  other live pages found via tree search while looking for Stage 2 -
+  Nitrous Controller 1, Boost Control Corrections, EVAP Coolant Temp
+  Correction - were checked against `nsp-functions.json` and turned out
+  to already be honestly documented there as disabled functions, not a
+  gap; see §25.14 for why that check mattered.) Whether the row-order and
+  per-table-channel-id findings generalize was not specifically re-tested
+  beyond what the captured tables already show (no contradiction found).
 - **OCR/vision and disabled/hidden-function enumeration** (named in the
   E2.1 objective list) — not investigated; UI Automation (below) was
   investigated instead and answered part of this list more cheaply.

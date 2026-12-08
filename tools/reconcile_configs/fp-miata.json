@@ -1,0 +1,44 @@
+{
+  "about": "Per-car reconciliation config for FP Miata, Elite 1000 firmware V3.01.2 (ADEF's second Haltech car, E2.5 cross-model validation). Loaded by tools/reconcile_garage_evidence.py's generic main() - adding this car required no Python code change in that script, only this file plus the evidence under local/haltech-nsp/fp-miata/ (E2.5 section 4). Richer Garage evidence than Maserati's at the same stage: every one of this car's 11 captured table names already matches Garage's own name exactly, no aliasing needed.",
+  "car_dir": "fp-miata",
+  "local_manifest": "local/haltech-nsp/fp-miata/fp-miata.nsp-axis-table-copies.json",
+  "legacy_nsptables": "fp-miata.nsptables",
+  "sources": {
+    "fuel": {"file": "nsp-fuel-tuning.json", "loader": "pages", "default_tree": "Fuel Tuning"},
+    "ignition": {"file": "nsp-ignition-tuning.json", "loader": "pages", "default_tree": "Ignition Tuning"},
+    "engconf": {"file": "nsp-engine-config.json", "loader": "pages", "default_tree": "Engine Configuration"},
+    "func": {"file": "nsp-functions.json", "loader": "functions", "default_tree": "?"}
+  },
+  "name_map_notes": [
+    "Base Fuel/Base Ignition Angle (kind table_known_conversion, source_kind 'legacy'): resolved from PATH_ONLY to full cell-level confirmation (REPORT.md §25.10) - fp-miata.nsptables' own legacy entries for these two carry a real 'file' (base-fuel.txt/base-ignition.txt, genuine independently hand-transcribed cell grids), not just a path. Base Fuel needs the same x10-cc/min-to-US-gal/hr convert as Fuel Cranking/Transient Throttle Fuel Enrichment Rate below; Base Ignition Angle is a plain divide_by=10, no convert.",
+    "Fuel Cranking/Transient Throttle Fuel Enrichment Rate (kind table_known_conversion): both use map-ids.json's own convert='x10 cc/min to US gal/hr' - a plain ratio check can pass by coincidence close to 1% tolerance on small magnitudes (Enrichment Rate came within 0.88% on a first try using the plain-ratio method), so both apply haltech_map_xml.py's own already-vendored, already-proven conversion function directly instead of trusting a fitted ratio (REPORT.md §25.4, E2.5 section 5).",
+    "Oil Pressure Minimum (kind table_known_conversion): an F4-enabled sensor function in nsp-functions.json ('func'), not a direct Sensors-page table. The true relationship to ADEF's raw cells is NOT a plain ratio - map-ids.json's own divide_by=10 followed by convert='kPa absolute (101.3) to psi gauge' (an affine, not multiplicative, step). A plain implied-divide_by check gets this one wrong (reports MISMATCH); table_known_conversion reuses the same already-vendored conversion function haltech_map_xml.py's own CONVERT dict supplies.",
+    "Transient Throttle Ignition Correction (kind 'fuel'): map-ids.json's own search could never locate this one in the unlocked map at all ('all zeros: its values match 649 entries' - map-ids.json's own stated reason), but Garage's independently hand-transcribed nsp-fuel-tuning.json documents it anyway - both independent sources agree it reads all-zero (INCONCLUSIVE, not a gap: a ratio cannot be derived from an all-zero table either way, REPORT.md §25.10).",
+    "E2.5 priority-1 subtree expansion (REPORT.md §25.13): Fuel Post Start Correction/Transient Throttle Coolant Temp Corr/Injection Stage 1 Firing Angle BTDC/Injection Stage 1 Dead Time (kind 'fuel') and the whole new 'ignition' source (Cranking/Zero Demand/3 Corrections tables) were captured live from NSP this round and reconcile directly against nsp-fuel-tuning.json/nsp-ignition-tuning.json, mirroring the Maserati Ignition Tuning pattern. Calculated Air Temperature Coolant Temperature Bias and Manifold Pressure Filter Scale (kind 'func', nsp_path Sensors/Intake Air Temperature and Sensors/Manifold Pressure respectively) are two further Sensors-subtree tables found live in NSP that neither this project's own earlier Sensors pass nor map-ids.json's 'located' list had captured - map-ids.json's own 'not_located' list left Manifold Pressure Filter Scale unexplained. Manifold Pressure Derivative Filter is a single-cell settings value rendered as a DataGrid, not an Edit control - Capture-NspScalarPage.ps1 cannot read it (no labelled Edit/ComboBox/CheckBox), so it was captured via Capture-NspTable.ps1 instead, treated as a 0x0 'table' (kind 'func', NO_GROUND_TRUTH for now - Garage's own settings text already has '4 (copied)', no further conversion needed, left unmapped pending a settings_scalar-style scalar comparison)."
+  ],
+  "name_map": {
+    "Base Fuel": ["table_known_conversion", ["legacy", "Base Fuel", 1, "x10 cc/min to US gal/hr"]],
+    "Base Ignition Angle": ["table_known_conversion", ["legacy", "Base Ignition Angle", 10, null]],
+    "Fuel Cranking": ["table_known_conversion", ["fuel", "Fuel Cranking", 1, "x10 cc/min to US gal/hr"]],
+    "Ignition Dwell Time": ["engconf", "Ignition Dwell Time"],
+    "Fuel Coolant Temperature Correction": ["fuel", "Fuel Coolant Temperature Correction"],
+    "Fuel Air Temperature Correction": ["fuel", "Fuel Air Temperature Correction"],
+    "Transient Throttle Fuel Enrichment Rate": ["table_known_conversion", ["fuel", "Transient Throttle Fuel Enrichment Rate", 10, "x10 cc/min to US gal/hr"]],
+    "Transient Throttle Fuel Enrichment Sync Amount": ["fuel", "Transient Throttle Fuel Enrichment Sync Amount"],
+    "Transient Throttle Fuel Enrichment Async Amount": ["fuel", "Transient Throttle Fuel Enrichment Async Amount"],
+    "Transient Throttle Ignition Correction": ["fuel", "Transient Throttle Ignition Correction"],
+    "Oil Pressure Minimum": ["table_known_conversion", ["func", "Oil Pressure Minimum", 10, "kPa absolute (101.3) to psi gauge"]],
+    "Fuel Post Start Correction": ["fuel", "Fuel Post Start Correction"],
+    "Transient Throttle Coolant Temperature Fuel Correction": ["fuel", "Transient Throttle Coolant Temperature Fuel Correction"],
+    "Injection Stage 1 Firing Angle BTDC": ["fuel", "Injection Stage 1 Firing Angle BTDC"],
+    "Injection Stage 1 Dead Time": ["fuel", "Injection Stage 1 Dead Time"],
+    "Cranking Ignition Angle": ["ignition", "Cranking Ignition Angle"],
+    "Zero Demand Ignition Angle": ["ignition", "Zero Demand Ignition Angle"],
+    "Coolant Temperature Ignition Correction": ["ignition", "Coolant Temperature Ignition Correction"],
+    "Air Temperature Ignition Correction": ["ignition", "Air Temperature Ignition Correction"],
+    "Post Start Ignition Correction": ["ignition", "Post Start Ignition Correction"],
+    "Calculated Air Temperature Coolant Temperature Bias": ["func", "Calculated Air Temperature Coolant Temperature Bias"],
+    "Manifold Pressure Filter Scale": ["func", "Manifold Pressure Filter Scale"],
+    "Manifold Pressure Derivative Filter": ["settings_scalar", ["func", "Sensors / Manifold Pressure", "Derivative Filter (one cell)"]]
+  }
+}

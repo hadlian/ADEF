@@ -67,14 +67,37 @@ since this car has no unlocked map.xml at all (deleted, not in the pinned
 Garage snapshot), the adapter honestly reports no exact-integer
 verification claim (`{"scope": "none-supplied"}`) rather than fabricating
 one. `tools/reconcile_garage_evidence.py`'s former Maserati-only hardcoding
-(fixed paths, fixed `NAME_MAP`) is now a per-car `CARS` registry (REPORT.md
-§25.4) — re-verified to reproduce Maserati's exact pre-refactor numbers (50
-confirmed, 0 mismatch). Against FP Miata's own Garage evidence: 8
-confirmed (including 2 via a new, generic `table_known_conversion` check
-that reuses an already-established Haltech conversion rule rather than
-fitting one — REPORT.md §25.4/§25.6), 2 path-only, 1 inconclusive, 0
-mismatch, 0 no-ground-truth. Section 6's fuller FP Miata subtree expansion
-has not yet been attempted. E2 is not tagged complete.**
+(fixed paths, fixed `NAME_MAP`) is now a per-car JSON config file under
+`tools/reconcile_configs/` (REPORT.md §25.4/§25.12) — a third car needs
+only its own config file plus its own evidence, no Python edit — re-
+verified to reproduce Maserati's exact pre-refactor numbers,
+then improved further: both cars' legacy `.nsptables` entries for their
+NEW-method tables turned out to carry a real, independently-transcribed
+cell-data file, not just a path (§25.10) — Maserati is now **53 confirmed**
+(was 50). `table_known_conversion` (a generic check that reuses an
+already-established Haltech conversion rule rather than fitting one to
+the data being checked — REPORT.md §25.4/§25.6) now also covers 5 of
+those newly-upgraded tables.
+**A priority-1 subtree sweep (REPORT.md §25.13) then captured 12 more FP
+Miata tables live from NSP — the whole Ignition Tuning tree (previously
+uncaptured for this car), the Fuel Tuning remainder, and two more
+Sensors tables — taking FP Miata to 23 total tables, 22 confirmed, 0
+path-only, 0 mismatch, 0 no-ground-truth** (was 10/0/1/0/0 after §25.10).
+FP Miata's one remaining open item, Transient Throttle Ignition
+Correction, is genuinely `INCONCLUSIVE` (both independent sources agree
+it reads all-zero, which cannot determine a scaling factor either way —
+§25.10), not unresolved. **A Fuel Tuning Stage 2 subtree was found live
+in NSP that is confirmed absent from every Garage FP Miata source file**
+(§25.14) — concrete evidence, not an assumption, that Garage's own
+inventory is not exhaustive, mirroring Maserati's own Stage 2 discovery
+in E2.4. (Three other live pages found while searching, Nitrous
+Controller 1/Boost Control Corrections/EVAP Coolant Temp Correction,
+were checked against `nsp-functions.json` and turned out to already be
+honestly documented there as disabled functions, not a gap.) Engine
+Functions, Vehicle Functions, Electrical, Transmission, Generics,
+Haltech CAN System, OBDII CAN System and Datalog remain uncaptured for
+FP Miata. A structured Elite 750 vs. Elite 1000 comparison is in §25.16.
+E2 is not tagged complete.**
 This is not a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
 what was built, what 31 measured tests (T1–T20, plus eleven
 negative/mutation tests N1–N11) show, real bugs found and fixed along the
@@ -111,9 +134,15 @@ tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
 tools/reconcile_garage_evidence.py  cross-checks ADEF's captured tables
                    against Garage's own independent OLD-method evidence
                    (shape + implied divide_by, not a name alias) for
-                   whichever car is named (a per-car CARS registry, not a
-                   hardcoded single car — REPORT.md §25.4); run by T17
-                   (Maserati) and T20 (FP Miata)
+                   whichever car is named — per-car config lives in
+                   tools/reconcile_configs/<car>.json, not hardcoded here
+                   (REPORT.md §25.4/§25.12); run by T17 (Maserati) and T20
+                   (FP Miata)
+tools/reconcile_configs/  per-car reconciliation config (which Garage
+                   source files to load, legacy .nsptables filename,
+                   captured-name -> Garage-name mapping) — adding a car
+                   needs only a new file here plus its own evidence under
+                   local/haltech-nsp/<car>/, never a Python change
 fixtures/          one invented, non-automotive fixture for the synthetic
                    adapter; two invented, non-sensitive Haltech NSP fixtures
                    (fixtures/haltech_nsp_synthetic/ for T14,

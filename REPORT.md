@@ -2147,6 +2147,292 @@ withheld by Garage itself. Not touched, not captured, and not repeated
 anywhere in this project's own output, commits or this report, per the
 standing privacy rule.
 
+### 25.10 Investigating the two path-only and the one inconclusive table (priority 2 follow-up)
+
+Both of §25.5's `PATH_ONLY` tables, and the Maserati equivalent recorded
+back in §17.6 (`Target Lambda`, `Base Fuel`, `Base Ignition Angle`), turned
+out not to be genuinely path-only after all. Both cars' legacy
+`.nsptables` entries for these NEW-method tables carry a `"file"` field
+that every earlier round (E2.3 through E2.5's own §25.5) never read — only
+the entry's `"path"` field was ever consulted. That file is a real,
+independently hand-transcribed cell-data grid (`base-fuel.txt`,
+`base-ignition.txt`, `target-lambda.txt` for Maserati; `base-fuel.txt`,
+`base-ignition.txt` for FP Miata — both cars' files genuinely exist on
+disk, checked directly, not assumed from the filename alone).
+
+Checked cell-for-cell against this project's own raw captures using each
+car's own `map-ids.json` `divide_by`/`convert` (Maserati: divide_by
+10/10/1000, no convert, for Base Fuel/Base Ignition Angle/Target Lambda;
+FP Miata: the same `x10 cc/min to US gal/hr`/divide_by=10 convert already
+established in §25.4 for Base Ignition Angle's divide_by=10, no convert):
+
+| Table | Car | Max abs error | Cells |
+|---|---|---|---|
+| Base Fuel | Maserati | 0.0 | 304 |
+| Base Ignition Angle | Maserati | 0.0 | 418 |
+| Target Lambda | Maserati | 0.005 | 240 |
+| Base Fuel | FP Miata | 0.005 gal/hr | 399 |
+| Base Ignition Angle | FP Miata | 0.0 | 380 |
+
+All five are genuine, independent, cell-level agreement — not approximate,
+not a fitted ratio (every conversion used was already established before
+this check, from each car's own `map-ids.json`). Generalized
+`reconcile_garage_evidence.py` accordingly: `_load_legacy_cell_tables()`
+reads a legacy entry's `"file"` grid into the exact same `{rows, cols,
+cells_screen_order, nsp_path}` shape every other source already uses,
+registered as a new pseudo-kind, `"legacy"`, in `tables_by_kind` — so
+these five tables now flow through the same `table_known_conversion`
+dispatch as Oil Pressure Minimum, zero new comparison logic. The
+now-unused `legacy_path_only` branch was deleted rather than left as dead
+code.
+
+**Revised measured totals:** Maserati **53 confirmed** (was 50), 0
+mismatch, 1 path-only remaining (`Transient Throttle - Stage 1 - Flow
+Rate`, which Garage recorded only as a single plain-text reading, not a
+cell grid — genuinely has no cell file to check against). FP Miata **10
+confirmed** (was 8), 0 mismatch, **0 path-only** (both of §25.5's were
+upgraded). T17/T20's own thresholds and comments were updated to match;
+**31/31 tests still pass.**
+
+The one genuinely `INCONCLUSIVE` table, FP Miata's Transient Throttle
+Ignition Correction, was also investigated, not merely left alone: its own
+raw capture (`transient-enrich-ign-corr.copytable.txt`) is a 4×6 grid of
+literal zeros, and Garage's independent `nsp-fuel-tuning.json`
+transcription of the same table is also all-zero. Both independent
+sources agree the table reads zero — that agreement is real, just
+uninformative for deriving or checking a `divide_by`, since any ratio
+involving zero is zero regardless of the true scaling factor. This is
+correctly classified as `INCONCLUSIVE`, not a gap needing further work; no
+third source exists to break the tie, and none was invented.
+
+### 25.11 The "stored x10" axis conversion, now independently verified and added
+
+§25.8 flagged FP Miata's Base Fuel/Base Ignition Angle column axes
+(`map-ids.json`'s `axis_check.cols.units: "stored x10"`) as unconverted,
+pending a second independent data point before adding it to
+`adef/adapters/haltech_nsp_adapter.py`'s `_AXIS_CONVERT`. §25.10's own
+investigation into the legacy cell files surfaced exactly that: both
+cars' legacy `.nsptables` files transcribe each table's own axis
+breakpoints too, not just cells — and FP Miata's own transcription of
+both tables' column axes (1.3, 11.3, 21.3, … %) matches this project's
+raw captured breakpoints (13, 113, 213, … stored) divided by 10, exactly,
+0 absolute error, across both tables' full axes (21 and 20 breakpoints).
+This is a genuinely independent check — `fp-miata.nsptables` was
+transcribed by reading NSP's own screen directly, not derived from or
+fitted to this project's clipboard capture. Added `"stored x10": lambda
+raw: raw / 10` to `_AXIS_CONVERT`; `valuesConvertedProvisional` now
+reports the converted percentage for both tables' column axes instead of
+leaving them raw. **31/31 tests still pass** after this change.
+
+### 25.12 Externalizing per-car config out of Python (priority 4)
+
+§25.4's `CARS` registry was still a Python dict literal — adding a car
+meant editing `reconcile_garage_evidence.py` itself, even though the
+comparison logic needed no change. Moved every car's own detail (which
+Garage source files to load and under what loader shape, its legacy
+`.nsptables` filename, its captured-name → Garage-name `name_map`) into
+`tools/reconcile_configs/<car-key>.json` — plain JSON, loaded by a single
+`_load_car_config()` call. `main(car_key)` now does `GARAGE / "cars" /
+car["car_dir"]` and `ROOT / car["local_manifest"]` instead of reading
+pre-built `pathlib.Path` objects out of a Python dict. JSON has no tuples,
+so every `name_map` entry is a `[kind, payload]` list instead of a
+`(kind, payload)` tuple — Python's own unpacking (`kind, garage_name =
+mapping`) treats the two identically, so no dispatch code changed.
+Re-verified after the move: **identical counts** for both cars (Maserati
+53/0/5/1/9, FP Miata 10/0/1/0/0 — confirmed/mismatch/inconclusive/path-
+only/no-ground-truth), **31/31 tests still pass**. A third car now needs
+only its own `tools/reconcile_configs/<car>.json` plus its own captured
+evidence under `local/haltech-nsp/<car>/` — no Python edit in this
+script, directly satisfying the priority this was asked for.
+
+### 25.13 FP Miata subtree expansion (priority 1) — measured
+
+Continued live capture against the FP Miata `.nexmap` (offline working
+copy, PID confirmed, never saved) to extend coverage beyond E2.5's
+original 11 tables. Twelve new tables were captured this round with
+`Capture-NspTable.ps1`, each page-identity- and clipboard-freshness-
+checked exactly as before, and reconciled against Garage's own
+independent transcription:
+
+- **Fuel Tuning remainder**: Fuel Post Start Correction (7×8), Transient
+  Throttle Coolant Temperature Fuel Correction (1×7), Injection Stage 1
+  Firing Angle BTDC (4×13), Injection Stage 1 Dead Time (1×6) — all four
+  already documented in Garage's `nsp-fuel-tuning.json`, just not yet
+  captured or mapped.
+- **Ignition Tuning, previously entirely uncaptured for this car**:
+  Cranking Ignition Angle (1×16), Zero Demand Ignition Angle (1×16),
+  Coolant Temperature / Air Temperature / Post Start Ignition Correction
+  (15×6, 15×6, 7×8). A new `"ignition"` source entry (`nsp-ignition-
+  tuning.json`) was added to `tools/reconcile_configs/fp-miata.json` to
+  load these — the first time this file needed a new *source*, not just a
+  new `name_map` entry, mirroring the Maserati config's existing
+  `"ignition"` source.
+- **Two further Sensors-subtree tables E2.5's own earlier Sensors pass
+  had missed**: Calculated Air Temperature Coolant Temperature Bias
+  (8×8, reached via the tree node literally labelled "Coolant Temp Bias"
+  under Sensors) and Manifold Pressure Filter Scale (1×4, reached by
+  double-clicking the "Manifold Pressure" tree node to reveal child pages
+  "MAP Filter Scale" / "Derivative Filter" / "Diagnostics" / "Wiring" that
+  a single left-click never exposed). Both are documented in Garage's
+  `nsp-functions.json` (`"Intake Air Temperature Sensor"` and `"Manifold
+  Pressure Sensor"` function pages) but had never been captured or
+  mapped. `map-ids.json`'s own `not_located` list explicitly gives up on
+  Manifold Pressure Filter Scale ("three distinct values ... match 7
+  entries; nearly constant, so value-matching cannot say which") — this
+  project's independent live capture resolves it anyway, by comparing
+  against Garage's transcription directly rather than trying to locate it
+  inside the unlocked-map blob.
+- **Manifold Pressure Derivative Filter** (a single scalar, "4", on the
+  same Manifold Pressure page): this one is rendered as a one-cell
+  DataGrid, not a labelled Edit/ComboBox/CheckBox control, so
+  `Capture-NspScalarPage.ps1` fails on it ("No labelled Edit/ComboBox/
+  CheckBox controls found") — captured instead with `Capture-NspTable.ps1`
+  treated as a 0×0 single-cell table, then reconciled with the existing
+  `settings_scalar` kind against Garage's `"Derivative Filter (one cell)":
+  "4 (copied; limits 0-6)"` text. See §25.15 for the generalized capture-
+  tooling finding this prompted.
+
+Result after wiring all twelve into `fp-miata.json`'s `name_map` and the
+local manifest: **FP Miata's reconciliation count rose from 10 confirmed
+/ 0 path-only / 1 inconclusive / 0 mismatch / 0 no-ground-truth to 22
+confirmed / 0 path-only / 1 inconclusive (the same genuinely all-zero
+Transient Throttle Ignition Correction from §25.10, unaffected by this
+round) / 0 mismatch / 0 no-ground-truth.** Maserati's own count is
+unchanged (53 confirmed) — re-run and re-verified after every edit to the
+shared script, confirming this car's work did not regress the other.
+T20's threshold was raised from `>= 10` to `>= 22` to pin this result.
+**31/31 tests pass** (T1–T20, N1–N11, T2).
+
+An accidental finding during this pass, corrected in place and worth
+recording for priority 5/§19.2's composite-control caution: the
+"Ignition Tuning - Corrections" overview page renders each correction
+type (Overall / Coolant Temp / Air Temp / Post Start / Cylinder / Gear /
+Generic 1–4 / Fuel Comp) as a combined label-plus-enable-radio row, where
+clicking the row's text — not just its radio glyph — toggles that
+correction's enabled state rather than merely navigating to it. A
+mis-aimed click briefly disabled "Air Temp Correction" in the open
+working copy; caught immediately by re-zooming the tree region, reverted
+with a second click before any capture was taken, and confirmed restored
+(blue/enabled, matching Garage's own documented enabled set: Overall /
+Coolant Temp / Air Temp / Post Start on, Cylinder / Gear / Generic 1–4 /
+Fuel Comp off). Nothing was saved to disk at any point. The practical
+rule going forward: reach each individual correction's real 2D table via
+the nav-tree search box and its own leaf node (e.g. searching "Air Temp
+Correction" and clicking the `Ignition Tuning / Corrections / Air Temp
+Correction` leaf, not the `Corrections` overview page's radio list),
+never by clicking inside that overview page's row list.
+
+### 25.14 Subtrees found live but not yet captured — Garage's inventory is not exhaustive
+
+While searching NSP's live tree for the tables above, several real pages
+turned up that this round's Garage source files do not fully account
+for. Checking each one against `nsp-functions.json` before writing it
+down here matters: most of them turned out to be already-honestly-
+documented disabled functions, not gaps, and only one is a genuine
+structural omission.
+
+- **Fuel Tuning / Stage 2** (Flow Percentage, Firing Angle BTDC, Dead
+  Time, Flow, Short Pulse Width Adder) — a second staged-injection bank
+  sibling to Stage 1, confirmed **absent from every FP Miata Garage
+  source file** (`grep -i "Stage 2"` across all of them matches only an
+  unrelated "Nitrous Stage 2" function name). Stage 1/2 are a structural
+  feature of the Fuel Tuning page itself, not an F4-toggleable function,
+  so there is no "state: off" entry anywhere that would explain the
+  omission the way it explains the next two items. This is the same kind
+  of gap E2.4 already found on Maserati (its own undocumented Stage
+  2/per-injector Dead Time pages) — recurring on a second car and a
+  second firmware, genuine evidence against assuming either car's Garage
+  inventory is exhaustive.
+- **Engine Functions / Nitrous Controller 1** and **Engine Functions /
+  Boost Control / Corrections** and **EVAP / Coolant Temp Correction**:
+  checked against `nsp-functions.json` before concluding anything — all
+  three parent functions (`"Nitrous Stage 1"`, `"Boost Control"`,
+  `"Evaporative Emissions Control"`) **are** already documented there,
+  each `"state": "off"`, exactly the same honest disabled-function
+  treatment this project has used throughout (Maserati's Decel, O2
+  Control, etc. — REPORT.md §20/§23). Garage's own discipline is to not
+  transcribe further detail for a disabled function, so these pages'
+  absence from `nsp-engine-functions.json`'s table-level detail is
+  **expected, not a gap** — recorded here only to show the check was
+  actually done, not skipped, and to avoid repeating the false alarm this
+  round's first draft of this section made before re-checking.
+
+Fuel Tuning Stage 2 was not captured this round — finding it was
+incidental to searching for already-prioritized tables, and capturing an
+entire new structural subtree (shape, axes, and an independent accuracy
+comparison with no existing Garage ground truth to check against) is its
+own piece of work, not a quick addition. It is recorded here as the next
+concrete item for a future priority-1 continuation. Engine Functions
+(beyond the disabled functions above), Vehicle Functions, Electrical,
+Transmission, Generics, Haltech CAN System, OBDII CAN System, and
+Datalog remain uncaptured for FP Miata beyond the Sensors tables already
+captured in §25.13; `nsp-engine-functions.json`, `nsp-vehicle-
+functions.json`, `nsp-electrical.json`, `nsp-transmission.json`, `nsp-
+generics.json`, `nsp-can-system.json`, and `nsp-datalog.json` already
+exist as Garage ground truth for most of these subtrees and were not yet
+read against the live map this round.
+
+### 25.15 Capture-tooling limitations revisited (priority 5)
+
+One new, generically-relevant finding and one confirmed-still-true
+limitation from REPORT.md §15/§19.2, re-examined this round:
+
+- **A settings-looking single value is not always an Edit control.**
+  `Capture-NspScalarPage.ps1` assumes a labelled field is an
+  Edit/ComboBox/CheckBox automation element (§15.2's design). Manifold
+  Pressure's "Derivative Filter" is a single engineering value ("4") but
+  NSP renders it as a one-cell DataGrid, the same control type as every
+  multi-cell table — the scalar-page script finds no labelled control at
+  all and exits non-zero. The fix needed no new script: `Capture-
+  NspTable.ps1`, which already finds its grid via `GridPattern` rather
+  than assuming any particular labelled-control type, handles a 0×0
+  single-cell grid the same way it handles any other shape. The
+  generalizable lesson: a page showing one blue-highlighted number in
+  NSP could be either control type, and only trying the table-shaped
+  capture after the scalar-shaped one fails (or inspecting the page's
+  control type first) tells you which.
+- **`open_application` can spawn a second, blank instance** when NSP
+  already has a map open and is just not the OS-focused window — observed
+  again at the very start of this round's live-capture work (recovered by
+  closing the stray PID and using a Win32 `SetForegroundWindow` P/Invoke
+  call against the known PID instead). Recorded here as a standing
+  caution for any future computer-use-driven NSP session: prefer
+  activating a known PID directly over `open_application` once a map is
+  already loaded.
+- **Composite/combined controls remain a real risk**, now with a second
+  concrete example beyond §19.2's bank-assignment ComboBoxes: the
+  Ignition Tuning Corrections overview page's enable-radio-plus-label
+  rows (§25.13) toggle state on a click anywhere in the row, not just the
+  radio glyph. ListBox extraction (Datalog channel selections) and fully
+  automated navigation (no human/computer-use click to land on a search
+  result) remain untried this round — not newly investigated, carried
+  forward as open items.
+
+### 25.16 Elite 750 vs. Elite 1000 — a structured comparison (priority 6)
+
+Observations made individually across E2.3–E2.5 are brought together
+here as the comparison the user asked for, rather than left scattered:
+
+| Aspect | Maserati (Elite 750, V3.07.1) | FP Miata (Elite 1000, V3.01.2) |
+|---|---|---|
+| Garage evidence richness | Hand-transcribed per-subtree JSON files, built up incrementally across E2.3/E2.4; some subtrees (per-injector Dead Time, Stage 2) intentionally left untranscribed | A fuller initial set of per-subtree JSON files shipped from one "Sensors pass" session (`nsp-sensors.json`, `nsp-can-system.json`, `nsp-datalog.json`, `nsp-electrical.json`, `nsp-generics.json`, `nsp-transmission.json`, `nsp-vehicle-functions.json`, `nsp-engine-functions.json` all exist) — broader nominal coverage, but see §25.14: still not exhaustive against the live tree |
+| Unlocked `map.xml` | Present — enables exact-integer verification via the adapter's optional companion-file path | Absent entirely (Garage's own README notes it was deleted and is not in the pinned snapshot) — `envelope.py`'s "none-supplied" fallback (REPORT.md body) is exercised here, not on Maserati |
+| "Stored x10" axis convention | Not observed — axes read directly "as stored" | Base Fuel/Base Ignition Angle column axes use a `raw/10` convention (§25.11), independently confirmed via the legacy cell files |
+| Legacy `.nsptables` cell files | Present for Target Lambda/Base Fuel/Base Ignition Angle, found to carry real `"file"` data in §25.10 | Present for Base Fuel/Base Ignition Angle only (no Target Lambda table on this car), same `"file"`-carries-real-data discovery |
+| Table shapes for structurally-equivalent tables | Base Fuel/Base Ignition Angle use different row/column axis counts than the Miata's equivalents for the logically same table — no shared fixed shape can be assumed across ECU models | (see left column; same logical tables, different dimensions on this car) |
+| Undocumented hidden/disabled subtrees | Per-injector Dead Time pages (6), Fuel Tuning Stage 2, Engine Functions Decel — found via the F4 search box in E2.4 | Fuel Tuning Stage 2, confirmed genuinely undocumented by Garage (§25.14) — the *pattern* (an undocumented Stage 2 sibling to a documented Stage 1) recurs on both firmware versions. Three other live pages found via tree search (Nitrous Controller 1, Boost Control Corrections, EVAP Coolant Temp Correction) turned out, on checking `nsp-functions.json`, to already be honestly documented as disabled functions — not a gap |
+| Conversion kinds needed | `table_known_conversion`, `settings_scalar`, `settings_literal`, plain ratio, `CONFIRMED_VIA_ROUNDING` (small-magnitude Lambda Fuel Composition Correction) | `table_known_conversion`, `settings_scalar`, plain ratio — no `settings_literal` or `CONFIRMED_VIA_ROUNDING` case has arisen yet on this car |
+
+The practical generalization conclusion: nothing found this round required
+a divide_by, convert function, or comparison kind that wasn't already
+generic across both cars before this round began (`tools/
+reconcile_garage_evidence.py` needed zero new comparison *kinds* this
+round, only a new config source and new name_map entries) — the adapter
+and reconciliation layer's manufacturer-blind design continues to hold
+up against a second firmware on the same ECU family. The one true
+structural novelty (the `"ignition"` source for FP Miata) was additive
+configuration, not new code.
+
 ## 26. Reproduce
 
 ```

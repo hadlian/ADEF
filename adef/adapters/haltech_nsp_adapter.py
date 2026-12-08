@@ -189,6 +189,13 @@ _AXIS_CONVERT = {
     "as stored": lambda raw: raw,
     "kPa absolute x10, shown in psi gauge":
         lambda raw: (raw / 10 - 101.3) / 6.89476,
+    # FP Miata's Base Fuel/Base Ignition Angle column axes (E2.5): a plain
+    # raw/10, independently verified against fp-miata.nsptables' own
+    # hand-transcribed axis values (not fitted to the same breakpoints -
+    # that file was transcribed from NSP's screen directly, separately
+    # from this project's clipboard capture) - exact match, 0 abs error,
+    # across both tables' full column axes (REPORT.md §25.10).
+    "stored x10": lambda raw: raw / 10,
 }
 
 
