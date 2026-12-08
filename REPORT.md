@@ -1133,17 +1133,288 @@ genuine accuracy claim for them, beyond "captured and internally
 consistent," would need either a map-ids.json update or a different
 independent source entirely.
 
-## 17. Reproduce
+## 17. E2.3 completion and coverage reconciliation (round 3) — Garage-evidence cross-check, hidden-page completion, Base Ignition Angle correction
+
+This round answered ChatGPT's independent observation that Garage already
+carries evidence — never before used by ADEF — that could verify more of
+this project's own captures without any further reverse engineering:
+`cars/maserati-biturbo/source/nsp-fuel-tuning.json`, `nsp-functions.json`,
+`nsp-ignition-tuning.json` and `maserati.nsptables`, all read by a human
+directly off NSP's screen on 3-5 Dec 2026, independently of the "Copy
+Entire Table" method this project has used throughout. Garage itself was
+not modified in any way to do this — `tools/reconcile_garage_evidence.py`
+only reads the pinned vendor snapshot.
+
+### 17.1 Identity discipline: shape + implied divide_by, not a name alias
+
+A table name matching between ADEF's manifest and Garage's JSON is not, by
+itself, proof the two are the same table — two different pages could
+coincidentally share a name, or a name could be stale. Before
+`reconcile_garage_evidence.py` calls two tables the same it requires both:
+
+1. **identical cell-grid shape** (rows × cols), independent of either
+   side's own axis labels, and
+2. **a single, consistent implied `divide_by`** — `raw_integer ÷
+   garage_engineering_value`, computed across every cell where Garage's
+   value is non-zero, required to agree to within 1% (and, separately, any
+   ADEF-non-zero cell paired with a Garage-zero cell must not imply an
+   engineering value too large to be a plausible rounding of zero — see
+   §17.1.1).
+
+This mirrors the project's existing "parser agreement vs. independently
+demonstrated accuracy" discipline (§4), now applied against a **second**
+independent source, distinct from map-ids.json/map.xml's binary-offset
+method (§13.4-§13.5).
+
+#### 17.1.1 A real wrinkle: Garage's own rounding precision
+
+`Lambda Corrections - Fuel Composition Corr` (11×16, captured this round)
+initially reported a false MISMATCH under the plain ratio-consistency
+check: its true engineering magnitudes run only -0.001 to -0.034 λ, but
+Garage's human transcription recorded just 2 decimal places, so e.g. true
+-0.0145 λ and -0.011 λ both get written down as "-0.01" — correct
+rounding, but a large *relative* ratio error at this table's small scale.
+Two fixes were needed, both now in the script and both conservative (they
+can only turn a false mismatch into a confirmation, never the reverse):
+
+- A Garage cell of exactly 0 no longer automatically fails the check when
+  ADEF's raw value is non-zero; it is only a genuine mismatch if the
+  implied engineering value (using the divide_by already established from
+  the table's unambiguous cells) is too large to have plausibly rounded to
+  zero (`> 0.005`).
+- Where the plain ratio-consistency check still fails, the script now also
+  tries an **exact rounded round-trip**: does `round(raw / candidate, decimals)`
+  reproduce **every** one of Garage's recorded cells exactly, for some
+  common `candidate` (1, 10, 100, 1000, 10000) and `decimals` (1, 2, 3)?
+  For this table, `round(raw / 1000, 2)` matches all 176 cells exactly.
+  This is reported as its own distinct verdict, **CONFIRMED_VIA_ROUNDING**
+  — a 100%-exact-match check, not folded into the ordinary ratio-based
+  CONFIRMED category, so the two methods stay auditable separately.
+
+### 17.2 Base Ignition Angle corrected: it is not a Fuel Tuning table
+
+`maserati.nsptables` — the same Garage file this project's original E2
+adapter already reads for table units — records each table's own `"path"`
+field, a field this project had read for units but never for path.
+`"Base Ignition Angle"`'s path is **`"Ignition Tuning / Base"`**, not
+Fuel Tuning. Round 2's coverage inventory (§16.6) had counted "Base" as
+one Fuel-Tuning leaf contributing **two** tables (Base Fuel and Base
+Ignition Angle) — this was wrong. There are two separate tree leaves both
+named "Base", one under Fuel Tuning (→ Base Fuel) and one under the
+sibling Ignition Tuning subtree (→ Base Ignition Angle); the earlier
+inventory conflated them because it never checked path, only name. Fuel
+Tuning's "Base" leaf now counts as 1 leaf → 1 table; Base Ignition Angle is
+removed from this project's Fuel-Tuning-scoped count entirely (it remains
+a real, correctly-extracted, map.xml-verified table — just not part of
+this subtree).
+
+### 17.3 Six newly discovered and captured hidden pages
+
+Following Garage's own documented method (typing into the F4/tree search
+box to reveal pages hidden from normal tree expansion), six more Fuel
+Tuning leaves were found and captured this round, all previously unknown
+to this project:
+
+| Page | Captured as | Garage cross-check |
+|---|---|---|
+| Corrections → Generic 1 | 1×1 table (no axes) | CONFIRMED (raw 0 = Garage's "0.0 %") |
+| Corrections → Generic 1 → Conditions | scalar/enum/checkbox snapshot (15 fields) | top-level toggles match (see §17.4 caveat) |
+| Corrections → Generic 2 | 1×1 table (no axes) | CONFIRMED (raw 0 = Garage's "0.0 %") |
+| Corrections → Generic 2 → Conditions | scalar/enum/checkbox snapshot (15 fields) | top-level toggles match (see §17.4 caveat) |
+| Lambda Corrections → Generic Correction | 1×1 table (no axes) | CONFIRMED (raw 0 = Garage's "0.00 λ") |
+| Lambda Corrections → Fuel Composition Corr | 11×16 table | CONFIRMED_VIA_ROUNDING, 176/176 cells (§17.1.1) |
+
+The `Lambda Corrections` group page itself (its own two checkboxes, not a
+child) was also captured directly this round as a scalar-page snapshot
+(`lambda-corrections-group.scalarpage.json`) rather than left as an
+unrecorded screen observation — both `Generic Correction` and
+`Fuel Comp Correction` read `ToggleState: Off`, matching Garage's
+independently-read `{"Generic Correction": "Off", "Fuel Comp Correction": "Off"}`
+exactly.
+
+### 17.4 Lambda Corrections' `ToggleState` finding reframed, not just reconciled
+
+§16.3/ENGINEERING_BACKLOG.md flagged a "control-fidelity gap": both of
+Lambda Corrections' checkboxes read `ToggleState: Off` via UI Automation
+even though a screenshot that round appeared to show one "visually
+selected." This round investigated it properly (item 6) rather than
+leaving it as an open question:
+
+- **Garage's own independent evidence agrees with the UI Automation
+  reading.** Garage's human transcription (3-5 Dec 2026, reading the same
+  live screen directly, no UI Automation involved) records both options as
+  `"Off"` too. Two independent methods — one visual, one programmatic —
+  now agree; the earlier round's single data point was the odd one out.
+- **A fresh screenshot this round shows no visible selection on either
+  control** (both render as plain, empty, dimmed radio circles — zoomed to
+  confirm, no fill or highlight distinguishing them).
+- **A direct UI Automation property probe went beyond `ToggleState`**, per
+  item 6's explicit ask ("other UI Automation properties"): neither
+  checkbox supports `SelectionItemPattern` (only `Invoke` and `Toggle` are
+  in `GetSupportedPatterns()`), so there is no `IsSelected` to disagree
+  with `ToggleState` in the first place. The one property that *did*
+  differ between the two controls was `HasKeyboardFocus` (`True` on
+  "Generic Correction", `False` on "Fuel Comp Correction") — NSP renders
+  keyboard focus with a highlight rectangle, which is the far more likely
+  explanation for the earlier round's "visually selected" observation than
+  a genuine `ToggleState` fidelity bug: a focus ring, not a checked state.
+- **Computer vision was not separately attempted** — the zoomed screenshot
+  comparison above already settled the question (no visible difference
+  between the two controls' fill/check state now), and building a
+  dedicated pixel-comparison tool for a finding the other two methods
+  already resolved concordantly was judged not worth doing.
+
+Conclusion: this was very likely a **focus-highlight misreading**, not a
+UI Automation fidelity gap. `ToggleState` is corroborated by both a second
+independent human-read source and a fresh visual check. The
+`ENGINEERING_BACKLOG.md` entry for this is being closed, not left open.
+
+A genuinely-composite finding, found while building the Conditions-page
+captures above: `Capture-NspScalarPage.ps1`'s label-pairing heuristic (an
+`Edit`/`ComboBox`/`CheckBox`'s own UI Automation `Name` as its label) works
+correctly for the page-level toggles (`Correction Type`, `Number Of
+Conditions`, `Conditions Enable` — all captured correctly) but breaks down
+on the condition rows themselves, which combine a parameter-selector
+button, a comparison ComboBox and a numeric Edit field per row with no
+clean per-field Name to attach: several sub-fields are captured under
+placeholder-looking labels ("is", "50.0", "And") rather than real field
+names. This is a known, disclosed limitation of this specific page shape,
+not a data-fabrication risk — the raw values themselves (the numbers and
+enum strings) are still correctly read, only their individual labels are
+unreliable for these particular rows.
+
+### 17.5 Corrected Fuel Tuning coverage inventory
+
+Round 2's inventory (§16.6) is superseded by this corrected version —
+same subtree, same live NSP tree, now with Base Ignition Angle removed
+(§17.2) and six more hidden leaves added (§17.3):
+
+| Category | Round 2 | Round 3 (corrected) |
+|---|---|---|
+| Visible leaf pages (reachable by normal tree expansion) | 25 | 24 (Base Ignition Angle removed; it was never really a Fuel Tuning leaf) |
+| Hidden leaf pages (found only via F4/tree search) | 0 known | 6 (Corrections → Generic 1/2, their Conditions children, Lambda Corrections → Generic Correction and → Fuel Composition Corr) |
+| **Total Fuel Tuning leaves** | 25 | **30** |
+| Group pages (no content of their own, just children) | 6 | 6, plus `Lambda Corrections` reclassified from "leaf" to "group with its own 2 settings + 2 hidden children" |
+| Captured (table or scalar-page evidence on disk) | 24/25 | **30/30 (100%)** |
+| Independently corroborated (map.xml exact-integer OR Garage OLD-method shape+ratio/rounding match) | 8/24 (33%) | **24/28 (86%)** of the 28 tables (two of the 30 leaves — the Conditions pages — are scalar snapshots, not tables, and are outside this table-only denominator; see §17.6) |
+| Deliberately left uncaptured | 1 (Lambda Corrections) | 0 (resolved, §17.3-§17.4) |
+| Inaccessible | 0 | 0 |
+
+### 17.6 Recalculated verification counts
+
+`tools/reconcile_garage_evidence.py`'s full run against the 28 captured
+tables (see `local/haltech-nsp/maserati/maserati.nsp-axis-table-copies.json`):
+
+- **21 CONFIRMED** (631 cells total, exact ratio match or
+  CONFIRMED_VIA_ROUNDING) against Garage's independent OLD-method evidence.
+- **0 MISMATCH.**
+- **3 INCONCLUSIVE** (MAP Correction, O2 Control - Derivative Gain,
+  Transient Throttle - Ign Corr — genuinely all-zero on both independent
+  sources; no ratio is derivable from zero/zero, honestly reported as
+  "no constraint," not silently passed).
+- **4 PATH_ONLY** (Target Lambda, Base Fuel, Base Ignition Angle — all
+  three already map.xml-verified by the original method, §13.4, so their
+  path-only status here just means this *second* source supplies no extra
+  cell data for them, not that they're unverified; and Flow Rate, whose
+  single Garage reading of 3.49 implies a ratio of 63.037 against ADEF's
+  raw value — not a clean divisor, honestly left unreconciled rather than
+  forced).
+
+Combining both independent methods: **8 tables** are verified via
+map-ids.json/map.xml exact-integer comparison (§13.4-§13.5, unchanged this
+round), **21 tables** are verified via this round's Garage OLD-method
+reconciliation, with **5 tables overlapping both** (Air Temp Correction,
+Coolant Temp Correction, Cranking, Fuel Prime Pulse, Post Start
+Correction, now triple-checked: NSP's own clipboard copy, map.xml's binary
+decode, and a human's independent transcription all agree). The union is
+**24 of 28 captured tables (86%) with at least one form of independent
+corroboration**, up from 8/24 (33%) before this round. The remaining 4
+(the 3 INCONCLUSIVE plus Flow Rate) are not contradicted by either
+source — they simply lack a usable independent data point, which is a
+different, weaker claim than "verified," and is reported as such.
+
+This is a regression-tested result, not a one-off script run: **T17**
+(§17.8) re-executes `reconcile_garage_evidence.py`'s actual `main()` and
+asserts 0 mismatches, ≥21 confirmed, and the corrected Base Ignition Angle
+path, every time the suite runs.
+
+### 17.7 Automated navigation (item 7): what improved, and what remains manual
+
+The left nav tree itself still has no `Tree`/`TreeItem` control at either
+the UI Automation or raw Win32 level (§15.3, re-confirmed this round: no
+UI Automation element anywhere in the window is named after a tree leaf
+such as "Flow Rate" even after the search box has filtered the tree down
+to it, and neither `Tab`+`Down` nor `Down` alone inside the search box
+moves any tree selection) — a filtered result still cannot be selected
+without a human or computer-use click guided by looking at the screen.
+
+What **is** now automated, and wasn't before: `tools/haltech_nsp_capture/Search-NspTree.ps1`
+locates the search box itself via UI Automation (`ControlType=Edit` — there
+is exactly one such control in the whole window whenever no scalar/table
+page with its own Edit fields is open, so no pixel coordinate is guessed),
+clicks it at its own reported `BoundingRectangle`, selects any previous
+text with `Ctrl+A`, types the query, and reads the box's `ValuePattern`
+value back to confirm the text actually landed where intended rather than
+on some other focused control. This removes the "find the search box,
+clear it, type the right substring correctly" portion of every capture —
+previously a manual, coordinate-guessing step (and the source of a real
+failure earlier this project, §15.1: a `triple_click` that didn't select
+existing text, concatenating two queries into one failed search) — from
+every future capture session. Selecting the one desired leaf among the
+filtered results remains a human/computer-use step; this was tested
+directly (typing a uniquely-matching substring does **not** auto-navigate
+to the sole remaining result — confirmed by checking the active-page panel
+before and after), not assumed.
+
+### 17.8 Test suite changes
+
+One test added this round:
+
+- **T17** — runs `tools/reconcile_garage_evidence.py`'s own `main()`
+  (imported and executed directly, not re-implemented) against the real
+  local evidence, and asserts 0 mismatches, ≥21 confirmed tables, and the
+  corrected `"Ignition Tuning / Base"` path for Base Ignition Angle.
+  SKIPPED, not a failure, when real evidence is absent (same discipline as
+  T13/T15).
+
+### 17.9 Measured result
+
+**28/28 tests pass** (T1-T17, N1-N11) with the real Maserati evidence
+present (28 captured tables, 4 scalar pages). `T2` confirms zero source
+files changed by any of this round's runs or scripts.
+
+### 17.10 What this pass did not attempt / remaining limitations
+
+A deliberate, wider search for a genuinely conditional (enable/disable-
+based) configuration page is still not done — every candidate examined so
+far (Stage 1, Lambda Corrections, the two Conditions pages) turned out to
+be either an ordinary collapsed group or a mostly-greyed informational
+page whose own enable toggle happens to be off, not a case of fields
+appearing or disappearing based on another field's value. The
+`Capture-NspScalarPage.ps1` label-attribution limitation on composite
+condition rows (§17.4) is disclosed but not fixed — a real fix would need
+a different, page-shape-specific heuristic (e.g. reading each row's
+controls left-to-right by screen position rather than by UI Automation
+`Name`). Whether map-ids.json's 50 calibration-wide located tables include
+any outside Fuel Tuning remains unchecked. Item 7's navigation automation
+is now meaningfully better (§17.7) but still requires one human/computer-
+use click per capture; closing that gap entirely would need either a
+different Haltech NSP build with an addressable tree, or an OCR-based
+approach to locate and click the right filtered result without relying on
+UI Automation at all.
+
+## 18. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF
 python -I adef/run_slice.py     # writes out/<adapter>/*.json + out/manifest.json
-python -I tests/run_tests.py    # T1-T16 + N1-N11, prints every measured number
+python -I tests/run_tests.py    # T1-T17 + N1-N11, prints every measured number
 ```
 
-The Haltech NSP tests (T13, table adapter; T15, scalar adapter) need real
-evidence under `local/`, which is not shipped (git-ignored, same as
-`vendor/garage-snapshot/`) — see README's "Haltech NSP evidence" section
-for how to recreate it with `tools/haltech_nsp_capture/`. Its absence
-reports SKIPPED, not a failure (T14/T16 exercise the same two adapters
-unconditionally via committed synthetic fixtures).
+The Haltech NSP tests (T13, table adapter; T15, scalar adapter; T17,
+Garage-evidence reconciliation) need real evidence under `local/`, which is
+not shipped (git-ignored, same as `vendor/garage-snapshot/`) — see
+README's "Haltech NSP evidence" section for how to recreate it with
+`tools/haltech_nsp_capture/`. Its absence reports SKIPPED, not a failure
+(T14/T16 exercise the two adapters unconditionally via committed synthetic
+fixtures).

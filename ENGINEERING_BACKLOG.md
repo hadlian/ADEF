@@ -35,23 +35,27 @@ REPORT.md keeps the history, this file doesn't need to.
   DataGrid's automation tree (a pinned column outside the reported
   `ColumnCount`? a separate sibling control?) was not resolved.
 - **A genuinely conditional configuration page was not found or inspected**
-  (E2.3 continuation, round 2 — REPORT.md §16.5) — two candidates were
-  examined closely and both turned out NOT to be examples: `Transient
-  Throttle - Stage 1` is a collapsed tree group, not a conditional one
-  (expanding it revealed three ordinary, fully-populated tables, nothing
-  disabled); `Lambda Corrections` has a real anomaly (see below) but it's a
-  control-fidelity question, not fields appearing/disappearing based on
-  another value. Worth a deliberate, wider search specifically for
-  enable/disable relationships between fields before calling "conditional
-  configuration pages" investigated.
-- **`Fuel Tuning - Lambda Corrections`'s `CheckBox.ToggleState` does not
-  reflect its visible selection** (REPORT.md §16.3) — both of its two
-  apparent options report `ToggleState: Off` via UI Automation even when a
-  screenshot shows one selected; `ComboBox.ValuePattern` is independently
-  confirmed reliable on the same session, so this looks specific to this
-  control, not to UI Automation generally. Deliberately left uncaptured
-  rather than recorded as if reliable. Whether this is resolvable from
-  outside NSP (a different pattern, a different property) is unexamined.
+  (REPORT.md §17.10) — every candidate examined so far (Transient Throttle
+  - Stage 1, Lambda Corrections, and this round's two Corrections -
+  Generic N - Conditions pages) turned out NOT to be an example: each is
+  either an ordinary collapsed group or a mostly-greyed informational page
+  whose own enable toggle happens to be off, not a case of fields
+  appearing/disappearing based on another field's value. Still worth a
+  deliberate, wider search specifically for enable/disable relationships
+  between fields.
+- **`Capture-NspScalarPage.ps1`'s label-attribution breaks down on
+  composite condition rows** (REPORT.md §17.4) — found capturing
+  Corrections - Generic 1/2's Conditions pages: a condition row combines a
+  parameter-selector button, a comparison ComboBox and a numeric Edit field
+  with no clean per-field UI Automation `Name` to pair as a label, so
+  several sub-fields are captured under placeholder-looking labels ("is",
+  "50.0", "And") instead of real names. The page-level toggles (Correction
+  Type, Number Of Conditions, Conditions Enable) are captured correctly;
+  only the condition rows' own sub-fields are affected. Values themselves
+  are still correctly read - only their individual labels are unreliable
+  for these specific rows. A real fix would need a different,
+  page-shape-specific heuristic (e.g. reading each row's controls
+  left-to-right by screen position rather than by UI Automation `Name`).
 - **"kelvin x10, shown in F" now has two corroborating data points** (Fuel
   Prime Pulse's and Cranking's shared axis-2 breakpoints, both channel 229)
   but no verified `_AXIS_CONVERT` entry was added for it yet — still
@@ -61,16 +65,23 @@ REPORT.md keeps the history, this file doesn't need to.
 ## Deferred E2 objectives
 
 - **E2.3 — a whole configuration subtree.** Resolved as far as capture goes
-  (REPORT.md §16.6): Fuel Tuning's own tree is now fully enumerated (25
-  leaf pages, 6 groups), 24/25 leaves have captured evidence, 1/25 (Lambda
-  Corrections) was investigated and deliberately left uncaptured, 0/25 are
-  inaccessible. Still open: only 8/24 captured leaves are independently
-  cell-for-cell verified (REPORT.md §16.7); function states and the
-  relationships *between* pages (as opposed to each page's own content)
-  are unstarted; and whether NSP can enumerate its own expected content
-  (vs. only showing what a human has already navigated to) is still
-  unestablished — this round's inventory came from manually expanding every
-  node and reading the tree, not from any such enumeration API.
+  (REPORT.md §17.5, corrected from round 2's §16.6): Fuel Tuning's own tree
+  is now fully enumerated at **30 leaves** (24 visible + 6 hidden, found via
+  F4/tree search), 30/30 (100%) have captured evidence, 0 deliberately
+  uncaptured (Lambda Corrections resolved, §17.4), 0 inaccessible.
+  Base Ignition Angle was found to belong to Ignition Tuning, not Fuel
+  Tuning (§17.2), and is no longer counted in this subtree. Independent
+  verification is now substantially wider: 24/28 captured tables (86%) have
+  at least one form of independent corroboration (map.xml exact-integer
+  and/or Garage's own OLD-method evidence, §17.6), up from 8/24 before
+  round 3. Still open: function states and the relationships *between*
+  pages (as opposed to each page's own content) are unstarted; whether NSP
+  can enumerate its own expected content (vs. only showing what a human has
+  already navigated to) is still unestablished — this inventory came from
+  manually expanding every node and reading the tree, not from any such
+  enumeration API; and automated navigation (REPORT.md §17.7) can now find
+  and fill the search box without a guessed pixel coordinate, but still
+  needs one human/computer-use click to select the desired filtered leaf.
 - **E2.4 — the full Maserati calibration**, with enabled-vs-disabled vs.
   conditional-page accounting. Needs the F4 function list (already read for
   the OLD copy method, `nsp-functions.json` in Garage) cross-referenced
@@ -113,18 +124,21 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   checkboxes (`CheckBox`/`TogglePattern`) on a non-table settings page are
   all directly readable with no clipboard step at all — a cleaner, simpler
   capability than the table case.
-- **Not usable, now confirmed two independent ways (§15.3)**: the left
-  navigation tree (where every tuning table actually lives) is entirely
-  custom-drawn — no `Tree`/`TreeItem` control anywhere in the UI Automation
-  tree, AND (checked this continuation, since the first finding alone
-  wasn't treated as proof) no native `TreeView`/`ListView` HWND underneath
-  the custom painting either, confirmed via raw Win32 `EnumChildWindows`.
-  Programmatic, non-pixel tree-item selection by *position* is not
-  achievable either way for this NSP build. The tree's own **search/filter
-  box**, however, IS a real, UIA-addressable `Edit` control and filters the
-  tree deterministically by name (§15.1) — a reusable, reliable navigation
-  primitive discovered this continuation, better than counting `Down`×N or
-  using pixel coordinates.
+- **Not usable, now confirmed three independent ways (§15.3, §17.7)**: the
+  left navigation tree (where every tuning table actually lives) is
+  entirely custom-drawn — no `Tree`/`TreeItem` control anywhere in the UI
+  Automation tree, no native `TreeView`/`ListView` HWND underneath the
+  custom painting (raw Win32 `EnumChildWindows`), AND (checked round 3) no
+  UI Automation element anywhere in the window is named after a filtered
+  tree leaf even after the search box has narrowed the tree down to it, and
+  neither `Tab`+`Down` nor `Down` alone inside the search box moves any
+  tree selection. Programmatic, non-pixel tree-item selection is not
+  achievable by any method tried for this NSP build. The tree's own
+  **search/filter box**, however, IS a real, UIA-addressable `Edit` control
+  and filters the tree deterministically by name (§15.1) — and round 3's
+  `Search-NspTree.ps1` now locates and fills it via UI Automation alone (no
+  guessed pixel coordinate, no `triple_click` select-all failure mode),
+  leaving only the final leaf-selection click as a manual step.
 - Cell values read via `GridPattern` are at **display precision only** — no
   better than the OLD copy method, and worse than "Copy Entire Table"'s raw
   stored integers. UI Automation is a candidate *complement* (active-table
@@ -165,12 +179,16 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   would let that adapter report real completeness instead of just a raw
   count.
 - **Whether map-ids.json's 50 calibration-wide located tables include any
-  outside Fuel Tuning** is unchecked (REPORT.md §16.6) — needed to relate
-  this project's new Fuel-Tuning-scoped inventory (25 leaves) to
-  map-ids.json's own calibration-wide 50/28 figures; right now they are two
-  separate, non-comparable numbers.
-- **The 16 `typed-unknown` tables captured this round have no independent
-  cell-for-cell check**, only shape agreement where map-ids.json happens to
-  name them (REPORT.md §16.10) — a real accuracy claim for them would need
-  either a map-ids.json update (adding their specs) or a different
-  independent source entirely.
+  outside Fuel Tuning** is unchecked (REPORT.md §17.5) — needed to relate
+  this project's Fuel-Tuning-scoped inventory (30 leaves) to map-ids.json's
+  own calibration-wide 50/28 figures; right now they are two separate,
+  non-comparable numbers.
+- **4 of 28 captured tables still have no independent corroboration**
+  (REPORT.md §17.6): MAP Correction, O2 Control - Derivative Gain and
+  Transient Throttle - Ign Corr are genuinely all-zero on both independent
+  sources (no ratio derivable); Flow Rate's single Garage reading (3.49)
+  implies a ratio against ADEF's raw value (63.037) that isn't a clean
+  divisor, honestly left unreconciled. Most other `typed-unknown` tables
+  from round 2 ARE now independently confirmed via Garage's OLD-method
+  evidence (§17.6) — this is a much smaller remaining gap than before round
+  3, not the same one.

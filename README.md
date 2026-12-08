@@ -16,19 +16,26 @@ clipboard step at all.
 
 **Status: E1 implemented and measured; E1.1 corrected and re-measured; E2
 in progress. The Fuel Tuning subtree's own navigation tree is now fully
-enumerated (25 leaf pages, 6 group nodes, confirmed by live expansion, not
-assumed) and 24 of its 25 leaf pages have captured evidence — 24 tables via
-the clipboard adapter plus 1 scalar field via UI Automation, 8 of those 24
-tables independently cell-for-cell verified against Garage's own unlocked
-map.xml. One leaf (Lambda Corrections) was deliberately left uncaptured —
-see REPORT.md §16.3. Not yet tagged complete: independent verification only
-covers 8/24 captured leaves, not all of them.** This is not a finished
-framework. See **[REPORT.md](REPORT.md)** for the full account — what was
-built, what 27 measured tests (T1–T16, plus eleven negative/mutation tests
-N1–N11) show, real bugs found and fixed along the way, places an
-engineering proposal's own "observed" facts didn't hold up under checking,
-and what was deliberately not attempted yet (time-series logs, further
-specification work, the rest of E2's objectives — see
+enumerated (30 leaves — 24 visible + 6 found only via the tree's own
+search box, 6 group nodes — confirmed by live expansion, not assumed) and
+30/30 (100%) have captured evidence — 28 tables via the clipboard adapter
+plus 2 scalar/enum/checkbox pages via UI Automation (a 3rd scalar page, the
+Lambda Corrections group page itself, is also captured). Base Ignition
+Angle was found to belong to a separate Ignition Tuning subtree, not Fuel
+Tuning (REPORT.md §17.2), and is no longer counted here. 24 of the 28
+captured tables (86%) are independently corroborated — 8 via Garage's own
+unlocked map.xml (exact-integer), 21 via a second, independent Garage
+source (human-read OLD-method evidence, shape + implied-divide_by
+identity proof, REPORT.md §17.1/§17.6), 5 overlapping both. Not yet tagged
+complete: 4 of 28 captured tables still have no independent corroboration
+(2 genuinely all-zero on both sources, 1 all-zero elsewhere, 1 with an
+unreconciled ratio — REPORT.md §17.6).** This is not a finished framework.
+See **[REPORT.md](REPORT.md)** for the full account — what was built, what
+28 measured tests (T1–T17, plus eleven negative/mutation tests N1–N11)
+show, real bugs found and fixed along the way, places an engineering
+proposal's own "observed" facts didn't hold up under checking, and what was
+deliberately not attempted yet (time-series logs, further specification
+work, the rest of E2's objectives — see
 **[ENGINEERING_BACKLOG.md](ENGINEERING_BACKLOG.md)**).
 
 `hadlian/Garage` and `hadlian/Automotive-Engineering-Lab` (AEL) are separate
@@ -48,14 +55,18 @@ adef/adapters/     7 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
-tests/run_tests.py T1–T16 + N1–N11, measured and printed, no framework
+tests/run_tests.py T1–T17 + N1–N11, measured and printed, no framework
 tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
                    drive the live, offline NSP session via UI Automation +
                    Win32 (bring the window forward, read the active page,
-                   capture a table via right-click + clipboard with
-                   freshness/identity checks, capture a scalar page) — see
-                   REPORT.md §16.1 and the "Haltech NSP evidence" section
-                   below
+                   fill the tree's search box, capture a table via
+                   right-click + clipboard with freshness/identity checks,
+                   capture a scalar page) — see REPORT.md §16.1/§17.7 and
+                   the "Haltech NSP evidence" section below
+tools/reconcile_garage_evidence.py  cross-checks ADEF's captured tables
+                   against Garage's own independent OLD-method evidence
+                   (shape + implied divide_by, not a name alias) — REPORT.md
+                   §17.1; run by T17
 fixtures/          one invented, non-automotive fixture for the synthetic
                    adapter; two invented, non-sensitive Haltech NSP fixtures
                    (fixtures/haltech_nsp_synthetic/ for T14,
@@ -87,7 +98,7 @@ git clone https://github.com/hadlian/Garage.git vendor/garage-snapshot
 cd vendor/garage-snapshot && git checkout c10fcb13383a873ff591b8ab302998dc2facc661
 cd ../..
 python -I adef/run_slice.py     # -> out/<adapter>/<sha256-prefix>.json
-python -I tests/run_tests.py    # T1-T16 + N1-N11
+python -I tests/run_tests.py    # T1-T17 + N1-N11
 ```
 
 `vendor/garage-snapshot/` and `out/` are git-ignored: the first because it is
@@ -104,9 +115,9 @@ clipboard-table shim, and `adef/adapters/haltech_nsp_scalar_adapter.py`,
 the UI-Automation scalar/enum/checkbox shim) need real evidence captured
 against a live NSP session, which is not a Garage file and is not shipped
 here — see REPORT.md's Haltech NSP sections for why, and `local/.gitignore`
-in spirit with `vendor/` and `out/`. `tests/run_tests.py`'s T13/T15 and
+in spirit with `vendor/` and `out/`. `tests/run_tests.py`'s T13/T15/T17 and
 `run_slice.py` both skip the real-evidence path gracefully if absent (T13/
-T15 report SKIPPED, not a failure, on a machine that has not captured
+T15/T17 report SKIPPED, not a failure, on a machine that has not captured
 anything) — T14/T16 exercise the same two adapters unconditionally against
 committed, invented, non-sensitive fixtures (`fixtures/
 haltech_nsp_synthetic/`, `fixtures/haltech_nsp_scalar_synthetic/`), so both
@@ -119,13 +130,19 @@ tables). In Haltech NSP, open `vendor/garage-snapshot/cars/
 maserati-biturbo/source/dyno run.e750-3-07-1.nexmap` as a working copy,
 offline (no ECU connected). The nav tree's own search/filter box is the
 most reliable way to reach a page (REPORT.md §15.1) — there is no
-UI-Automation `Tree` control to drive directly, confirmed two independent
-ways (REPORT.md §15.3), so reaching the right page is still a manual,
-interactive step; everything from there on is scripted:
+UI-Automation `Tree` control to drive directly, confirmed three independent
+ways (REPORT.md §15.3, §17.7), so selecting the right leaf among the
+filtered results is still a manual, interactive step; everything else,
+including filling the search box itself, is scripted:
 
 ```powershell
 # find NSP's process id first, e.g.:
 Get-Process NSP | Select-Object Id, MainWindowTitle
+
+# fill the tree's search box via UI Automation (no guessed pixel coordinate):
+powershell -File tools\haltech_nsp_capture\Search-NspTree.ps1 `
+    -ProcessId <pid> -Query "Generic 1"
+# then click the one desired leaf among the filtered results
 
 # a table page (right-click + "Copy Entire Table", clipboard-freshness and
 # active-page checked together):
@@ -147,10 +164,12 @@ page copied as a 1x1 "table" has neither `AxisChannel1:` nor
 `AxisChannel2:` — both are expected, not capture errors (REPORT.md §15.4,
 §16.4). Both table manifests already point at Garage's existing
 `map-ids.json`/`map.xml`/`.nsptables` for this car for unit resolution and
-independent cell-for-cell verification — note that verification only
-covers a captured table if map-ids.json has independently located a
-same-named spec for it (REPORT.md §16.6–§16.7 explain which of the 24
-currently-captured tables that is, and why).
+independent cell-for-cell verification against map-ids.json/map.xml, and
+`tools/reconcile_garage_evidence.py` cross-checks against a second,
+independent Garage source (human-read OLD-method evidence) using shape +
+implied divide_by as the identity proof, not a name alias (REPORT.md
+§17.1/§17.5–§17.6 explain which of the 28 currently-captured tables each
+method covers, and why).
 
 ## What this is not
 

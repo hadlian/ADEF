@@ -850,6 +850,56 @@ def t16_haltech_nsp_scalar_synthetic_fixture():
                            for label, result in checks))
 
 
+# --------------------------------------------------------------------- T17
+RECONCILE_SCRIPT = ROOT / "tools" / "reconcile_garage_evidence.py"
+
+
+def t17_garage_evidence_reconciliation():
+    """E2.3 continuation (round 3): tools/reconcile_garage_evidence.py
+    cross-checks ADEF's own captured tables against TWO of Garage's
+    pre-existing, independently human-read sources (nsp-fuel-tuning.json,
+    nsp-functions.json), using shape + a cell-derived implied divide_by (not
+    a name alias) as the identity proof. This test does not re-derive that
+    logic; it runs the actual script's own main() (same code this project's
+    REPORT.md cites) and asserts on its returned verdict lists, so a future
+    regression in either the script or the real local evidence it reads is
+    caught, not just eyeballed once. Needs the same real local/ evidence as
+    T13/T15 - SKIPPED, not PASS, when absent (same discipline throughout)."""
+    if not HALTECH_NSP_FILE.exists():
+        report("T17", "Garage-evidence reconciliation: ADEF's captured "
+                      "tables agree with Garage's own independent OLD-method "
+                      "evidence (shape + implied divide_by, not name alone)",
+                True, "no local/haltech-nsp evidence on this machine (see "
+                      "README)", status="SKIPPED")
+        return
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("reconcile_garage_evidence", RECONCILE_SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        spec.loader.exec_module(mod)
+        result = mod.main()
+    n_confirmed = len(result["confirmed"])
+    n_mismatch = len(result["mismatch"])
+    base_ign_path = result["legacy_paths"].get("Base Ignition Angle")
+    # Pinned to what this round actually found (REPORT.md): 21 tables
+    # independently confirmed (ratio-consistent or, where Garage's own
+    # rounding precision dominates a small-magnitude table, an exact
+    # rounded round-trip instead - CONFIRMED_VIA_ROUNDING, still counted as
+    # confirmed here since it is a 100%, not approximate, per-cell match),
+    # zero mismatches, and Base Ignition Angle's true path corrected to
+    # Ignition Tuning - NOT Fuel Tuning, contrary to this project's own
+    # earlier (E2.3 continuation round 2) coverage inventory.
+    ok = (n_mismatch == 0 and n_confirmed >= 21 and base_ign_path == "Ignition Tuning / Base")
+    report("T17", "Garage-evidence reconciliation: ADEF's captured tables "
+                  "agree with Garage's own independent OLD-method evidence "
+                  "(shape + implied divide_by, not name alone)",
+            ok, f"{n_confirmed} confirmed, {n_mismatch} mismatch, "
+                f"{len(result['inconclusive'])} inconclusive, "
+                f"{len(result['path_only'])} path-only; "
+                f"Base Ignition Angle resolved path={base_ign_path!r}")
+
+
 # --------------------------------------------------------------------- T14
 def t14_haltech_nsp_synthetic_fixture():
     """Always-on counterpart to T13 (E2.3 review, finding 6): exercises the
@@ -1319,6 +1369,7 @@ def main():
     t14_haltech_nsp_synthetic_fixture()
     t15_haltech_nsp_scalar_page()
     t16_haltech_nsp_scalar_synthetic_fixture()
+    t17_garage_evidence_reconciliation()
     n1_privacy_scan_catches_leaked_token()
     n2_round_trip_catches_corrupted_value()
     n3_completeness_accounting_catches_dropped_count()
