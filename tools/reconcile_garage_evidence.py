@@ -265,6 +265,26 @@ def main():
             ("engconf", "Engine Configuration / Trigger System / Derivative Filter", "Derivative Filter"),
         ),
         "Engine Configuration - Ignition System - Dwell Time": ("engconf", "Dwell Time"),
+        # E2.4 additions: Engine Functions - Idle Control and Main Limiter
+        # are both documented as F4 functions in nsp-functions.json (the
+        # same source already supplying O2 Control/Transient Throttle
+        # above), so they reuse the "func" kind and garage_functions dict -
+        # no new loader needed. Decel is not an F4 function Garage ever
+        # recorded at all (checked by name across the whole F4 list) - its
+        # two tables are intentionally left unmapped, honestly
+        # NO_GROUND_TRUTH, the same as the per-injector/Stage 2 tables.
+        "Engine Functions - Idle Control - Target RPM": ("func", "Idle Control target RPM"),
+        "Engine Functions - Idle Control - Base - Closed Loop": ("func", "Idle Control Base Output (Base - Closed Loop)"),
+        "Engine Functions - Idle Control - Long Term Trim - Long Term Trim Gain": ("func", "Idle Control Long Term Trim Gain"),
+        "Engine Functions - Idle Control - Long Term Trim - Long Term Trim": ("func", "Idle Control Long Term Trim"),
+        "Engine Functions - Idle Control - Start Target Offset": ("func", "Idle Control Start Target Offset"),
+        "Engine Functions - Idle Control - Start Base Offset": ("func", "Idle Control Start Base Offset"),
+        "Engine Functions - Idle Control - Min Output": ("func", "Idle Control Min Output"),
+        "Engine Functions - Idle Control - Proportional Gain": ("func", "Idle Control Proportional Gain"),
+        "Engine Functions - Idle Control - Integral Gain": ("func", "Idle Control Integral Gain"),
+        "Engine Functions - Idle Control - Derivative Gain": ("func", "Idle Control Derivative Gain"),
+        "Engine Functions - Idle Control - Ign Corr": ("func", "Idle Control Ignition Correction"),
+        "Engine Functions - Main Limiter - End RPM": ("func", "Main RPM Limiter End RPM"),
     }
 
     print(f"{'ADEF table':50s} {'Garage match':45s} {'shape':>10s}  verdict")

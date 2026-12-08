@@ -213,14 +213,24 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   confirm page identity on these pages that doesn't depend on which
   control happens to have focus (e.g. reading the tree's own selected-item
   state instead of the content panel, if that ever becomes addressable).
-- **E2.4's remaining prioritised subtrees are not yet started**: Engine
-  Functions (already known to contain further hidden Generic-pattern pages
-  under Idle Control/Idle Up and Boost Control/Corrections, found the same
-  way as the Fuel Tuning ones — REPORT.md §17.3/§18.6), Vehicle Functions,
-  Electrical, Transmission, the remaining configuration/CAN pages (Haltech
-  CAN System, OBDII CAN System, the newly-discovered top-level Generics
-  subtree, Datalog, Vehicle Information), and a dedicated sweep for further
-  disabled/hidden functions beyond the ones already found incidentally.
+- **E2.4's remaining prioritised subtrees are not yet started**: Vehicle
+  Functions, Electrical, Transmission, the remaining configuration/CAN
+  pages (Haltech CAN System, OBDII CAN System, the newly-discovered
+  top-level Generics subtree, Datalog, Vehicle Information), and a
+  dedicated sweep for further disabled/hidden functions beyond the ones
+  already found incidentally. Engine Functions' own hidden Generic Idle Up
+  1-4 pages are now captured (REPORT.md §20.1, all confirmed off); the
+  earlier-suspected Boost Control/Corrections Generic pages turned out not
+  to exist on this vehicle at all - Boost Control itself is absent from the
+  live nav tree entirely, consistent with every Boost/Turbo-group sensor
+  reading Off on the Sensors overview page (§19.1) - so that specific
+  concern is resolved, not merely deferred.
+- **Engine Functions' `Decel` has no Garage evidence to reconcile against**
+  (REPORT.md §20.2): unlike every other function captured in this subtree,
+  `Decel` does not appear anywhere in Garage's F4 function list by name
+  (checked across the whole list, not just a name-match attempt) - its
+  group settings and two tables are honestly `NO_GROUND_TRUTH`, the same
+  disclosed-gap category as the per-injector Dead Time tables.
 - **Sensors' own Filter Scale/Derivative Filter and Diagnostics sub-pages
   are not captured** (REPORT.md §19.4) for any of the five enabled sensors
   - a time-boxed choice favouring breadth across the user's full

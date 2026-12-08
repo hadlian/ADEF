@@ -1506,7 +1506,7 @@ every Ignition Tuning and Engine Configuration table captured this round
 (a `settings_scalar` generalisation of the existing `fuel_settings_scalar`
 branch handles `Derivative Filter` and Ignition Tuning's `Generic 1`/`2`,
 which Garage records as single settings values rather than table entries).
-Re-run against all 40 captured tables:
+Re-run against all 47 captured tables:
 
 - **33 CONFIRMED** (21 from §17.6's Fuel Tuning reconciliation, unchanged,
   plus 12 new: Ignition Tuning's Cranking, Zero Demand, four correction
@@ -1646,7 +1646,94 @@ The disabled sensors (everything the overview page itself reports Off) were
 not probed individually — their own pages are greyed/inactive by
 definition and carry no calibration for this vehicle.
 
-## 20. Reproduce
+## 20. E2.4 continued — Engine Functions subtree
+
+Garage's `nsp-functions.json` documents this subtree differently again:
+it is the F4 Enable/Disable Functions list, already partly used in §17 for
+O2 Control and Transient Throttle (both live under `Fuel Tuning` despite
+being F4 functions). This round captured the Engine-Functions-scoped
+entries of that same list: `Fuel Pump`, `Idle Control` and `RPM Limiter`
+(Garage's own name for what the live tree calls `Main Limiter`). `Decel`
+was also captured, but — checked by name across Garage's entire F4 list —
+is **not** one of the functions Garage ever documented there at all.
+
+### 20.1 Idle Control: the full subtree, including the hidden Generic Idle Up pages
+
+Captured: the group page's 20 fields (Garage recorded these as 15 named
+settings; the extra 5 are the individual Idle Up contributor checkboxes —
+Air Conditioning, Power Steering, Electrical Load, Air Pump — that Garage's
+own transcription folded into one descriptive string, "Air conditioning,
+power steering, electrical load, air pump and Generic Idle Up 1-4 all
+off/greyed", rather than reading each control separately); its own hidden
+`Idle Up` page (19 fields: the four named contributors above plus the
+**Generic Idle Up 1-4** pages this project first found via the "Generic 1"
+search in §17.3's E2.3 round — all four confirmed Disabled/off, matching
+Garage's own summary exactly); `Long Term Trim`'s own enable checkbox plus
+its two further hidden children, `Long Term Trim Gain` and `Long Term
+Trim`; all 8 remaining tables (`Target RPM`, `Base - Closed Loop`, `Start
+Target Offset`, `Start Base Offset`, `Min Output`, `Proportional Gain`,
+`Integral Gain`, `Derivative Gain`, `Ign Corr`); and `Wiring` (1 field,
+matching Garage's own note that the Wiring page shows a fixed pin
+assignment plus one Active State setting).
+
+Cross-checked against Garage's own `nsp-functions.json` `Idle Control`
+page (11 tables documented there): **9 of 11 confirmed** (shape +
+implied-divide_by identity proof, same discipline as §17.1), **2
+INCONCLUSIVE** (`Proportional Gain` and `Derivative Gain` are genuinely
+all-zero on both this project's capture and Garage's own independent
+reading — agreeing on zero, not contradicting each other, but a zero/zero
+pair yields no ratio to confirm against). **0 mismatches.**
+
+### 20.2 Fuel Pump, Main Limiter, Decel
+
+`Fuel Pump / Primary Output`'s 3 settings and `Main Limiter`'s 6 group
+settings plus its `End RPM` table were captured and cross-checked; `End
+RPM` confirms exactly against Garage's own `Main RPM Limiter End RPM`
+table. `Decel`'s group page (13 settings) and its two tables (`Min RPM`,
+`Cut Delay Time`) were also captured, but — unlike every other function in
+this subtree — `Decel` does not appear anywhere in Garage's F4 function
+list by name, so these three captures are honestly reported as
+`NO_GROUND_TRUTH`, the same disclosed-gap category as the per-injector
+Dead Time tables (§18.2) and the hidden Fuel Tuning Stage 2 page (§18.3) -
+not a reconciliation failure, simply evidence Garage never recorded.
+
+### 20.3 Extended reconciliation: 33 → 43 confirmed, still 0 mismatches
+
+`tools/reconcile_garage_evidence.py`'s `NAME_MAP` was extended with Idle
+Control's and Main Limiter's tables, reusing the existing `garage_functions`
+dict (already loaded for O2 Control/Transient Throttle in §17 - no new
+Garage source file needed, since `nsp-functions.json` already covers this
+ground). Re-run against all 61 captured tables:
+
+- **43 CONFIRMED** (33 carried over from §18.4, plus 10 new: Idle Control's
+  Target RPM, Base - Closed Loop, Long Term Trim Gain, Long Term Trim,
+  Start Target Offset, Start Base Offset, Min Output, Integral Gain, Ign
+  Corr, and Main Limiter's End RPM).
+- **0 MISMATCH** — still zero, across all four subtrees reconciled so far.
+- **5 INCONCLUSIVE** (3 carried over from §17.6, plus Idle Control's
+  Proportional Gain and Derivative Gain - all five genuinely all-zero on
+  both independent sources).
+- **4 PATH_ONLY** — unchanged.
+- **9 NO_GROUND_TRUTH** (6 per-injector tables, hidden Stage 2, plus
+  Decel's two tables this round).
+
+**T17**'s threshold moved from `≥33` to `≥43` confirmed.
+
+### 20.4 Measured result, what this pass did not attempt
+
+**28/28 tests pass** (T1-T17, N1-N11); T2 confirms zero source files
+changed. Boost Control does not appear anywhere in this Maserati's live
+nav tree under Engine Functions at all — consistent with the Sensors
+overview page (§19.1) showing every Boost/Turbo-group sensor Off for this
+vehicle, so the earlier E2.3-round concern about undiscovered hidden Boost
+Control Generic pages (ENGINEERING_BACKLOG.md) is resolved: there is
+nothing there to find, the function itself is disabled. Engine Functions'
+remaining F4-documented entries that live under other subtrees by
+`nsp_path` (e.g. the sensor-calibration functions, already covered in
+§19) are not re-captured here. No further navigation automation work was
+attempted this round.
+
+## 21. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF
