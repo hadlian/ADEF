@@ -66,6 +66,21 @@ own table()/compare() - not reimplemented here:
    optional for this reason, requiring the grid to have exactly one row
    when the section is absent; no axis1 CanonicalItem is emitted for such a
    table (there is nothing to report).
+5b. SOME PAGES HAVE NEITHER AXIS - A TRUE SINGLE-VALUE "TABLE" (found live
+   against the Maserati's "Fuel Tuning - Stage 1 - Flow Rate" page, a plain
+   scalar NSP nonetheless renders in the same custom grid control as a real
+   table, and copies via the identical "Copy Entire Table" command): the
+   clipboard text has no AxisChannel1/2 section at all, just TableUnits and
+   a CellValues section with exactly one row of one value. Mirrors 5a but
+   for the column axis - parse_copy_entire_table() treats AxisChannel2/
+   AxisBehaviour2/AxisValues2 as optional the same way, requiring exactly
+   one column when absent; no axis2 CanonicalItem is emitted either. This
+   is a different capability from haltech_nsp_scalar_adapter.py's UI-
+   Automation scalar reads (that adapter failed on this exact page - no
+   labelled Edit/ComboBox/CheckBox control exists for it, only this custom
+   grid), not a redundant one: which mechanism applies depends on how NSP
+   happens to have drawn a given page, discovered empirically per page, not
+   assumed from its apparent field count.
 5. CLIPBOARD FORMATS. Windows carries this copy as four equivalent textual
    encodings at once (CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT, and a .NET
    "System.String"-typed duplicate for apps written in WPF/.NET, which NSP
@@ -215,9 +230,15 @@ def parse_copy_entire_table(text: str) -> dict:
         axis1_channel = None
         axis1_behaviour = None
         axis1_values = []
-    axis2_channel = int(_value_line("AxisChannel2:"))
-    axis2_behaviour = int(_value_line("AxisBehaviour2:"))
-    axis2_values = _tab_values("AxisValues2:")
+    has_axis2 = any(l.startswith("AxisChannel2:") for l in lines)
+    if has_axis2:
+        axis2_channel = int(_value_line("AxisChannel2:"))
+        axis2_behaviour = int(_value_line("AxisBehaviour2:"))
+        axis2_values = _tab_values("AxisValues2:")
+    else:
+        axis2_channel = None
+        axis2_behaviour = None
+        axis2_values = []
     table_units = int(_value_line("TableUnits:"))
 
     try:
@@ -249,13 +270,19 @@ def parse_copy_entire_table(text: str) -> dict:
         raise ValueError(f"CellValues has {len(cells)} rows but no AxisValues1 "
                           f"section was present (a table with no row axis "
                           f"must have exactly 1 row)")
-    if next(iter(widths)) != len(axis2_values):
-        raise ValueError(f"CellValues has {next(iter(widths))} columns but "
-                          f"AxisValues2 has {len(axis2_values)} breakpoints")
+    if has_axis2:
+        if next(iter(widths)) != len(axis2_values):
+            raise ValueError(f"CellValues has {next(iter(widths))} columns but "
+                              f"AxisValues2 has {len(axis2_values)} breakpoints")
+    elif next(iter(widths)) != 1:
+        raise ValueError(f"CellValues has {next(iter(widths))} columns but no "
+                          f"AxisValues2 section was present (a table with no "
+                          f"column axis must have exactly 1 column)")
     return {
         "has_axis1": has_axis1,
         "axis1_channel": axis1_channel, "axis1_behaviour": axis1_behaviour,
         "axis1_values": axis1_values,
+        "has_axis2": has_axis2,
         "axis2_channel": axis2_channel, "axis2_behaviour": axis2_behaviour,
         "axis2_values": axis2_values,
         "table_units": table_units,
@@ -457,11 +484,12 @@ def extract(path: str):
 
         spec = specs_by_name.get(name)
         divide_by = spec["divide_by"] if spec else None
+        actual_cols = len(parsed["cells"][0]) if parsed["cells"] else 0
         shape_agrees = (spec is not None and spec["rows"] == len(parsed["cells"])
-                         and spec["cols"] == len(parsed["axis2_values"]))
+                         and spec["cols"] == actual_cols)
         if spec is not None and not shape_agrees:
             warnings.append(f"{name}: shape {len(parsed['cells'])}x"
-                             f"{len(parsed['axis2_values'])} does not match "
+                             f"{actual_cols} does not match "
                              f"map-ids.json's {spec['rows']}x{spec['cols']}")
 
         # Cell conversion (E2.3 review, finding 5): reuse Garage's own
@@ -488,10 +516,11 @@ def extract(path: str):
         # Axis unit resolution (E2.3 review, finding 4): both axes resolved
         # generically from map-ids.json's own axis_check labels, never
         # assumed. An unrecognised or absent label stays "unknown" / raw-only.
+        has_axis2 = parsed["has_axis2"]
         axis1_label = _axis_label(spec, "rows")
-        axis2_label = _axis_label(spec, "cols")
+        axis2_label = _axis_label(spec, "cols") if has_axis2 else None
         axis1_conv = _AXIS_CONVERT.get(axis1_label)
-        axis2_conv = _AXIS_CONVERT.get(axis2_label)
+        axis2_conv = _AXIS_CONVERT.get(axis2_label) if has_axis2 else None
         axis1_converted = [axis1_conv(v) for v in parsed["axis1_values"]] if axis1_conv else None
         axis2_converted = [axis2_conv(v) for v in parsed["axis2_values"]] if axis2_conv else None
 
@@ -518,13 +547,14 @@ def extract(path: str):
                     exact_cell_results.append(cell_exact)
 
         axis1_entry = _axis_entry_id(spec, "rows")
-        axis2_entry = _axis_entry_id(spec, "cols")
+        axis2_entry = _axis_entry_id(spec, "cols") if has_axis2 else None
         axis1_orientation = axis2_orientation = None
         if unlocked_map is not None and spec is not None:
             raw_axis1 = _raw_stored_axis(unlocked_map, axis1_entry, len(parsed["axis1_values"]))
-            raw_axis2 = _raw_stored_axis(unlocked_map, axis2_entry, len(parsed["axis2_values"]))
             axis1_orientation = _match_orientation(parsed["axis1_values"], raw_axis1)
-            axis2_orientation = _match_orientation(parsed["axis2_values"], raw_axis2)
+            if has_axis2:
+                raw_axis2 = _raw_stored_axis(unlocked_map, axis2_entry, len(parsed["axis2_values"]))
+                axis2_orientation = _match_orientation(parsed["axis2_values"], raw_axis2)
             if axis1_orientation is not None or axis2_orientation is not None:
                 exact_axis_results.append({"name": name, "axis1ExactMatch": axis1_orientation,
                                             "axis2ExactMatch": axis2_orientation})
@@ -543,6 +573,9 @@ def extract(path: str):
             "rowOrder": ("ascending (axisValues1[0] first); see adapter module docstring"
                          if has_axis1 else
                          "single row; table has no row axis (see module docstring point 5a)"),
+            "colOrder": ("left-to-right (axisValues2[0] first)" if has_axis2 else
+                         "single column; table has no column axis either (see "
+                         "module docstring point 5b)"),
             "shapeAgreesWithMapIds": shape_agrees if spec else None,
             "exactCellVerification": cell_exact,
         }
@@ -557,7 +590,7 @@ def extract(path: str):
         level_counts["tables"]["extracted"] += 1
         if spec is not None:
             level_counts["calibration"]["extracted"] += 1
-        level_counts["axes"]["expected"] += 2 if has_axis1 else 1
+        level_counts["axes"]["expected"] += (1 if has_axis1 else 0) + (1 if has_axis2 else 0)
         if has_axis1:
             items.append(CanonicalItem(
                 id=f"table/{name}/axis1", level="axes", kind="axis",
@@ -569,16 +602,17 @@ def extract(path: str):
                        "sourceUnitLabel": axis1_label,
                        "exactMatchAgainstMap": axis1_orientation}))
             level_counts["axes"]["extracted"] += 1
-        items.append(CanonicalItem(
-            id=f"table/{name}/axis2", level="axes", kind="axis",
-            provenance="named" if axis2_conv else "typed-unknown",
-            value={"channel": parsed["axis2_channel"],
-                   "behaviourRaw": parsed["axis2_behaviour"],
-                   "valuesRaw": parsed["axis2_values"],
-                   "valuesConvertedProvisional": (axis2_converted if axis2_label != "as stored" else None),
-                   "sourceUnitLabel": axis2_label,
-                   "exactMatchAgainstMap": axis2_orientation}))
-        level_counts["axes"]["extracted"] += 1
+        if has_axis2:
+            items.append(CanonicalItem(
+                id=f"table/{name}/axis2", level="axes", kind="axis",
+                provenance="named" if axis2_conv else "typed-unknown",
+                value={"channel": parsed["axis2_channel"],
+                       "behaviourRaw": parsed["axis2_behaviour"],
+                       "valuesRaw": parsed["axis2_values"],
+                       "valuesConvertedProvisional": (axis2_converted if axis2_label != "as stored" else None),
+                       "sourceUnitLabel": axis2_label,
+                       "exactMatchAgainstMap": axis2_orientation}))
+            level_counts["axes"]["extracted"] += 1
 
     level_counts["calibration"]["unknown"] = (
         level_counts["calibration"]["expected"] - level_counts["calibration"]["extracted"]

@@ -829,16 +829,321 @@ axis-2 breakpoints, channel 229) but a verified `_AXIS_CONVERT` formula for
 it was not added this pass — still provisional, per this project's
 practice of not adding a conversion until independently verified.
 
-## 16. Reproduce
+## 16. E2.3 continuation (round 2) — full table capture, scalar adapter, coverage inventory
+
+This round turned the §15 workflow into committed, repository-controlled
+scripts; used them to capture every remaining Fuel Tuning table (5 → 24);
+built a second adapter for scalar/enum/checkbox settings; and — the
+deliverable this section mainly exists to record — formalized an
+independent, exhaustively-enumerated coverage inventory for the Fuel Tuning
+subtree, something §15.7 had flagged as not yet attempted.
+
+### 16.1 The capture workflow, made reusable and repository-controlled
+
+§15.1 demonstrated the workflow live, driven interactively. This round moved
+it into `tools/haltech_nsp_capture/`, three parameterized PowerShell
+scripts with no hardcoded path, process id, or table name:
+
+- `Bring-NspToForeground.ps1` — Win32 `SetForegroundWindow`/`ShowWindow`
+  P/Invoke, given a `-ProcessId`.
+- `Get-NspActivePage.ps1` — reads the active-page description panel's text
+  via `ValuePattern`, exposed as a reusable function.
+- `Capture-NspTable.ps1` — the main one. Given `-ProcessId`,
+  `-ExpectedPageSubstring` and `-OutFile`: reads and verifies the active
+  page BEFORE acting; locates the table's first cell via
+  `GridPattern.GetItem(0,0).Current.BoundingRectangle` (not a guessed pixel
+  coordinate — see §14.2's documented pitfall of a guess landing on an
+  axis-2 header row instead of a data row); records the clipboard's
+  sequence number; sends a real right-click at that cell via Win32
+  `mouse_event`, then `SendKeys.SendWait("{DOWN 4}")` + `"{ENTER}"` (the
+  context-menu item's position is structural — 4th item — across every
+  shape tested, §13.2); reads and re-verifies the active page AFTER;
+  verifies the clipboard's sequence number actually changed (proof a fresh
+  copy happened, not a silently-failed right-click returning stale
+  content); optionally checks the copied axis lengths against an expected
+  count; writes the result as UTF-8 **without** a BOM
+  (`[System.IO.File]::WriteAllText` with a BOM-less encoding — `Out-File
+  -Encoding utf8` was tried first and silently adds one). It exits
+  non-zero, with a distinct message, on eight different specific failure
+  modes rather than one generic one.
+- `Capture-NspScalarPage.ps1` — the equivalent for a non-table settings
+  page: verifies the active page, then reads every labelled `Edit`/
+  `ComboBox`/`CheckBox` control's value via UI Automation directly, no
+  mouse action and no clipboard step at all, and writes the result as a
+  small JSON snapshot.
+
+This satisfies the priority the previous round deferred: clipboard
+freshness, active-page identity, and expected-shape verification are now
+one scripted, auditable call, not three separate manual checks a human has
+to remember to run together. Every one of this round's 19 new capture files
+(16 tables beyond the previous 5, plus 3 more from §16.4 below) went through
+these scripts, not manual copy/paste.
+
+### 16.2 Second adapter: scalar settings, enumerations and checkboxes
+
+`adef/adapters/haltech_nsp_scalar_adapter.py` (new, `0.1.0`) turns
+`Capture-NspScalarPage.ps1`'s snapshots into canonical items. §15.2 already
+established that `Edit.ValuePattern.Value`, `ComboBox.ValuePattern.Value`
+(already the resolved display string, not a numeric code) and
+`CheckBox.TogglePattern.ToggleState` are all directly readable; this
+adapter is the canonical-content side of that finding. One real page was
+captured this way: **Fuel Tuning → Transient Throttle → Overall
+Correction** (a single `Edit` field, "Enable Overall Corr", current value
+`0.0`). Its "fields" coverage level reports `expected: None` — honestly:
+unlike `haltech_nsp_adapter.py`'s `calibration` level, there is no
+map-ids.json-equivalent catalog of how many scalar/enum/checkbox fields
+Fuel Tuning (or the whole calibration) actually has, so inventing a
+denominator here would be a fabricated percentage, not a measured one (see
+§16.6 for where an honest denominator for this subtree *is* available, and
+why it's a page count, not a field count).
+
+### 16.3 Lambda Corrections — investigated, deliberately not captured
+
+`Fuel Tuning → Lambda Corrections` looks, on screen, like a two-option
+radio-button choice ("Generic Correction" / "Fuel Comp Correction", one
+visibly filled in). At the UI Automation layer, both options are
+`ControlType.CheckBox` (an exhaustive type scan over the page found zero
+`RadioButton` controls anywhere), and `TogglePattern.ToggleState` read
+`Off` for **both** options simultaneously — including the one the
+screenshot shows selected. This is a genuine, reported fidelity gap in this
+specific control's automation surface, not a bug in this project's code:
+`ComboBox.ValuePattern` was independently confirmed reliable on the same
+session ("Engine Type" → "Piston 4 Stroke", the resolved string), so the
+gap is specific to however NSP has drawn this particular CheckBox pair, not
+to UI Automation or to this adapter's reading of it in general.
+
+This page was therefore **not captured into canonical content**. Capturing
+a value this project cannot vouch for, labelled as if it were as reliable
+as every other field, would be worse than an honest gap — it is the kind of
+silent, confident-looking wrong answer this project's whole design (T10's
+privacy and completeness checks, the "expected: None" convention, SKIPPED
+as a distinct status) exists to avoid. It remains the one leaf page in the
+Fuel Tuning subtree with no canonical evidence at all (§16.6).
+
+### 16.4 Nineteen more tables captured — and a third table shape found
+
+Sixteen tables across Corrections, O2 Control and Transient Throttle were
+captured this round (Coolant Temp/Air Temp/MAP/Post Start/RPM Limiter
+Correction; O2 Control's Delay/Proportional/Integral/Derivative/Long Term
+Fuel Trim Gain/Bank 1 Long Term Fuel Trim; Transient Throttle's Enrich
+Rate/Enrich Amount (Sync)/Enrich Amount (Async)/Ign Corr/Coolant Temp
+Corr), bringing the manifest from 5 to 21 tables — all via
+`Capture-NspTable.ps1`, all exact-integer-verified where map-ids.json has a
+located spec to check against (§16.6–§16.7 give the precise count).
+
+While confirming the Fuel Tuning tree was fully enumerated (§16.6), a
+collapsed group, **Transient Throttle → Stage 1**, was found and expanded,
+revealing three further leaf pages — **Firing Angle BTDC**, **Dead Time**,
+and **Flow Rate** — none mentioned in any prior session's notes. All three
+were captured, bringing the manifest to **24 tables**:
+
+- Firing Angle BTDC and Dead Time are ordinary tables (13×4 and 1×6
+  respectively); Dead Time is a single-row table of the kind §15.4 already
+  handles (no `AxisChannel1:` section).
+- **Flow Rate is a third, previously unseen shape: a page with *neither*
+  axis.** NSP renders it in the same custom grid control as a real table
+  (visually, a single highlighted cell, not a textbox), and "Copy Entire
+  Table" works on it — but the clipboard text has only `TableUnits:` and a
+  `CellValues:` section with exactly one value, no `AxisChannel1:` and no
+  `AxisChannel2:` section at all.
+  `Capture-NspScalarPage.ps1` was tried on it first and correctly refused
+  (exit code 3, "no labelled Edit/ComboBox/CheckBox controls found") —
+  there is no UI-Automation field for it, only this custom grid. This is
+  the clearest evidence yet that which of the two capture mechanisms
+  applies has to be discovered per page, not assumed from how a page looks
+  or what it conceptually is (a "scalar setting" here is still only
+  reachable as a 1×1 table).
+  `parse_copy_entire_table()` previously required `AxisChannel2:`
+  unconditionally and raised `ValueError` on this shape. **Fixed**,
+  mirroring §15.4's `has_axis1` treatment exactly: `has_axis2` is now
+  computed the same way, the column-count check is skipped when the
+  section is absent (requiring exactly one column instead), and no `axis2`
+  `CanonicalItem` is emitted for such a table. Covered by a new committed
+  synthetic fixture (Synthetic Table E, `fixtures/haltech_nsp_synthetic/`)
+  and a new mutation test, N10 (§16.8), mirroring N9's structure for the
+  column axis instead of the row axis.
+
+### 16.5 Collapsed navigation groups are not the same thing as conditional pages
+
+Priority 5 asked specifically to investigate conditional and disabled
+configuration pages, and to not assume a custom-drawn tree makes anything
+unreachable. §16.4's Stage 1 finding is a direct, concrete answer to the
+first half of that, stated precisely so it isn't overclaimed as the second
+half: **Stage 1 was a collapsed tree node, not a conditional or disabled
+one.** Nothing about it was greyed out, nothing required toggling another
+setting first, and nothing about its being collapsed signalled anything
+except that nobody had clicked its expand arrow yet in this session — the
+same is true of every other group node in the tree (Corrections, O2
+Control, Long Term Fuel Trim, Enrich). Expanding it revealed three fully
+populated, normally-rendered tables with real calibration data, exactly
+like every other table captured this round.
+
+A genuinely **conditional** page — one whose own fields appear, disappear,
+enable or disable based on another field's or enumeration's current value
+— was still not found this pass, Stage 1 included. The closest thing
+examined to a non-uniform or unusual page is Lambda Corrections (§16.3),
+and that is a control-fidelity question (what `ToggleState` reports), not
+a conditionality question (no field on that page appears, disappears, or
+changes availability based on anything). This remains open; see
+ENGINEERING_BACKLOG.md.
+
+### 16.6 Fuel Tuning coverage inventory (an independent denominator)
+
+Priority 6 asked for an independent Fuel Tuning coverage denominator
+"wherever possible." map-ids.json cannot supply one on its own — it locates
+50 tables across the *whole* calibration, undifferentiated by subtree, and
+does not enumerate scalar/enum/checkbox fields at all. What *is* available,
+and was not attempted before this round, is NSP's own navigation tree for
+this one subtree: fully expanded, node by node, and visually confirmed
+rather than assumed collapsed-is-empty. The result, read directly off a
+screenshot of the fully-expanded tree, not reconstructed from memory:
+
+**25 leaf pages, 6 non-leaf group nodes, under `Fuel Tuning` (32 nodes
+including the root).**
+
+| Leaf page | Status | Evidence kind | Independently verified? |
+|---|---|---|---|
+| Target Lambda | captured | table | yes |
+| Base *(1 page → 2 tables)* | captured | table ×2 (Base Fuel, Base Ignition Angle) | yes, both |
+| Fuel Prime Pulse | captured | table | yes |
+| Cranking | captured | table | yes |
+| Corrections → Coolant Temp Correction | captured | table | yes |
+| Corrections → Air Temp Correction | captured | table | yes |
+| Corrections → MAP Correction | captured | table | no (not in map-ids.json's located set) |
+| Corrections → Post Start Correction | captured | table | yes |
+| Corrections → RPM Limiter Correction | captured | table | no |
+| Lambda Corrections | **not captured** | — | — (§16.3: control-fidelity gap, deliberate) |
+| O2 Control → Delay | captured | table | no |
+| O2 Control → Proportional Gain | captured | table | no |
+| O2 Control → Integral Gain | captured | table | no |
+| O2 Control → Derivative Gain | captured | table | no |
+| O2 Control → Long Term Fuel Trim → LTFT Gain | captured | table | no |
+| O2 Control → Long Term Fuel Trim → Bank 1 LTFT | captured | table | no |
+| Transient Throttle → Enrich → Enrich Rate | captured | table | no |
+| Transient Throttle → Enrich → Enrich Amount (Sync) | captured | table | no |
+| Transient Throttle → Enrich → Enrich Amount (Async) | captured | table | no |
+| Transient Throttle → Enrich → Ign Corr | captured | table | no |
+| Transient Throttle → Overall Correction | captured | **scalar field** (§16.2) | no (no scalar denominator exists) |
+| Transient Throttle → Coolant Temp Corr | captured | table | no |
+| Transient Throttle → Stage 1 → Firing Angle BTDC | captured | table | no |
+| Transient Throttle → Stage 1 → Dead Time | captured | table | no |
+| Transient Throttle → Stage 1 → Flow Rate | captured | table (0 axes, §16.4) | no |
+
+Totals against this inventory's own 25-leaf denominator: **24/25 leaf pages
+(96%) have captured canonical evidence** (24 tables + 1 scalar field, one
+page — Base — contributing two table items); **8/25 leaf pages (32%)** have
+that evidence **independently cell-for-cell verified** against Garage's
+unlocked map.xml via map-ids.json; **1/25 (4%)** was investigated and
+deliberately left uncaptured; **0/25** were found inaccessible — every leaf
+and group in this subtree was reachable and either captured or explicitly
+examined. No "unknown" category was needed: every leaf's status above was
+determined, not guessed.
+
+This denominator is scoped to Fuel Tuning only, for one `.nexmap` working
+copy, at the NSP/firmware versions already in use elsewhere in this report;
+it says nothing about whether every one of these 25 pages would exist on a
+different calibration or firmware build, and it is not comparable to
+map-ids.json's calibration-wide 50/28 figures (§13.6, §15.5) without
+knowing how many of those 50 located tables fall inside vs. outside Fuel
+Tuning — not checked this pass.
+
+### 16.7 Why the verified cell count stayed at 1,226 despite 21 → 24 captured tables
+
+`exactIntegerCompare` only ever counts cells belonging to a table that
+`map-ids.json` has independently **located** (it needs that spec's
+`divide_by` to compare raw stored integers at all — a table with no located
+spec has `shapeAgreesWithMapIds: None` and `exactCellVerification: None`,
+honestly, not a verified-but-trivial pass). Of the 24 captured tables, the
+same **8** have a located spec as before this round (Target Lambda, Base
+Fuel, Base Ignition Angle, Fuel Prime Pulse, Cranking, Coolant Temp
+Correction, Air Temp Correction, Post Start Correction) — all three new
+Stage 1 tables, and every other table captured this round, are
+`typed-unknown`: real, structurally sound captures, just not ones
+map-ids.json happens to have located under their NSP tree name. Adding more
+*captured* tables only grows the "captured" count; it grows the *verified*
+count only when a newly-captured table's name also happens to be one of
+map-ids.json's 50 located entries. **1,226 is the fixed total cell count
+across those same 8 tables** (unchanged in shape or content since §15.5/
+earlier), so re-running verification after adding 16 unrelated tables
+correctly reproduces the identical number — this is the accounting working
+as designed, not an extraction regression or a stalled verification step.
+Calibration coverage is correspondingly still **8/50** (§13's own honestly-
+partial `extractionStatus`), for the same reason.
+
+### 16.8 Test suite changes, and the N10/N11 numbering
+
+Four tests were added this round, in two matched pairs (mirroring T13/T14's
+real-evidence/synthetic-fixture pattern):
+
+- **T15** — real-evidence test for `haltech_nsp_scalar_adapter.py`, reading
+  `local/haltech-nsp/maserati/maserati.nsp-scalar-pages.json` from ADEF's
+  actual written output; reports SKIPPED, not a failure, if that evidence
+  is absent on a given machine.
+- **T16** — its always-on synthetic counterpart
+  (`fixtures/haltech_nsp_scalar_synthetic/`), exercising Edit/ComboBox/
+  CheckBox field kinds, numeric parsing, and the `fields` level's honest
+  `expected: None` denominator on every machine, real evidence or not.
+- **N10** — mutation test for §16.4's fix: confirms a page with neither
+  axis section parses correctly (exactly one row, one column, no axis
+  items), and that a genuinely ragged 1×2 grid with no `AxisChannel2:`
+  section to justify it is still rejected. Defined and called directly
+  after N9, which it mirrors (row axis vs. column axis).
+- **N11** — mutation test for the scalar adapter's `_parse_snapshot()`:
+  confirms it rejects an unrecognised `controlType` and a missing/empty
+  `label`, and accepts a legitimately-shaped snapshot. Defined and called
+  immediately after N10.
+
+Both new negative tests were assigned provisional numbers during
+development and swapped once before being committed, specifically so the
+final, committed order groups both table-adapter mutation tests together
+(N9, N10) ahead of the one scalar-adapter mutation test (N11) — matching
+the project's existing convention of grouping a feature's real-evidence
+test immediately before its synthetic counterpart (T13/T14, T15/T16). The
+numbers referenced anywhere else in this project's notes or commit history
+as "N10" meaning the scalar test, from earlier in this same continuation
+before that swap, are superseded by this section: as committed, **N10 is
+the table-adapter axis test, N11 is the scalar-adapter test.**
+
+### 16.9 Measured result
+
+**27/27 tests pass** (T1–T16, N1–N11) with the real Maserati evidence
+present (24 tables, 1 scalar page), including every test added this round.
+1,226/1,226 exact-integer cells agree across the 8 independently-locatable
+tables (unchanged from before this round, §16.7); all 24 captured tables'
+shapes agree with map-ids.json wherever map-ids.json has an opinion (`None`
+elsewhere, never a silent guess); `T2` confirms zero source files changed
+by any of this round's runs.
+
+### 16.10 What this pass did not attempt
+
+A genuinely conditional configuration page is still not found (§16.5) —
+worth a more deliberate, wider search specifically for fields that
+enable/disable based on another field's state, since both pages examined
+closely this round (Stage 1, Lambda Corrections) turned out not to be
+examples of it. Lambda Corrections' value remains uncaptured entirely
+(§16.3) — resolving the `ToggleState` fidelity gap (if even possible from
+outside NSP) or finding an alternative read path for it is still open.
+Whether any of map-ids.json's 50 calibration-wide located tables fall
+*outside* Fuel Tuning was not checked, so §16.6's subtree denominator and
+map-ids.json's calibration-wide one remain two separate numbers, not
+reconciled into one. The 16 newly-captured, `typed-unknown` tables from
+this round have no independent cell-for-cell check at all yet (only shape
+agreement where map-ids.json names them, which it mostly doesn't) — a
+genuine accuracy claim for them, beyond "captured and internally
+consistent," would need either a map-ids.json update or a different
+independent source entirely.
+
+## 17. Reproduce
 
 ```
 cd C:\Users\hadal\Documents\ADEF
 python -I adef/run_slice.py     # writes out/<adapter>/*.json + out/manifest.json
-python -I tests/run_tests.py    # T1-T14 + N1-N9, prints every measured number
+python -I tests/run_tests.py    # T1-T16 + N1-N11, prints every measured number
 ```
 
-The Haltech NSP table (T13) needs real evidence under `local/`, which is
-not shipped (git-ignored, same as `vendor/garage-snapshot/`) — see README's
-"Haltech NSP evidence" section for how to recreate it. Its absence reports
-SKIPPED, not a failure (T14 exercises the same adapter unconditionally via
-a committed synthetic fixture).
+The Haltech NSP tests (T13, table adapter; T15, scalar adapter) need real
+evidence under `local/`, which is not shipped (git-ignored, same as
+`vendor/garage-snapshot/`) — see README's "Haltech NSP evidence" section
+for how to recreate it with `tools/haltech_nsp_capture/`. Its absence
+reports SKIPPED, not a failure (T14/T16 exercise the same two adapters
+unconditionally via committed synthetic fixtures).

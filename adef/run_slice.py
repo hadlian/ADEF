@@ -74,12 +74,19 @@ HALTECH_NSP_FILE = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-a
 # captured locally (E2.3 review, finding 6).
 HALTECH_NSP_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_synthetic"
                                / "synthetic.nsp-axis-table-copies.json")
+# Same real-vs-synthetic split as above, for the scalar/enum/checkbox
+# capability (E2.3 continuation) - a different manifest format
+# (haltech_nsp_scalar_pages), a different adapter, same optionality.
+HALTECH_NSP_SCALAR_FILE = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-scalar-pages.json"
+HALTECH_NSP_SCALAR_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_scalar_synthetic"
+                                      / "synthetic.nsp-scalar-pages.json")
 
 
 def _candidate_paths() -> list[pathlib.Path]:
     paths = (sorted(E35_DIR.rglob("*.e35")) + list(MAXX_FILES)
              + [HTT_FILE, PDM_FILE, SYNTH_FILE, HALTECH_NSP_FILE,
-                HALTECH_NSP_SYNTHETIC_FILE])
+                HALTECH_NSP_SYNTHETIC_FILE, HALTECH_NSP_SCALAR_FILE,
+                HALTECH_NSP_SCALAR_SYNTHETIC_FILE])
     return [p for p in paths if p.exists()]
 
 

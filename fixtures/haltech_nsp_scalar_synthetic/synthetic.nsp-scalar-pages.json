@@ -1,0 +1,8 @@
+{
+  "format": "haltech_nsp_scalar_pages",
+  "about": "Invented, non-sensitive fixture - not a real car, not real Haltech data. Exercises haltech_nsp_scalar_adapter.py end to end (Edit/ComboBox/CheckBox field kinds, numeric parsing) on any machine, with no real NSP capture required. See ENGINEERING_BACKLOG.md / REPORT.md (E2.3 continuation).",
+  "pages": [
+    {"name": "Synthetic Engine Configuration", "file": "synthetic-page-a.scalarpage.json"},
+    {"name": "Synthetic Lambda Corrections", "file": "synthetic-page-b.scalarpage.json"}
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "format": "haltech_nsp_scalar_page_snapshot",
+  "page": "Synthetic Lambda Corrections",
+  "fields": [
+    {"label": "Generic Correction", "controlType": "CheckBox", "toggleState": "Off"},
+    {"label": "Fuel Comp Correction", "controlType": "CheckBox", "toggleState": "Off"}
+  ]
+}

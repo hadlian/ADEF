@@ -9,16 +9,23 @@ and accuracy. A fifth, synthetic adapter (invented, non-automotive format)
 demonstrates that the core needs zero changes to add a format it has never
 seen. A sixth adapter (E2) reads tables out of Haltech NSP itself —
 application-driven, not a file parser — via a clipboard-copy command this
-project found and verified, cell-for-cell, against Garage's own evidence.
+project found and verified, cell-for-cell, against Garage's own evidence. A
+seventh adapter (E2.3 continuation) reads scalar/enum/checkbox settings
+fields off the same live NSP session via Windows UI Automation, no
+clipboard step at all.
 
 **Status: E1 implemented and measured; E1.1 corrected and re-measured; E2
-in progress (application-driven adapter demonstrated, independently
-reviewed and corrected, Windows UI Automation investigated for E2.3, a
-reusable capture workflow demonstrated live, not yet tagged complete — the
-Fuel Tuning subtree is not fully extracted).** This is not a finished
+in progress. The Fuel Tuning subtree's own navigation tree is now fully
+enumerated (25 leaf pages, 6 group nodes, confirmed by live expansion, not
+assumed) and 24 of its 25 leaf pages have captured evidence — 24 tables via
+the clipboard adapter plus 1 scalar field via UI Automation, 8 of those 24
+tables independently cell-for-cell verified against Garage's own unlocked
+map.xml. One leaf (Lambda Corrections) was deliberately left uncaptured —
+see REPORT.md §16.3. Not yet tagged complete: independent verification only
+covers 8/24 captured leaves, not all of them.** This is not a finished
 framework. See **[REPORT.md](REPORT.md)** for the full account — what was
-built, what 23 measured tests (T1–T14, plus nine negative/mutation tests
-N1–N9) show, real bugs found and fixed along the way, places an
+built, what 27 measured tests (T1–T16, plus eleven negative/mutation tests
+N1–N11) show, real bugs found and fixed along the way, places an
 engineering proposal's own "observed" facts didn't hold up under checking,
 and what was deliberately not attempted yet (time-series logs, further
 specification work, the rest of E2's objectives — see
@@ -32,18 +39,30 @@ repositories and were not modified by this work.
 ```
 adef/core/        envelope.py, registry.py — no manufacturer or format name
                    anywhere (mechanically checked, see REPORT.md T3)
-adef/adapters/     6 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
-                   synthetic fifth, and haltech_nsp (E2: application-driven,
-                   reads a clipboard-copy format, not a file parser)
+adef/adapters/     7 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
+                   synthetic fifth, haltech_nsp (E2: application-driven,
+                   reads a clipboard-copy format, not a file parser) and
+                   haltech_nsp_scalar (E2.3 continuation: application-driven,
+                   reads scalar/enum/checkbox fields via UI Automation, no
+                   clipboard step)
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
-tests/run_tests.py T1–T14 + N1–N9, measured and printed, no framework
+tests/run_tests.py T1–T16 + N1–N11, measured and printed, no framework
+tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
+                   drive the live, offline NSP session via UI Automation +
+                   Win32 (bring the window forward, read the active page,
+                   capture a table via right-click + clipboard with
+                   freshness/identity checks, capture a scalar page) — see
+                   REPORT.md §16.1 and the "Haltech NSP evidence" section
+                   below
 fixtures/          one invented, non-automotive fixture for the synthetic
-                   adapter; one invented, non-sensitive Haltech NSP fixture
-                   (fixtures/haltech_nsp_synthetic/) for T14
+                   adapter; two invented, non-sensitive Haltech NSP fixtures
+                   (fixtures/haltech_nsp_synthetic/ for T14,
+                   fixtures/haltech_nsp_scalar_synthetic/ for T16)
 local/             real, application-captured evidence (Haltech NSP
-                   clipboard copies) — git-ignored, machine-local; see below
+                   clipboard copies and scalar-page snapshots) — git-ignored,
+                   machine-local; see below
 REPORT.md          the results note — read this first
 ENGINEERING_BACKLOG.md  open questions, deferred E2 objectives, next experiments
 ```
@@ -68,7 +87,7 @@ git clone https://github.com/hadlian/Garage.git vendor/garage-snapshot
 cd vendor/garage-snapshot && git checkout c10fcb13383a873ff591b8ab302998dc2facc661
 cd ../..
 python -I adef/run_slice.py     # -> out/<adapter>/<sha256-prefix>.json
-python -I tests/run_tests.py    # T1-T14 + N1-N9
+python -I tests/run_tests.py    # T1-T16 + N1-N11
 ```
 
 `vendor/garage-snapshot/` and `out/` are git-ignored: the first because it is
@@ -78,41 +97,60 @@ second because its contents are derived from real, private automotive files
 slice tests (REPORT.md §6) — regenerating it locally, instead of shipping it,
 is the point.
 
-### Haltech NSP evidence (E2, optional)
+### Haltech NSP evidence (E2 / E2.3, optional)
 
-The Haltech adapter (`adef/adapters/haltech_nsp_adapter.py`) needs real
-clipboard-copy text, which is not a Garage file and is not shipped here —
-see REPORT.md's Haltech NSP section for why, and `local/.gitignore` in
-spirit with `vendor/` and `out/`. `tests/run_tests.py`'s T13 and
-`run_slice.py` both skip it gracefully if absent (T13 reports SKIPPED, not
-a failure, on a machine that has not captured it) — T14 exercises the same
-adapter unconditionally against a committed, invented, non-sensitive
-fixture (`fixtures/haltech_nsp_synthetic/`), so the adapter's own
-correctness is still checked on every machine. To recreate the real
-evidence against the Maserati calibration already in Garage:
+Both Haltech adapters (`adef/adapters/haltech_nsp_adapter.py`, the
+clipboard-table shim, and `adef/adapters/haltech_nsp_scalar_adapter.py`,
+the UI-Automation scalar/enum/checkbox shim) need real evidence captured
+against a live NSP session, which is not a Garage file and is not shipped
+here — see REPORT.md's Haltech NSP sections for why, and `local/.gitignore`
+in spirit with `vendor/` and `out/`. `tests/run_tests.py`'s T13/T15 and
+`run_slice.py` both skip the real-evidence path gracefully if absent (T13/
+T15 report SKIPPED, not a failure, on a machine that has not captured
+anything) — T14/T16 exercise the same two adapters unconditionally against
+committed, invented, non-sensitive fixtures (`fixtures/
+haltech_nsp_synthetic/`, `fixtures/haltech_nsp_scalar_synthetic/`), so both
+adapters' own correctness is still checked on every machine.
 
+**Recreating it uses `tools/haltech_nsp_capture/`, not manual copy/paste**
+(superseding this project's earlier, purely-manual instructions — see
+REPORT.md §16.1 for why the manual method doesn't scale past a handful of
+tables). In Haltech NSP, open `vendor/garage-snapshot/cars/
+maserati-biturbo/source/dyno run.e750-3-07-1.nexmap` as a working copy,
+offline (no ECU connected). The nav tree's own search/filter box is the
+most reliable way to reach a page (REPORT.md §15.1) — there is no
+UI-Automation `Tree` control to drive directly, confirmed two independent
+ways (REPORT.md §15.3), so reaching the right page is still a manual,
+interactive step; everything from there on is scripted:
+
+```powershell
+# find NSP's process id first, e.g.:
+Get-Process NSP | Select-Object Id, MainWindowTitle
+
+# a table page (right-click + "Copy Entire Table", clipboard-freshness and
+# active-page checked together):
+powershell -File tools\haltech_nsp_capture\Capture-NspTable.ps1 `
+    -ProcessId <pid> -ExpectedPageSubstring "Fuel Tuning - <path>" `
+    -OutFile local\haltech-nsp\maserati\<name>.copytable.txt
+
+# a scalar/enum/checkbox page (no clipboard step at all):
+powershell -File tools\haltech_nsp_capture\Capture-NspScalarPage.ps1 `
+    -ProcessId <pid> -ExpectedPageSubstring "Fuel Tuning - <path>" `
+    -OutFile local\haltech-nsp\maserati\<name>.scalarpage.json
 ```
-local/haltech-nsp/maserati/maserati.nsp-axis-table-copies.json   (manifest)
-local/haltech-nsp/maserati/target-lambda.copytable.txt
-local/haltech-nsp/maserati/base-fuel.copytable.txt
-local/haltech-nsp/maserati/base-ignition.copytable.txt
-local/haltech-nsp/maserati/fuel-prime-pulse.copytable.txt
-local/haltech-nsp/maserati/fuel-cranking.copytable.txt
-```
 
-In Haltech NSP, open `vendor/garage-snapshot/cars/maserati-biturbo/source/
-dyno run.e750-3-07-1.nexmap` as a working copy, offline (no ECU connected).
-For each table (Target Lambda; Fuel Tuning → Base; Ignition Tuning → Base;
-Fuel Tuning → Fuel Prime Pulse; Fuel Tuning → Cranking): right-click a cell
-→ **Copy Entire Table (Including Axis Setup)** → paste into a plain-text
-editor → save as the file named above (UTF-8). Typing a table's name into
-the nav tree's own search box is a more reliable way to find it than
-counting arrow-key presses (REPORT.md §15.1); a single-row table's copy
-(e.g. Fuel Prime Pulse, Cranking) has no `AxisChannel1:` section at all —
-this is expected, not a capture error (REPORT.md §15.4). The manifest
-already points at Garage's existing `map-ids.json`/`map.xml`/`.nsptables`
-for this car for unit resolution and independent cell-for-cell
-verification.
+Add the new file's name to the relevant manifest
+(`local/haltech-nsp/maserati/maserati.nsp-axis-table-copies.json` or
+`maserati.nsp-scalar-pages.json`) under `"tables"`/`"pages"`. A single-row
+table's copy has no `AxisChannel1:` section at all, and a true single-value
+page copied as a 1x1 "table" has neither `AxisChannel1:` nor
+`AxisChannel2:` — both are expected, not capture errors (REPORT.md §15.4,
+§16.4). Both table manifests already point at Garage's existing
+`map-ids.json`/`map.xml`/`.nsptables` for this car for unit resolution and
+independent cell-for-cell verification — note that verification only
+covers a captured table if map-ids.json has independently located a
+same-named spec for it (REPORT.md §16.6–§16.7 explain which of the 24
+currently-captured tables that is, and why).
 
 ## What this is not
 

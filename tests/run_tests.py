@@ -607,7 +607,8 @@ def t10_output_privacy():
     #    failure path to catch, not something to pass silently.
     expected_adapters = {"motec-e35-shim", "maxxecu-save-shim",
                           "hp-tuners-htt-shim", "synthetic-widget-shim",
-                          "haltech-nsp-axis-copy-shim"}  # synthetic fixture always present
+                          "haltech-nsp-axis-copy-shim",
+                          "haltech-nsp-scalar-page-shim"}  # synthetic fixtures always present
     if PDM_FILE.exists():
         expected_adapters.add("motec-pdm-shim")
     present_adapters = {d.name for d in out_dir.iterdir() if d.is_dir()}
@@ -720,17 +721,29 @@ def t13_haltech_nsp_axis_copy():
     c = env["content"]
     manifest_table_count = len(json.loads(HALTECH_NSP_FILE.read_text(encoding="utf-8-sig"))["tables"])
     table_items = [i for i in c["items"] if i["kind"] == "axis-table"]
-    shapes_agree = all(i["value"]["shapeAgreesWithMapIds"] for i in table_items)
+    # A table absent from map-ids.json entirely (E2.3 continuation: most of
+    # the newly-captured O2 Control/Transient Throttle tables, and the two
+    # "not_located" Corrections tables) reports shapeAgreesWithMapIds=None -
+    # "no claim made", not a disagreement - so None must not fail this
+    # check the way an actual False (in map-ids, but the wrong shape) would.
+    shapes_agree = all(i["value"]["shapeAgreesWithMapIds"] in (True, None) for i in table_items)
     v = c["verification"] or {}
     rounded = v.get("roundedCompare", {})
     exact = v.get("exactIntegerCompare", {})
     fully_verified = sorted(rounded.get("fullyVerifiedTables", []))
     expected_tables = sorted(i["id"].split("/", 1)[1] for i in table_items)
+    # Only tables map-ids.json actually located ("named" provenance) can
+    # ever appear in fullyVerifiedTables (hm.compare() needs a spec's
+    # divide_by to convert cells at all) - the many "typed-unknown" tables
+    # captured this continuation are expected to be ABSENT from that list,
+    # not a verification shortfall.
+    named_tables = sorted(i["id"].split("/", 1)[1] for i in table_items
+                           if i["provenance"] == "named")
     all_cells_agree = (rounded.get("cellsChecked", 0) > 0
                        and rounded.get("cellsAgree") == rounded.get("cellsChecked"))
     all_cells_exact = (exact.get("cellsChecked", 0) > 0
                         and exact.get("cellsExactMatch") == exact.get("cellsChecked"))
-    all_tables_verified = fully_verified == expected_tables
+    all_tables_verified = fully_verified == named_tables
     calibration_cov = c["coverage"].get("calibration", {})
     # Capture-set completeness (every table THIS manifest named) is expected
     # to be complete; calibration completeness (every table map-ids.json has
@@ -755,6 +768,88 @@ def t13_haltech_nsp_axis_copy():
                 f"warnings={c['warnings']}")
 
 
+# --------------------------------------------------------------------- T15
+HALTECH_NSP_SCALAR_FILE = ROOT / "local" / "haltech-nsp" / "maserati" / "maserati.nsp-scalar-pages.json"
+HALTECH_NSP_SCALAR_SYNTHETIC_FILE = (ROOT / "fixtures" / "haltech_nsp_scalar_synthetic"
+                                      / "synthetic.nsp-scalar-pages.json")
+
+
+def t15_haltech_nsp_scalar_page():
+    """E2.3 continuation: the scalar/enum/checkbox adapter
+    (haltech_nsp_scalar_adapter.py), read from ADEF's ACTUAL written output
+    under out/ (E1.1 item 8), not a fresh extract() call. Real evidence
+    under local/ is machine-local and git-ignored - absent, this reports
+    SKIPPED, not PASS (same discipline as T13/T14: T16 below is the
+    always-on counterpart that needs no real evidence)."""
+    if not HALTECH_NSP_SCALAR_FILE.exists():
+        report("T15", "Haltech NSP scalar-page adapter: every captured "
+                      "page's fields extract with the right kind (scalar/"
+                      "enum/checkbox) and numeric parsing",
+                True, "no local/haltech-nsp scalar-page evidence on this "
+                      "machine (see README; T16 runs unconditionally "
+                      "against a synthetic fixture instead)", status="SKIPPED")
+        return
+    env = _load_envelope_for("haltech-nsp-scalar-page-shim", HALTECH_NSP_SCALAR_FILE)
+    c = env["content"]
+    manifest_page_count = len(json.loads(
+        HALTECH_NSP_SCALAR_FILE.read_text(encoding="utf-8-sig"))["pages"])
+    page_items = [i for i in c["items"] if i["level"] == "fields"]
+    pages_cov = c["coverage"]["pages"]
+    ok = (pages_cov["extracted"] == manifest_page_count and pages_cov["unknown"] == 0
+          and len(page_items) > 0
+          and all(i["value"].get("controlType") in ("Edit", "ComboBox", "CheckBox")
+                  for i in page_items))
+    report("T15", "Haltech NSP scalar-page adapter: every captured page's "
+                  "fields extract with the right kind (scalar/enum/"
+                  "checkbox) and numeric parsing",
+            ok, f"{pages_cov['extracted']}/{manifest_page_count} pages "
+                f"extracted, {pages_cov['unknown']} unknown; "
+                f"{len(page_items)} field(s); "
+                f"warnings={c['warnings']}")
+
+
+def t16_haltech_nsp_scalar_synthetic_fixture():
+    """Always-on counterpart to T15 (mirrors T14's rationale): exercises the
+    same adapter against an invented, committed, non-sensitive fixture
+    (fixtures/haltech_nsp_scalar_synthetic/), so this adapter's own
+    correctness - Edit/ComboBox numeric+string value capture, CheckBox
+    toggleStateRaw/note capture, and the 'fields' level's honest
+    expected=None denominator - is checked on every machine, never skipped."""
+    env = _load_envelope_for("haltech-nsp-scalar-page-shim", HALTECH_NSP_SCALAR_SYNTHETIC_FILE)
+    c = env["content"]
+    by_id = {i["id"]: i for i in c["items"]}
+    checks = [
+        ("both synthetic pages extracted, 0 unknown",
+         c["coverage"]["pages"]["extracted"] == 2 and c["coverage"]["pages"]["unknown"] == 0),
+        ("'fields' level has no invented independent denominator",
+         c["coverage"]["fields"]["expected"] is None),
+        ("Edit field 'Engine Capacity' captured as scalar with numeric value",
+         by_id["scalarpage/Synthetic Engine Configuration/Engine Capacity"]["kind"] == "scalar"
+         and by_id["scalarpage/Synthetic Engine Configuration/Engine Capacity"]
+             ["value"]["valueNumeric"] == 2.495),
+        ("ComboBox field 'Engine Type' captured as enum with its resolved "
+         "display string, not coerced to a number",
+         by_id["scalarpage/Synthetic Engine Configuration/Engine Type"]["kind"] == "enum"
+         and by_id["scalarpage/Synthetic Engine Configuration/Engine Type"]
+             ["value"]["valueRaw"] == "Piston 4 Stroke"
+         and by_id["scalarpage/Synthetic Engine Configuration/Engine Type"]
+             ["value"]["valueNumeric"] is None),
+        ("CheckBox field captured with raw toggleState and the fidelity caveat note",
+         by_id["scalarpage/Synthetic Lambda Corrections/Generic Correction"]["kind"] == "checkbox"
+         and by_id["scalarpage/Synthetic Lambda Corrections/Generic Correction"]
+             ["value"]["toggleStateRaw"] == "Off"
+         and "note" in by_id["scalarpage/Synthetic Lambda Corrections/Generic Correction"]["value"]),
+    ]
+    ok = all(result for _, result in checks)
+    report("T16", "Haltech NSP scalar-page adapter, synthetic fixture "
+                  "(always runs, no real evidence needed): Edit/ComboBox/"
+                  "CheckBox field kinds, numeric parsing and the honest "
+                  "'fields' denominator all check out against a hand-built, "
+                  "committed fixture",
+            ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}"
+                           for label, result in checks))
+
+
 # --------------------------------------------------------------------- T14
 def t14_haltech_nsp_synthetic_fixture():
     """Always-on counterpart to T13 (E2.3 review, finding 6): exercises the
@@ -770,9 +865,10 @@ def t14_haltech_nsp_synthetic_fixture():
     exact = v.get("exactIntegerCompare", {})
     table_b_axis1 = by_id["table/Synthetic Table B/axis1"]
     checks = [
-        ("all three tables extracted, 0 unknown",
-         c["coverage"]["tables"]["extracted"] == 3 and c["coverage"]["tables"]["unknown"] == 0),
-        ("calibration coverage complete (3/3 located tables captured)",
+        ("all four tables extracted, 0 unknown",
+         c["coverage"]["tables"]["extracted"] == 4 and c["coverage"]["tables"]["unknown"] == 0),
+        ("calibration coverage complete (3/3 located tables captured; Table E "
+         "is typed-unknown and so is not part of this denominator)",
          c["coverage"]["calibration"]["extracted"] == 3
          and c["coverage"]["calibration"]["unknown"] == 0),
         ("overall extraction status complete", c["extractionStatus"] == "complete"),
@@ -795,6 +891,15 @@ def t14_haltech_nsp_synthetic_fixture():
          and "table/Synthetic Table C/axis2" in by_id
          and by_id["table/Synthetic Table C"]["value"]["axisChannel1"] is None
          and by_id["table/Synthetic Table C"]["value"]["cellsConverted"][0] == [32.1, 64.2]),
+        ("Table E (no AxisChannel1 or AxisChannel2 section at all - a true "
+         "single-value page copied as a 1x1 table) extracted with no axis "
+         "items at all, not a crash or a fabricated axis",
+         "table/Synthetic Table E/axis1" not in by_id
+         and "table/Synthetic Table E/axis2" not in by_id
+         and by_id["table/Synthetic Table E"]["value"]["axisChannel1"] is None
+         and by_id["table/Synthetic Table E"]["value"]["axisChannel2"] is None
+         and by_id["table/Synthetic Table E"]["value"]["cellsRaw"] == [[987.0]]
+         and by_id["table/Synthetic Table E"]["provenance"] == "typed-unknown"),
     ]
     ok = all(result for _, result in checks)
     report("T14", "Haltech NSP adapter, synthetic fixture (always runs, no "
@@ -1110,6 +1215,87 @@ def n9_single_row_table_without_axis1_section():
                 f"2-row-no-axis1 rejected: {rejected_ragged}")
 
 
+def n10_single_cell_table_without_either_axis_section():
+    """Mutation test for the E2.3-continuation defect found live against the
+    Maserati's 'Stage 1 - Flow Rate' page: a true single-value page, drawn by
+    NSP in the same custom grid control as a real table, copies with NEITHER
+    AxisChannel1 NOR AxisChannel2 sections present at all - before this fix,
+    parse_copy_entire_table() unconditionally required 'AxisChannel2:' and
+    raised ValueError on every such page. Mirrors N9's structure, but for the
+    column axis: checks both that the now-legitimate case parses (no row or
+    column axis reported, exactly 1x1 cell) AND that a genuinely malformed
+    copy - more than one column of cells with no axis2 section to justify it
+    - is still rejected, not silently accepted."""
+    from adef.adapters import haltech_nsp_adapter as _hnsp
+    good_text = "TableUnits: 18\n\nCellValues:\n\n987"
+    parsed = _hnsp.parse_copy_entire_table(good_text)
+    parses_ok = (parsed["has_axis1"] is False and parsed["has_axis2"] is False
+                 and parsed["axis1_channel"] is None and parsed["axis2_channel"] is None
+                 and parsed["cells"] == [[987.0]])
+    bad_text = "TableUnits: 18\n\nCellValues:\n\n987\t654"
+    rejected_ragged = False
+    try:
+        _hnsp.parse_copy_entire_table(bad_text)
+    except ValueError:
+        rejected_ragged = True
+    ok = parses_ok and rejected_ragged
+    report("N10", "Negative test: a single-value page's clipboard copy with "
+                  "no AxisChannel1 or AxisChannel2 section at all parses "
+                  "correctly (no row or column axis reported), but a 1x2 "
+                  "grid with no axis2 section to justify it is still "
+                  "rejected, not silently accepted",
+            ok, f"single-cell-no-axes parses correctly: {parses_ok}; "
+                f"1x2-no-axis2 rejected: {rejected_ragged}")
+
+
+def n11_scalar_snapshot_rejects_unrecognised_control_type():
+    """Mutation test for haltech_nsp_scalar_adapter._parse_snapshot(): a
+    field with a controlType this adapter has never been told how to read
+    must be a hard error (refuses to guess at its kind/value), not silently
+    dropped or mis-kinded. Also checks a field with no label is rejected,
+    and that a wholly legitimate snapshot (same shape as the synthetic
+    fixture) is NOT rejected."""
+    from adef.adapters import haltech_nsp_scalar_adapter as _scalar
+    good = json.dumps({
+        "format": "haltech_nsp_scalar_page_snapshot",
+        "page": "N11 fixture page",
+        "fields": [{"label": "Some Field", "controlType": "Edit", "value": "1.0"}],
+    })
+    bad_control_type = json.dumps({
+        "format": "haltech_nsp_scalar_page_snapshot",
+        "page": "N11 fixture page",
+        "fields": [{"label": "Some Field", "controlType": "RadioButton", "value": "1.0"}],
+    })
+    bad_label = json.dumps({
+        "format": "haltech_nsp_scalar_page_snapshot",
+        "page": "N11 fixture page",
+        "fields": [{"label": "", "controlType": "Edit", "value": "1.0"}],
+    })
+    accepted_good = False
+    try:
+        _scalar._parse_snapshot(good)
+        accepted_good = True
+    except ValueError:
+        pass
+    rejected_control_type = False
+    try:
+        _scalar._parse_snapshot(bad_control_type)
+    except ValueError:
+        rejected_control_type = True
+    rejected_label = False
+    try:
+        _scalar._parse_snapshot(bad_label)
+    except ValueError:
+        rejected_label = True
+    ok = accepted_good and rejected_control_type and rejected_label
+    report("N11", "Negative test: the scalar-page parser rejects an "
+                  "unrecognised controlType and a missing/empty label, but "
+                  "accepts a legitimately-shaped snapshot",
+            ok, f"legitimate snapshot accepted: {accepted_good}; "
+                f"unrecognised controlType ('RadioButton') rejected: "
+                f"{rejected_control_type}; empty label rejected: {rejected_label}")
+
+
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
 
@@ -1131,6 +1317,8 @@ def main():
     t12_consumer_usefulness()
     t13_haltech_nsp_axis_copy()
     t14_haltech_nsp_synthetic_fixture()
+    t15_haltech_nsp_scalar_page()
+    t16_haltech_nsp_scalar_synthetic_fixture()
     n1_privacy_scan_catches_leaked_token()
     n2_round_trip_catches_corrupted_value()
     n3_completeness_accounting_catches_dropped_count()
@@ -1140,6 +1328,8 @@ def main():
     n7_extraction_failure_does_not_leak_source_name()
     n8_identity_changes_with_companion_file()
     n9_single_row_table_without_axis1_section()
+    n10_single_cell_table_without_either_axis_section()
+    n11_scalar_snapshot_rejects_unrecognised_control_type()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")

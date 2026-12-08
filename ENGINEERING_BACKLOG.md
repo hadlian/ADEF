@@ -35,10 +35,23 @@ REPORT.md keeps the history, this file doesn't need to.
   DataGrid's automation tree (a pinned column outside the reported
   `ColumnCount`? a separate sibling control?) was not resolved.
 - **A genuinely conditional configuration page was not found or inspected**
-  (E2.3 continuation) — the one scalar page investigated (`Engine
-  Configuration`) had no fields that appear/disappear based on another
-  field's value. Worth a deliberate search before calling "conditional
+  (E2.3 continuation, round 2 — REPORT.md §16.5) — two candidates were
+  examined closely and both turned out NOT to be examples: `Transient
+  Throttle - Stage 1` is a collapsed tree group, not a conditional one
+  (expanding it revealed three ordinary, fully-populated tables, nothing
+  disabled); `Lambda Corrections` has a real anomaly (see below) but it's a
+  control-fidelity question, not fields appearing/disappearing based on
+  another value. Worth a deliberate, wider search specifically for
+  enable/disable relationships between fields before calling "conditional
   configuration pages" investigated.
+- **`Fuel Tuning - Lambda Corrections`'s `CheckBox.ToggleState` does not
+  reflect its visible selection** (REPORT.md §16.3) — both of its two
+  apparent options report `ToggleState: Off` via UI Automation even when a
+  screenshot shows one selected; `ComboBox.ValuePattern` is independently
+  confirmed reliable on the same session, so this looks specific to this
+  control, not to UI Automation generally. Deliberately left uncaptured
+  rather than recorded as if reliable. Whether this is resolvable from
+  outside NSP (a different pattern, a different property) is unexamined.
 - **"kelvin x10, shown in F" now has two corroborating data points** (Fuel
   Prime Pulse's and Cranking's shared axis-2 breakpoints, both channel 229)
   but no verified `_AXIS_CONVERT` entry was added for it yet — still
@@ -47,15 +60,17 @@ REPORT.md keeps the history, this file doesn't need to.
 
 ## Deferred E2 objectives
 
-- **E2.3 — a whole configuration subtree**, beyond the five tables captured
-  so far (Target Lambda, Base Fuel, Base Ignition Angle, Fuel Prime Pulse,
-  Cranking): function states and the relationships between pages are still
-  unstarted; scalars and enumerations have a working reading method
-  (below) but only one page has actually been read that way. The remaining
-  Fuel Tuning children (Corrections, Lambda Corrections, O2 Control,
-  Transient Throttle) are not yet captured. Would also need to establish
-  whether NSP can enumerate its own expected content (vs. only showing what
-  a human has already navigated to).
+- **E2.3 — a whole configuration subtree.** Resolved as far as capture goes
+  (REPORT.md §16.6): Fuel Tuning's own tree is now fully enumerated (25
+  leaf pages, 6 groups), 24/25 leaves have captured evidence, 1/25 (Lambda
+  Corrections) was investigated and deliberately left uncaptured, 0/25 are
+  inaccessible. Still open: only 8/24 captured leaves are independently
+  cell-for-cell verified (REPORT.md §16.7); function states and the
+  relationships *between* pages (as opposed to each page's own content)
+  are unstarted; and whether NSP can enumerate its own expected content
+  (vs. only showing what a human has already navigated to) is still
+  unestablished — this round's inventory came from manually expanding every
+  node and reading the tree, not from any such enumeration API.
 - **E2.4 — the full Maserati calibration**, with enabled-vs-disabled vs.
   conditional-page accounting. Needs the F4 function list (already read for
   the OLD copy method, `nsp-functions.json` in Garage) cross-referenced
@@ -115,13 +130,19 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
   stored integers. UI Automation is a candidate *complement* (active-table
   verification, structural cross-check, scalar/enum reading) to the
   clipboard method, not a replacement for it on tables.
+- **Which mechanism applies to a given page is discovered per page, not
+  assumed** (REPORT.md §16.4): a page that visually looks like a single
+  scalar value can still be drawn in NSP's custom table grid, with no
+  Edit/ComboBox/CheckBox control at all (`Fuel Tuning - Stage 1 - Flow
+  Rate` — `Capture-NspScalarPage.ps1` correctly refused it; the table
+  adapter's clipboard copy worked instead).
 
 ## Proposed experiments, not yet run
 
-- **A deliberate search for a genuinely conditional configuration page**
-  (fields that appear/disappear based on another field's or enumeration's
-  value) — the one scalar page investigated so far (`Engine Configuration`)
-  did not have one.
+- **A deliberate, wider search for a genuinely conditional configuration
+  page** (fields that appear/disappear based on another field's or
+  enumeration's value) — two candidates examined this round (Stage 1,
+  Lambda Corrections) were not examples of this; see above.
 - **Where the RPM column actually lives in the DataGrid's automation
   tree** — would complete the "read an open table via UI Automation
   alone" capability (currently missing only the row axis).
@@ -137,7 +158,19 @@ to NSP). Full writeup: REPORT.md §14.2, §15.1–§15.3. Summary:
 
 ## Deferred improvements
 
-- `haltech_nsp_adapter.py` currently reads only the 3 tables named in its
-  manifest; nothing structural stops adding more table entries to the same
-  manifest as more are captured (Base Ignition's companion tables, the
-  Corrections subtree, etc.) — this is capacity, not a design limit.
+- **No independent, per-field denominator exists for scalar/enum/checkbox
+  settings** (`haltech_nsp_scalar_adapter.py`'s "fields" coverage level is
+  `expected: None`, honestly) — unlike tables, which have map-ids.json.
+  Finding or building such a catalog (an F4-equivalent function list?)
+  would let that adapter report real completeness instead of just a raw
+  count.
+- **Whether map-ids.json's 50 calibration-wide located tables include any
+  outside Fuel Tuning** is unchecked (REPORT.md §16.6) — needed to relate
+  this project's new Fuel-Tuning-scoped inventory (25 leaves) to
+  map-ids.json's own calibration-wide 50/28 figures; right now they are two
+  separate, non-comparable numbers.
+- **The 16 `typed-unknown` tables captured this round have no independent
+  cell-for-cell check**, only shape agreement where map-ids.json happens to
+  name them (REPORT.md §16.10) — a real accuracy claim for them would need
+  either a map-ids.json update (adding their specs) or a different
+  independent source entirely.
