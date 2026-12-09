@@ -4572,34 +4572,51 @@ to touch DSSS, AEL or Garage — its contents were not opened beyond the
 filenames a directory listing already showed, and nothing in it was read
 or acted on.
 
-### 34.3 Real source-data acquisition — 2 of 4 known files now available
+### 34.3 Real source-data acquisition — 3 of 4 known files now available
 
-Two of the four files Garage's own `logs/index.json` files document by
+Three of the four files Garage's own `logs/index.json` files document by
 hash are now present under this project's own `local/` (git-ignored,
 confirmed via `git status --ignored`), copied under the catalog's own
-privacy-safe names rather than the originals (which carried a real
-person's name in each case, per the same rule Garage's own `add-log`
-already enforces) — **and independently verified byte-for-byte against
-Garage's own documented hash, not merely by matching size**:
+privacy-safe names rather than the originals where the original carried
+a real person's name (per the same rule Garage's own `add-log` already
+enforces) — **and independently verified byte-for-byte against Garage's
+own documented hash, not merely by matching size**:
 
 | File | sha256 | Status |
 |---|---|---|
 | `local/aim-xrk/e46-canada/e46-canada_watkins-glen_2026-08-18_0265.xrk` | `c0522211749a5e5a94f350435f4b1ceca2a36e38f406087939d3646ae7b51777` | confirmed, exact match |
 | `local/aim-xrk/porsche-914/porsche-914_monticello_2026-10-26_0154.xrk` | `b50764ff2dd5fc7fbc4fe0766cc6acfdad4572e1bd33f413dc5a33dc5b446b5f` | confirmed, exact match |
+| `local/maxxecu-log/porsche-914/porsche-914_2025-04-27_162645.MaxxECU-Zip-log` | `ece07bb1276cb8c5fa9ad385f4a28368139996ce77c3fc50df18eea2d9b7329f` | confirmed, exact match |
+
+**The MaxxECU log (2026-12-09)**: found at
+`C:\Users\hadal\Documents\ADEF-Haltech-Research\aim-xrk\porsche-914\log_2025-04-27_162645_426.MaxxECU-Zip-log`
+(753,156 bytes — this filename carries no personal name, so the copy
+below uses the same catalog name Garage itself assigned). SHA-256
+confirmed an exact match to Garage's catalog entry at both the original
+location and after copying. **Format and integrity checked read-only**
+(Python's stdlib `zipfile`, no Garage code invoked): `ZipFile.testzip()`
+returns `None` (every member's CRC verifies), and the archive holds
+exactly the three members `maxxecu_log.py`'s own module docstring
+documents — `log_2025-04-27_162645_426.MaxxECU-Log` (4,365,537 bytes,
+the tab-separated samples), `fileinfo01.LogMetaData` (14 bytes — just
+the `LogRate=` line), and `Embedded Tune 2025-04-27_162655.MaxxECU-save`
+(1,008,514 bytes, the calibration that was running) — all dated
+2025-04-27 16:26:54/55, consistent with the filename's own embedded
+timestamp and Garage's catalog entry ("date": "2025-04-27", "time":
+"16:26:45"). The structure matches what the parser expects exactly; the
+parser itself was not run against it this round (adapter work is not
+authorized during E3.2). The original file was re-hashed in place after
+copying and is unchanged. A companion file, the same tune already
+extracted as text
+(`914 running tune 1.153 (from 2025-04-27 log).MaxxECU-save.xml`), sits
+alongside it but is not one of the four telemetry logs and was not
+copied in.
 
 Still missing: the second e46-canada log (`...0261.xrk`,
-`3364107ade64c0da01bbde05e45203073f8740ff4aee74d6937647b44d0eae69`) and —
-materially more significant, since it is the only one of the four that
-would let a MaxxECU adapter be validated against real data at all — the
-porsche-914 MaxxECU log itself
-(`porsche-914_2025-04-27_162645.MaxxECU-Zip-log`,
-`ece07bb1276cb8c5fa9ad385f4a28368139996ce77c3fc50df18eea2d9b7329f`). A
-companion file, the porsche-914 embedded tune already extracted as text
-(`914 running tune 1.153 (from 2025-04-27 log).MaxxECU-save.xml`), was
-also found alongside the located `.xrk` but is not one of the four
-telemetry logs and was not copied in.
+`3364107ade64c0da01bbde05e45203073f8740ff4aee74d6937647b44d0eae69`).
 
-Real-format validation remains blocked on the MaxxECU side specifically
-until that log is obtained; the AiM side now has two of its three
-documented real logs available for the eventual adapter-build-and-test
-phase (REPORT.md §33.7's own recommended sequence), still not yet begun.
+Real-format validation can now proceed on **both** formats once the
+generic primitives exist and adapter work is authorized: the MaxxECU
+side has its one documented real log; the AiM side has two of its three.
+REPORT.md §33.7's recommended build-and-test sequence remains not yet
+begun.

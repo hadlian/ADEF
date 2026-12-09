@@ -39,16 +39,19 @@ REPORT.md keeps the history, this file doesn't need to.
   cross-check Garage's own parser against, not yet linked or used.
   Neither app has a default telemetry-storage folder on this machine;
   both rely on manual log download/import.
-- **2 of 4 real telemetry files now available (REPORT.md §34.3)**, each
+- **3 of 4 real telemetry files now available (REPORT.md §34.3)**, each
   independently SHA-256-verified against Garage's own
   `logs/index.json`, under `local/` (git-ignored):
-  `local/aim-xrk/e46-canada/e46-canada_watkins-glen_2026-08-18_0265.xrk`
-  and
-  `local/aim-xrk/porsche-914/porsche-914_monticello_2026-10-26_0154.xrk`.
-  **Still missing, and blocking real-format validation on the MaxxECU
-  side specifically**: the porsche-914 MaxxECU log itself
-  (`ece07bb1...b7329f`) and the second e46-canada `.xrk`
-  (`3364107a...0eae69`).
+  `local/aim-xrk/e46-canada/e46-canada_watkins-glen_2026-08-18_0265.xrk`,
+  `local/aim-xrk/porsche-914/porsche-914_monticello_2026-10-26_0154.xrk`,
+  and (2026-12-09)
+  `local/maxxecu-log/porsche-914/porsche-914_2025-04-27_162645.MaxxECU-Zip-log`
+  — the last one zip-integrity-checked (`testzip()` clean) and confirmed
+  to hold exactly the three members `maxxecu_log.py` expects, not yet run
+  through the actual parser. **Still missing**: the second e46-canada
+  `.xrk` (`3364107a...0eae69`) — no longer blocking either format's
+  real-data validation, since each format now has at least one real,
+  verified log available.
 - **Future validation task, not scheduled, not started**: once a real
   AiM adapter exists (not authorized yet), cross-check Garage's parser
   output against the official AiM XRK DLL (`MatLabXRK-2022-64-ReleaseU.dll`,
