@@ -23,9 +23,19 @@ accepted; **E3.2's generic time-series primitives
 WITH DOCUMENTED LIMITATIONS** (three independent corrective review
 rounds, all addressed). **Combined suite: 115/115 passing** (63/63
 time-series + 52/52 existing). Three narrow defensive-validation gaps are
-recorded as E3.3 backlog items, not yet fixed. No AiM or MaxxECU adapter
-exists or is authorized; E3.3 has not begun. This is not a finished
-framework.
+recorded as E3.3 backlog items. **E3.3-A** (MaxxECU investigation,
+validation and adapter design) is independently ACCEPTED WITH DOCUMENTED
+LIMITATIONS (REPORT.md §38). **E3.3-B** was delivered in REPORT.md §39:
+- the MaxxECU log adapter `maxxecu-log-shim`;
+- validation-tool corrections F06–F10;
+- the three deferred time-series fixes.
+
+**E3.3 is complete.** E3.3-A, E3.3-B and E3.3-C are ACCEPTED WITH
+DOCUMENTED LIMITATIONS and closed (`maxxecu-log-shim` 0.1.2; REPORT.md
+§38–§43). Validation covers one verified recording; there is no claim
+of universal MaxxECU compatibility. The combined suite is 152/152 (52 + 66 + 34
+MaxxECU tests).
+No AiM adapter exists. This is not a finished framework.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For

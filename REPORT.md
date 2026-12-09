@@ -46,6 +46,12 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 35. E3.1 — architecture accepted (Part B), subject to safeguards E3-S01–E3-S08 (2026-12-09)
 - 36. E3.2 — generic time-series infrastructure: independently accepted with documented limitations (2026-12-09)
 - 37. Documentation reorganization (2026-12-09): README status-history archived
+- 38. E3.3-A — MaxxECU telemetry investigation, independent accuracy validation and adapter design (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+- 39. E3.3-B — MaxxECU production adapter, validation-tool corrections F06–F10 and deferred time-series fixes (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted; records E3.3-A's acceptance with documented limitations)
+- 40. E3.3-B review — targeted corrections B-F01 (silent numeric precision loss) and B-F02 (conflicting coverage denominators) (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+- 41. E3.3-B review round 2 — final B-F01 correction at the integer publication boundary (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+- 42. E3.3-C — final production accuracy validation and E3.3 closeout (2026-12-09, SUBMITTED FOR FINAL INDEPENDENT REVIEW, not accepted; records E3.3-B's acceptance with documented limitations)
+- 43. E3.3 final acceptance record — E3.3-A, B and C ACCEPTED WITH DOCUMENTED LIMITATIONS and closed; commit and push authorized (2026-12-09)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -5073,3 +5079,1556 @@ acceptance decision, or evidence reference was altered.
 > items, not reopened here. No AiM or MaxxECU adapter exists or is
 > authorized.
 
+
+## 38. E3.3-A — MaxxECU telemetry investigation, independent accuracy validation and adapter design (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+Authorized 2026-12-09 (GOVERNANCE.md §B). Scope: investigation, validation
+and *design* only. No adapter was implemented, `adef/` is unchanged, E3.2
+was not reopened, Garage (pinned snapshot `c10fcb1`) was run but not
+modified (its own `git status` stays clean), and nothing was committed.
+The three deferred `timeseries.py` defensive-validation gaps stay with
+E3.3-B.
+
+Every figure below can be reproduced with
+`python -I tools/maxxecu_log_validation.py <log> --mtune-csv <export.csv>`.
+This is a new standalone, standard-library evidence tool that `adef/`
+never imports. Evidence produced this round is in
+`local/maxxecu-log/porsche-914/e3.3a-evidence/` (git-ignored):
+- `mtune-1.162.1_csv-export.csv`, sha256 `4f3061a9…9cc4b`
+- `mtune-log-viewer-end-of-log.jpg`, sha256 `948bfe3f…605138`
+- `validation.json`, sha256 `9d3e9103…3e1b`
+
+### 38.1 Source reverification
+
+- **Outer file**: `local/maxxecu-log/porsche-914/porsche-914_2025-04-27_162645.MaxxECU-Zip-log`.
+  - sha256 `ece07bb1…7329f`, 753,156 bytes.
+  - Matches Garage's `cars/porsche-914/logs/index.json` and §34.3 exactly.
+  - Re-hashed after every step, including after MTune had opened a
+    scratch copy. Unchanged throughout.
+- **Zip integrity**: `testzip()` is clean. It holds three members:
+  - the log, sha256 `3f4850c1…56c41`;
+  - `fileinfo01.LogMetaData`, which holds exactly `LogRate=0.04\r\n`;
+  - the embedded tune, sha256 `9f13f55c…1e030`.
+- **Log member, read without Garage**:
+  - Pure ASCII: no byte above 0x7F and no stray control bytes.
+  - 21,567 CRLF line endings, and no bare CR or LF.
+  - The header and all 21,566 rows end in a tab.
+  - All 58 header cells match `Name [index]`, with no duplicate ids or
+    names.
+  - Every row is exactly 58 cells wide.
+  - All 1,250,828 cells match `-?\d+(\.\d+)?`. No exponents and no
+    leading zeros. The token shapes are `9`, `9.9`, `-9` and `-9.9`.
+  - **Trailing zeros are stripped.** For example, Coolant temp is written
+    `56` on one row and `56.3` on another. So the number of decimals is
+    *not* a fixed per-channel precision.
+
+### 38.2 Garage's unmodified parser against the raw bytes
+
+`parsers/maxxecu_log.series()` returns:
+- 58 channels × 21,566 rows;
+- `rate_s` 0.04, `duration_s` 862.64;
+- date/time `2025-04-27 16:26:45`;
+- embedded-tune firmware `1.153.18144`.
+
+**Cell-for-cell, all 1,250,828 values equal `float(raw token)`, with 0
+mismatches and 0 `None` cells.** Every header round-trips as
+`f"{name} [{id}]"`. Every token is also recoverable exactly from its
+double (`repr`), so nothing is lost at the value level.
+
+Garage's *values* are correct. Its *time model* and its reading of a few
+channels are not (§38.4).
+
+### 38.3 Native application: MaxxECU MTune 1.162.1
+
+How the log was opened:
+- MTune ran **offline (DISCONNECTED)**. No ECU was involved.
+- The log was opened from a scratch copy through MTune's own "Open log
+  file" dialog.
+- MTune asked whether to load the log's embedded tune. That was
+  accepted, in memory only, because its help says the log viewer takes
+  units from the tune. Nothing was saved.
+
+What MTune showed and exported:
+- **Log info tab**: FW 1.153.18144, MTune 1.153, ECU type RACE, rev 13,
+  *"Downloaded: 2025-04-27 16:26:55"* and *"Average log rate: 25.0 Hz"*.
+  The ECU serial is also displayed there. It is deliberately not
+  recorded anywhere.
+- **CSV export** (right-click → "Save log-file as new log-file…" →
+  CSV-file, "localized units" left unticked):
+  - The header is byte-identical to the log's.
+  - Same 21,566 rows. No columns were added: **MTune's export has no
+    time column.**
+  - **All 1,250,828 cells agree with the raw tokens.** 867,934 are exact
+    as doubles, and 382,894 are equal once both sides are rounded to
+    single precision, because MTune prints float32 values widened to
+    double (e.g. `4.96999979019165`). 0 differ.
+  - So MTune holds values internally as float32, and the log's decimal
+    token is the more precise representation.
+- **Time axis.** MTune's own help (`settings-configuration-ecu_logging_settings.html`)
+  says the logging *"will run slower than the target rate. We use the
+  timestamp channel to get the correct time axis in the log viewer."*
+  The viewer's time labels confirmed this. Each one equals `t[i] = Σ
+  LogTimestamp[1..i]`, while `i × 0.04` does not:
+
+  | MTune label | Row | Σ Log Timestamp | Row × 0.04 |
+  |---|---|---|---|
+  | 47.316 s | 1164 | 47.31634 s | 46.56 s |
+  | 10m36.294s | 15659 | 636.29351 s | 626.36 s |
+  | 14m33.050s | 21486 | 873.04998 s | 859.44 s |
+  | **14m36.263s (end of log)** | 21565 | **876.26338 s** | **862.60 s** |
+
+- **Display.** MTune shows Log Timestamp as `41.51 ms` on the last row,
+  which is that row's token. It shows Coolant/IAT in °C, Primary fuel
+  pressure in kPa, and the user CAN inputs in the tune's own typed units
+  (`kpa`, `Lambd`, `MPH`). All of these agree with Garage. It also
+  renders definition lookups as text: Lambda `Warmup`, Lambda B `---`,
+  Fuel cut reason `None`, Lambda corr state `Active`.
+- **Definitions.** The installed 1.162.1 `ecuRealtimeDataDefinitions.xml`
+  (cp1252, 1,895 items) was diffed against Garage's vendored 1.161
+  `maxxecu_defs.json` for the 58 logged ids:
+  - Type, scale, unit, unitClass and lookup are identical.
+  - The only difference is TPS Rate's display range (±3000 vs ±2000).
+  - The install adds `scaleLink: "CANInVal n Scale"` to the user CAN
+    channels. The vendored file does not carry it, so their resolution is
+    set by the tune, not by the fixed 0.1.
+
+### 38.4 Findings
+
+**MX-01 — Garage's time base is wrong by 1.58% (confirmed, high).**
+Garage computes time = row × LogRate (0.04 s, 862.64 s total) and calls
+`Log Timestamp [498]` "not a clock". In fact `Log Timestamp` is the
+**elapsed interval in ms between the previous row and this row**. Its
+definition is uint16 × 0.01 ms, so it is exact in 10 µs ticks.
+- Intervals run 39.42–42.20 ms, mean 40.634 ms. The logger runs slower
+  than its nominal 25 Hz throughout, with no drift across deciles.
+- Row 0 holds `-0.01`, meaning there is no predecessor.
+- The true duration is **876.26338 s**, 13.62 s longer than Garage
+  reports.
+- Three independent lines of evidence:
+  1. **Vendor documentation** (quoted above).
+  2. **MTune's own time axis** (§38.3 table, matching to the displayed
+     millisecond).
+  3. **Engine physics**, independent of both readers:
+     - Trigger-counter teeth per crank revolution, using the same row's
+       interval: **58.02 (sd 0.33, n = 13,037)**. This is exactly the
+       60-2 missing-tooth wheel the tune declares. Using the nominal
+       40 ms instead gives 58.93 (sd 0.75), and using the next row's
+       interval gives sd 1.05. This also fixes the row alignment: row
+       *i*'s interval ends at row *i*.
+     - Crank revolutions per cam home pulse: **1.99936**, against 1.96846
+       with the nominal clock. The cam turns at half crank speed, so 2 is
+       expected.
+- The ECU's own 0.1 h `Engine total time` steps span 363.8 s on the
+  timestamp clock and 358.2 s on the row clock. Neither is 360 s, so
+  that check is inconclusive and is not used.
+- Impact: every Garage-derived duration, rate and time-aligned analysis
+  on this log is 1.58% short. Lap-by-time or cross-logger alignment
+  against AiM would drift by about 13.6 s over the session.
+
+**MX-02 — Rows are not independent samples (confirmed).**
+- MTune's help says the ECU stores a value only when it changes, and
+  fills rows at full rate on download.
+- The embedded tune states each logged channel's limit in
+  `LoggingV2 RateLimit CH1..58` (0, 50 or 100). Tested as a minimum
+  update interval in ms, **no channel ever changes sooner than its
+  limit**. The 100 ms channels never change in under 120.1 ms (3 rows),
+  and the 50 ms channels never in under 79.9 ms (2 rows). There are 0
+  violations across all 58 channels.
+- This matches Garage's own `maxxecu_map.json` `channel_rates` note from
+  the MTune screen.
+- So a 100 ms channel's 21,566 rows hold about 8 real updates per second.
+  A held repeat and a genuinely unchanged new value cannot be told apart
+  in the file.
+
+**MX-03 — Definition status codes appear as numbers in value columns
+(confirmed).**
+- Lambda, Lambda A and Lambda B carry the lookup `0=---;1=Warmup;2=ERROR`
+  on a ×0.001 scale.
+- 564 Lambda rows and 564 Lambda A rows hold `0.001`. That is "Warmup",
+  not λ = 0.001.
+- All 21,566 Lambda B rows hold `0`. That is "---": no sensor, not
+  λ = 0. MTune shows these as text.
+- Garage returns them as floats, so its reported "min 0.001" for Lambda
+  is a status code. Its channel metadata does carry the `lookup` string,
+  but nothing applies it.
+- Enumeration and bitfield channels are a different case. Their values
+  are codes by design: Fuel cut reason `16384` = "Overrun" on 298 rows,
+  and Lambda corr state 0/1/2. They are not mixed with physical values.
+
+**MX-04 — The recorded date/time is not the recording time (confirmed).**
+- Garage and its `logs/index.json` take `2025-04-27 16:26:45` from the
+  log member's name as the log's own time.
+- Against that:
+  - the zip members are dated 16:26:54;
+  - MTune reports *Downloaded* 16:26:55;
+  - the embedded tune is named `…_162655`;
+  - the recording lasts 876 s.
+- A recording that ends by 16:26:55 cannot have started at 16:26:45. The
+  name time is consistent with the start of the download.
+- The recording's absolute start is **not established by anything in the
+  file**. The tune's logging start settings (`Logging Source 4`, RPM
+  600, MAP 20, 30 s off-delay) suggest a triggered start, but the option
+  label for source 4 is not established. The time zone is not recorded.
+- Consequence for E3-S04: this dataset's clock is relative only.
+
+**MX-05 — Declared min/max are display ranges, not validity limits
+(observed).** Eleven channels exceed their declared range (three of them, the lambda channels, only because of the MX-03 status codes). The rest are plausible
+real data:
+- Fuel duty 105.7% (> 100);
+- Pulse Time Cam 14,137–30,000 µs (> 10,000);
+- Trigger counter −32768…32766, against a uint16 0…32000 declaration;
+- Tick at sync loss 0 down to −232,870 µs.
+
+So the logged Trigger counter is a **signed 16-bit wrapping counter**,
+despite its uint16 definition: it wraps 50 times. The design must not
+use these ranges as validity filters.
+
+**MX-06 — Units (mostly probable, not newly confirmed).**
+- Fixed units come from the definitions by index, and MTune displays the
+  same ones.
+- The unitClass channels in this log are only `temp`, which Garage's
+  `CLASS_UNIT` gives as C, and `relpressure`, given as kPa. Their status
+  is unchanged from Garage's `log_units` entry: probable for temp,
+  confirmed for relpressure.
+- MTune's display agreeing is weak extra evidence, because display units
+  follow the user's preferences. Exporting with "localized units"
+  unticked gave values identical to the raw tokens, so the file holds
+  MTune's base units, whichever those are. Which unit `temp` is stored in
+  is still established only by plausibility (56–106 °C coolant).
+- The user CAN units are free text typed into the tune. They are not
+  validated units.
+- `BTDC` and `degrees` are MaxxECU's own unit labels.
+- 20 channels have no unit (counters, codes, lambda).
+
+**MX-07 — Garage's channel metadata, and nothing more, is reusable
+(confirmed).**
+- Ids, names, definition join, unit and unitClass, group, lookup and the
+  user-CAN unit fill from the embedded tune all agree with MTune and with
+  the raw header.
+- The embedded tune's `LoggingV2 CH1..CH58` lists **exactly the log's 58
+  ids in header order**, and `Logging CH Count` = 58. This is a
+  denominator inside the file, independent of the header.
+- `Logging Frequency` = 25 agrees with `LogRate=0.04`.
+
+**MX-08 — No other integrity issue found.**
+- There are no missing, empty or non-numeric cells, no ragged rows,
+  duplicate channels, truncation or non-ASCII bytes.
+- No in-log negative interval exists. Only row 0 is `-0.01`, so time is
+  strictly monotonic.
+- The sync losses at rows 17,341–17,594 (In Sync 1→0→1, Lost sync count
+  0→3) are recorded engine events, not file defects.
+
+### 38.5 Proposed production adapter design (for review; not implemented)
+
+**Identity and placement**
+- `adef/adapters/maxxecu_log_adapter.py`, adapter id `maxxecu-log-shim`.
+- All format knowledge stays in the adapter. `adef/core/` is not touched
+  beyond the separately scheduled E3.3-B fixes.
+
+**Reading**
+- Garage's `parse_log()` is reused, unmodified, for channel metadata only
+  (MX-07).
+- Samples and time are read by the adapter's own raw-token reader, not
+  by Garage's `series()`. Garage's floats are equal in value, but
+  Garage's time model is wrong (MX-01) and its reader would hide
+  structural defects (it returns `None` for a short row and ignores
+  extra cells).
+- Garage's `series()` stays as an independent second reader in the
+  real-data test: every cell must agree between the two readers.
+
+**Structural refusal, never a silent repair.** The adapter refuses
+publication if any of these fail:
+- exactly one `.MaxxECU-Log` member;
+- zip CRC clean;
+- `Name [index]` header grammar;
+- no duplicate ids;
+- uniform row width;
+- trailing tab on every line;
+- every token numeric.
+
+**Time (E3-S04)**
+- One clock per file: `clock_identity(source_sha256, "ecu-log-timestamp")`.
+- Timestamps are type `int` in **10 µs ticks**, cumulative: `t[0]=0`,
+  `t[i]=t[i-1]+round(LT[i]×100)`.
+- Channel metadata: `timestampUnit "10us"`, `timestampBasis "relative"`.
+  The archive member's name time is kept only as descriptive metadata,
+  labelled as download-start, never as a clock.
+- **Refuse** if any `Log Timestamp` token after row 0 has more than 2
+  decimals, or if row 0 is not a single "no predecessor" value.
+- **Preserve and flag**, never reorder (as `write_channel_samples`
+  already guarantees), any row ≥1 whose interval is ≤ 0.
+- If `Log Timestamp [498]` is absent from a future log, fall back to the
+  row index as the clock: domain `row-index`, unit `row`. Add an explicit
+  limitation that real time is unknown. The nominal LogRate is reported
+  as metadata only and **never** silently multiplied in.
+
+**Values (E3-S06)**
+- `valueType "int"` only when the definition's scale is a whole number
+  ≥1 and every token in the column is integral. Otherwise `"float"`.
+- Each token goes through `parse_value(serialize_value(float(token)))`
+  and must compare equal to its decimal value. Lossy conversion is
+  refused (this held for all 1,250,828 cells here).
+- Raw values are preserved exactly. Status codes (MX-03) are **not**
+  substituted:
+  - per channel, `meta.statusCodes` records the scaled code → label map
+    from the definition, plus a count of rows holding each code;
+  - a limitation line says those rows are not physical readings.
+- Enumeration and bitfield lookups are carried verbatim as `meta.lookup`.
+  They are never decoded into the sample stream.
+- `meta.logRateLimitMs` comes from the embedded tune (MX-02), plus a
+  disclosure that rows are fill-forward at full rate and not independent
+  samples.
+- Declared min/max (MX-05) are carried as metadata, never applied as
+  validity.
+
+**Units (MX-06)**
+- `meta.unit` follows the definitions, or `CLASS_UNIT` for a unitClass
+  only where Garage has evidence, or the tune's typed text for user CAN
+  inputs. It is `None` (not `""`) where the definitions give no unit.
+- `meta.unitStatus` is one of `defined` / `class-probable` /
+  `class-confirmed` / `user-entered`, so no inferred unit is presented as
+  confirmed.
+
+**Coverage (E3-S07)**
+- **Channels level**: `expected` = the embedded tune's `Logging CH
+  Count`, cross-checked against the non-zero `LoggingV2 CH n` list and
+  the raw header count. A disagreement between them is a limitation, not
+  a silent pick.
+- **Samples level**: per channel, `declared` = the raw CRLF line count
+  minus 1, and `read` = values written, through the accepted
+  `channel_sample_coverage()`.
+
+**Publication (E3-S01–S03, S08)**
+- One generation per source file, through `stage_generation` →
+  per-channel `write_channel_samples` → `write_manifest` → the envelope
+  (`build_envelope`) → `finalize_generation`, which runs
+  `verify_dataset()` and publishes only on success.
+- The embedded tune is extracted by the existing `maxxecu-save-shim` and
+  linked as `embeddedCalibration`, with its serial excluded as now (T10).
+
+**GPS (E3-S05)**
+- This log carries no GPS channel. The adapter records that GPS is
+  absent rather than implying it.
+- If a future log has GPS channels, they are preserved as recorded
+  channels, never derived.
+
+**Privacy**
+- No source filename, ECU serial or person name goes into any output. The
+  source is identified only by `sourceSha256`.
+
+**Not attempted**, recorded instead as limitations:
+- reconstructing true update instants from held rows;
+- decoding bitfields;
+- any absolute start time;
+- unit conversion.
+
+**Proposed tests**
+- *Synthetic, committed, always run:*
+  - a small invented zip covering every structural refusal: two log
+    members, CRC corruption, a ragged row, a missing trailing tab, a
+    duplicate id, a non-numeric token, a 3-decimal `Log Timestamp`;
+  - a mid-log non-positive interval, which is preserved and flagged;
+  - an absent `Log Timestamp`, which falls back to row-index with a
+    limitation;
+  - status-code annotation;
+  - int/float type selection;
+  - the end-to-end `finalize_generation` publish and verify.
+- *Real data, SKIPPED when absent:*
+  - 58 channels, 21,566 rows;
+  - 1,250,828 cells agreeing with both Garage `series()` and the raw
+    reader;
+  - final timestamp 87,626,338 ticks (876.26338 s);
+  - Lambda/Lambda A 564 `Warmup` rows each, and Lambda B 21,566 `---`;
+  - channel coverage 58/58 from the tune's own list;
+  - `verify_dataset` passes, and the source hash is unchanged.
+- *MTune CSV:* optionally reconciled when the git-ignored export is
+  present.
+
+### 38.6 Decisions requested from the independent reviewer
+
+1. **Status codes (MX-03)**: preserve the raw value and annotate it
+   (proposed), or map the codes to the `MISSING`/`INVALID` sentinels?
+   Annotating is lossless. Using sentinels would change values that the
+   ECU actually wrote.
+2. **Garage correction (MX-01, MX-04)**: Garage is read-only to this
+   project. Should these findings be passed to the Garage owner as a
+   note, outside ADEF, or only recorded here?
+3. **Timestamp representation**: exact integer 10 µs ticks (proposed;
+   lossless and in the format's own resolution), or float seconds?
+### 38.7 Independent review disposition (2026-12-09)
+
+The reviewer accepted E3.3-A's investigation results in principle. This
+is subject to targeted design clarifications (E3.3-A-F01 to F05) and to
+independent inspection of the delivered evidence.
+
+Decisions:
+1. **Lambda status codes**: preserve the original codes. Identify their
+   meaning and measurement validity separately. Status codes must never
+   contribute to physical statistics.
+2. **Garage**: refer MX-01 and MX-04 to Garage's owner as separate
+   findings. Garage stays read-only, and E3.3 must not depend on Garage
+   changing.
+3. **Timestamps**: integer 10 µs ticks, provided exactness is verified
+   against every original token. The scale and the relative basis are to
+   be recorded through the accepted time-series contract.
+
+E3.2 is not reopened. The three defensive-validation corrections remain
+with E3.3-B.
+
+§38.1–38.6 above are kept exactly as first submitted (standing rule 8).
+Where the sections below correct them, the correction is stated here,
+not edited in place:
+- **MX-02 overstated.** §38.4 MX-02 says a 100 ms channel's rows "hold
+  about 8 real updates per second". That derives an acquisition rate from
+  value changes, which F02 rules out. It is withdrawn: see §38.8 F02.
+- **§38.3 phrasing narrowed.** "All 1,250,828 cells agree" is restated by
+  kind of agreement in §38.8 F05.
+- **§38.5 design superseded.** Its "own raw-token reader" is narrowed in
+  §38.9 (proportionality).
+- **§38.6** is resolved by the decisions above.
+
+The machine-readable summary is
+`local/maxxecu-log/porsche-914/e3.3a-evidence/validation.json`
+(git-ignored, sha256 `3a3336f2…dfdede0`). It was produced by the revised
+`tools/maxxecu_log_validation.py`, which prints a compact excerpt and
+exits 2 with a `rejected` reason when a precondition fails.
+
+The tool's rejection path was exercised on an invented scratch archive.
+A `Log Timestamp` token of `40.125` gave `rejected: … has 3 decimals …
+rejected, not rounded`, exit 2.
+
+### 38.8 Dispositions proposed for E3.3-A-F01 to F05
+
+**F01 — Status semantics.** Proposed disposition: resolved by design,
+reusing existing canonical capabilities only.
+
+*Evidence* (`status_semantics`):
+- Lambda and Lambda A each hold 564 rows of 0.001 ("Warmup").
+- Lambda B holds 21,566 rows of 0 ("---").
+- Every code value (0.000, 0.001, 0.002) lies outside the declared
+  measurement range 0.3–2.4, so detection is unambiguous for these three
+  channels.
+- Statistics change as follows:
+
+  | | Min | Mean | n |
+  |---|---|---|---|
+  | Lambda, all rows (invalid, mixes codes) | 0.001 | 0.71160 | 21,566 |
+  | Lambda, measurement rows only | 0.586 | 0.73068 | 21,002 |
+  | Lambda B, measurement rows only | none | none | 0 |
+
+*Design*, using no new core capability:
+- **Recorded channel**, e.g. `5`, `derivation "recorded"`:
+  - Every row keeps the original numeric value, codes included, so
+    nothing is altered.
+  - Its metadata carries `lookup` (verbatim), `statusCodes` (scaled value
+    → label, e.g. `{"0.001": "Warmup"}`), `statusCodeRows` (per-code
+    counts) and `measurementRange` [0.3, 2.4].
+  - It also carries `measurementValidity: "mixed - rows equal to a
+    statusCodes value are status, not measurement"`.
+- **Derived measurement channel**, e.g. `5/measurement`,
+  `derivation "calculated"`, `derivedFrom "5"`:
+  - Same row positions and timestamps as the recorded channel.
+  - A measurement row carries the same value.
+  - A status row carries the accepted `MISSING` sentinel for `---` and
+    `Warmup` (no measurement exists at that position).
+  - It carries `INVALID` for `ERROR` (a reading exists but is not a valid
+    measurement). This stretches `INVALID`'s documented "could not be
+    decoded" wording, and the reviewer may prefer `MISSING` for all three.
+- **Statistics come only from the derived channel.** The accepted
+  `value_quality_counts()` / `verify_dataset()` valueQuality tally then
+  reports `valid` = 21,002 and `missing` = 564 for Lambda, and `valid` = 0
+  for Lambda B. A consumer computing physical statistics over `valid`
+  values never sees a code.
+- **The status label for any row** is recovered from the recorded channel
+  at the same row position.
+- **A derived channel is created only when every code value of the
+  lookup lies outside the declared measurement range.** If a code could
+  also be a real reading, no derived channel is made, the channel is
+  flagged as an ambiguity limitation, and nothing is guessed.
+- **Enumeration and bitfield channels** (Lambda corr state, Fuel cut
+  reason, Last error code, Ignition cut reason) are codes by definition.
+  Their integers are preserved, `lookup` is carried verbatim, and they
+  are never decoded into the sample stream or given a derived channel.
+- **Coverage consequence.** The accepted verifier requires
+  `coverage.channels.extracted` to equal the manifest's channel count.
+  Derived channels therefore count in the channels level: expected = 58
+  recorded (independent: the embedded tune's `LoggingV2` list) + 3
+  derived (determined by the adapter's rule above, *not* independent).
+  That split is disclosed as a warning line through `build_envelope`'s
+  existing `warnings`.
+
+**F02 — Sample-and-hold interpretation.** Proposed disposition: resolved
+by separating four quantities and recording no acquisition count
+(`sample_and_hold`).
+
+| Quantity | What it is | Example values |
+|---|---|---|
+| Recorded rows | Rows in the file; every channel has a value on every row. All preserved, none de-duplicated. | 21,566 for every channel |
+| Observed value changes | Rows whose token differs from the previous row's. | RPM 19,789; Lambda 10,179; Throttle 6,728; Coolant 1,192 |
+| Configured rate limit | Embedded tune `LoggingV2 RateLimit CH<n>`, read as a minimum update interval in ms. 0 = Full. | 29 channels at 0, 4 at 50, 25 at 100 |
+| Actual sensor acquisitions | Sampling inside the ECU. | Not recorded in the file; **not determinable** |
+
+- The rate-limit reading is *probable*. No channel changes sooner than
+  its limit: the minimum gap between changes is 79.85 ms for the 50 ms
+  channels and ≥120.1 ms for the 100 ms channels, with 0 violations.
+- Observed changes are **not** an acquisition count. An update that
+  repeats the previous value is invisible, and a held row cannot be told
+  apart from a fresh equal reading.
+- The adapter records `recordedRows` (structural, via the existing
+  `samples` level) and `observedValueChanges` per channel. It records
+  `logRateLimitMs` with status `probable` and
+  `acquisitionCount: null, acquisitionCountStatus: "not determinable from
+  the file"`.
+- It adds a warning line: rows are fill-forward at the logger's row rate
+  and are not independent acquisitions.
+
+**F03 — Timestamp precision.** Proposed disposition: verified
+(`timestamp`, `mtune_reference_points`, `mtune_supplementary_points`).
+
+- **Every source interval converts exactly.** All 21,566 `Log Timestamp`
+  tokens were checked with `decimal.Decimal`, never float:
+  - decimal places: 202 have 0, 1,896 have 1, 19,468 have 2, none have
+    more;
+  - every token × 100 is an exact integer;
+  - the float path `round(float(t)×100)` agrees on every token (a check
+    only, not the method).
+- **Unsupported precision is rejected.** More than 2 decimals, or a
+  non-integral tick count, raises `Rejected` with no rounding (shown in
+  §38.7).
+- **Scale**: 1 tick = 10 µs = 0.01 ms, the definition's own scale for
+  index 498.
+- **Basis**: relative.
+- **Origin**: row 0 = 0 ticks.
+- **First-row interval**: token `-0.01` (−1 tick), meaning no
+  predecessor. It is excluded from the sum. Including it would change the
+  final value by 1 tick, below MTune's display resolution, so the native
+  display cannot arbitrate. The exclusion rests on the token's sign.
+- **Cumulative arithmetic**: `t[0]=0; t[i]=t[i-1]+ticks[i]`, pure integer
+  addition. Intervals range from 3,942 to 4,220 ticks, with 0 intervals ≤0
+  after row 0, so the clock is strictly monotonic.
+- **Final timestamp**: row 21,565 = **87,626,338 ticks = 876.26338 s**,
+  exact. Garage's row × LogRate gives 862.64 s.
+- **MTune native reference points**, each within 0.5 ms (MTune's display
+  rounding). Neighbouring rows are 40.5–41.5 ms apart, so each
+  row-to-label match is unambiguous:
+
+  | MTune label (evidence file) | Row | Tick clock (s) | Diff | Row × 0.04 | Diff |
+  |---|---|---|---|---|---|
+  | 47.316s (`mtune-ref-1…`) | 1,164 | 47.31634 | +0.34 ms | 46.56 | −0.756 s |
+  | 10m 36.294s (`mtune-ref-2…`) | 15,659 | 636.29351 | −0.49 ms | 626.36 | −9.934 s |
+  | 14m 33.050s (`mtune-ref-3…`) | 21,486 | 873.04998 | −0.02 ms | 859.44 | −13.610 s |
+  | 14m 36.263s, end (`mtune-ref-4…`) | 21,565 | 876.26338 | +0.38 ms | 862.60 | −13.663 s |
+  | *Supplementary:* 0.000s, start (`mtune-sup-a…`) | 0 | 0 | 0 | 0.00 | 0 |
+  | *Supplementary:* 3m 59.984s (`mtune-sup-b…`) | 5,904 | 239.98424 | +0.24 ms | 236.16 | −3.824 s |
+
+- The two supplementary points were captured in this review round from
+  the same MTune session. The start point directly confirms the row-0
+  origin.
+- Reference point 1's crop clips the "7" of "47". Its value is
+  corroborated by MTune's time-on-screen menu, which read "Current (47.25
+  sec)". That screenshot was not kept because its full frame shows the
+  ECU serial.
+
+**F04 — Date/time provenance.** Proposed disposition: preserved with
+meaning and status; no absolute start claimed (`provenance`).
+
+| Item | Value | Meaning | Status |
+|---|---|---|---|
+| Outer filename as downloaded | `log_2025-04-27_162645_426.MaxxECU-Zip-log` (§34.3); catalog name now `porsche-914_2025-04-27_162645…` | Host metadata, not source bytes | Verified, recorded in §34.3 |
+| Log member name time | 2025-04-27 16:26:45.426 | Consistent with the start of the download | **Inference** (ordering argument), not documented by MaxxECU |
+| Zip member timestamps | 16:26:54, all three members | Archive creation; DOS format, 2 s resolution, local time, no zone | Verified bytes |
+| Embedded tune name time | 16:26:55 | MaxxECU docs: for an ECU-internal log, the tune saved right after the download finishes. For a PC-recorded log, the tune at log start. | Verified bytes. That this is an ECU-internal log is inference (MTune says "Downloaded"; the tune has `Logging Enable 1`). |
+| MTune "Downloaded" | 2025-04-27 16:26:55 | MTune's label | Verified display; which field MTune uses is unknown |
+| Recording absolute start | none | Not in the file | **Unknown**, not claimed |
+| Time zone | none | Not in the file | **Unknown** |
+
+- Verified download-time evidence: the zip timestamps, the tune name and
+  MTune's "Downloaded" label all point to about 16:26:54–55.
+- Inference: the 16:26:45.426 member-name time is the download start.
+- The constraint that rules it out as recording start holds under either
+  reading: an 876.26 s recording cannot start 9–10 s before its archive
+  was finished.
+- Adapter treatment:
+  - The three archive member names and their zip timestamps are part of
+    the source bytes. They are preserved verbatim in envelope metadata,
+    each with the meaning and status above.
+  - The *outer* filename is not emitted. It is host metadata, not source
+    content. Standing privacy practice since E2.6-F07 keeps on-disk
+    filenames out of canonical output, because real filenames in this
+    corpus have carried a person's name.
+  - The outer filename stays documented here and in the validation
+    summary. Emitting it would need the reviewer's explicit override of
+    that practice.
+- The clock is `timestampBasis "relative"` only.
+
+**F05 — Accuracy scope.** Proposed disposition: each kind of agreement
+stated separately (`accuracy_scope`). None of them is called "100%
+engineering accuracy".
+
+| Kind | Result | Does **not** establish |
+|---|---|---|
+| Raw numeric agreement (Garage vs raw decimal token) | 1,250,828 / 1,250,828 equal as doubles; every token recoverable from its double | Units, meaning, timing |
+| Native value agreement (MTune CSV vs token) | 867,934 exact + 382,894 equal only at float32, 0 different | That MTune's float32 values are exact. The decimal token is the more precise representation |
+| Timestamp agreement (ticks vs MTune labels) | 4/4 reference points (+2 supplementary) within 0.5 ms display rounding | Agreement between the points beyond what the cumulative rule implies; any absolute time |
+| Timestamp physical plausibility | 58.02 teeth/rev (sd 0.33, n 13,037); cam 1.99936 crank revs per home pulse | A calibrated clock |
+| Engineering-unit verification | **Not independently verified.** Units come from MaxxECU definitions by index; temp = °C is probable; relpressure = kPa is confirmed through Garage's CAN chain; user CAN units are free text | — |
+| Semantic validity | **Not established for every channel.** Lambda/Lambda A have 564 status rows each, Lambda B has 21,566; all rows are fill-forward | — |
+
+### 38.9 Revised adapter design (supersedes §38.5 where they differ)
+
+**Proportionality of the independent reader.** §38.5 proposed a full
+second reader for samples. Re-examined against what Garage was actually
+shown to get wrong:
+- **Time model**: demonstrated wrong (MX-01). This needs the
+  `Log Timestamp` *token text*. Exactness against every original token
+  cannot be proven from Garage's floats: for example,
+  `"40.1200000000000001"` and `"40.12"` give the same double.
+- **Values**: demonstrated correct. All 1,250,828 are equal, and every
+  token is recoverable from its double. A second value parser would
+  duplicate working functionality.
+- **Structural leniency**: found by reading the code, *not* triggered by
+  this file. Garage's `_read` drops empty lines (`if l`). `series()`
+  turns a short row's missing cells into `None` and silently ignores
+  extra cells. Its result is keyed by channel name, so a duplicate name
+  would overwrite a column. Each of these silently repairs a defective
+  file, which E3-S06 forbids.
+
+Revised design: **values from Garage's `series()`; the adapter's own work
+is limited to a structural validation pass plus `Log Timestamp` token
+extraction.**
+1. Read the log member's bytes once (`zipfile`) and validate the
+   structure only, without parsing values:
+   - exactly one log member, CRC clean, ASCII;
+   - CRLF only, with a trailing tab on every line;
+   - `Name [index]` header grammar, with no duplicate ids or names;
+   - every row exactly the header width;
+   - every token matching the numeric grammar;
+   - no empty lines.
+
+   Any failure **refuses** publication.
+2. Keep the `Log Timestamp [498]` column's token *text* and convert it to
+   exact ticks as in F03 (Decimal; reject >2 decimals).
+3. Call Garage's `parse_log()` and `series()` for metadata and values.
+   Then assert Garage's row count and channel order equal step 1's
+   validated structure. This catches any line Garage dropped. Any
+   disagreement **refuses**.
+4. Set the value type to `int` where the definition scale is a whole
+   number ≥1 and every value is integral. Otherwise `float`, written by
+   the accepted `serialize_value` (`repr`, round-trip safe).
+5. The cell-by-cell Garage-vs-token reconciliation is **not** repeated at
+   runtime. It belongs to the real-data test and this evidence tool.
+
+**Unchanged from §38.5:**
+- adapter id `maxxecu-log-shim`;
+- no change to `adef/core/`;
+- clock `clock_identity(sha, "ecu-log-timestamp")`, `timestampType int`,
+  `timestampUnit "10us"`, `timestampBasis "relative"`;
+- non-positive interval after row 0: preserved and flagged;
+- absent `Log Timestamp`: row-index fallback with a limitation, never
+  nominal LogRate;
+- the unit-status vocabulary;
+- coverage from the embedded tune's channel list, cross-checked against
+  the header (now 58 recorded + derived, F01);
+- generation via `finalize_generation`, so `verify_dataset` is mandatory;
+- embedded tune through `maxxecu-save-shim` as `embeddedCalibration`,
+  serial excluded;
+- GPS recorded as absent;
+- no outer filename, serial or person name in the output.
+
+**Added by F01, F02 and F04:**
+- derived `<id>/measurement` channels;
+- `statusCodes`, `statusCodeRows`, `measurementValidity`;
+- `observedValueChanges`, `logRateLimitMs` (probable),
+  `acquisitionCount null`;
+- the archive member date/time items with meaning and status.
+
+### 38.10 Revised test plan
+
+*Synthetic, committed, invented data, always run:*
+- **Structural refusals**, one test each:
+  - two log members;
+  - CRC corruption;
+  - an empty line, which Garage would silently drop;
+  - a ragged short row and a ragged long row;
+  - a missing trailing tab;
+  - a duplicate id;
+  - a duplicate name;
+  - a non-numeric token;
+  - non-ASCII text;
+  - Garage's row count differing from the structure.
+- **Timestamp**:
+  - 3-decimal and non-integral tick tokens are rejected, not rounded;
+  - a `-0.01` first row is excluded from the sum;
+  - a mid-log zero or negative interval is preserved, with a limitation;
+  - an absent `Log Timestamp` falls back to row index, with a limitation;
+  - an exact final tick is checked with integers.
+- **Status**:
+  - code rows are preserved in the recorded channel;
+  - the derived channel holds `MISSING`/`INVALID` at exactly those rows,
+    and its valid-only statistics exclude them;
+  - a lookup whose code falls *inside* the measurement range produces no
+    derived channel, only a limitation;
+  - an enumeration channel gets no derived channel.
+- **Sample-and-hold**: `observedValueChanges` is counted and
+  `acquisitionCount` is null.
+- **Provenance**:
+  - member names and zip times are emitted;
+  - the outer filename is absent;
+  - the serial is absent.
+- **Publication**: `finalize_generation` publishes and `verify_dataset`
+  passes, including `channelCountReconciliation` with derived channels.
+
+*Real data, SKIPPED when absent* (with an explicit SKIP reason, never a
+silent pass):
+- 58 recorded + 3 derived channels, 21,566 rows each;
+- Garage `series()` equal to the raw token on all 1,250,828 cells (test
+  only);
+- final tick 87,626,338;
+- the six MTune reference points within 0.5 ms;
+- Lambda 564 / Lambda A 564 / Lambda B 21,566 status rows, and Lambda's
+  valid-only minimum 0.586;
+- 0 rate-limit violations;
+- `verify_dataset` passes, and the source sha256 is unchanged.
+
+*MTune CSV*: optionally reconciled when the git-ignored export is
+present.
+
+### 38.11 Referral to Garage's owner (decision 2)
+
+MX-01 (time base) and MX-04 (date/time meaning) are written up as a
+standalone engineering note for Garage's owner:
+`local/garage-referrals/2026-12-09_maxxecu-log_MX-01_MX-04.md`
+(git-ignored). Nothing was sent anywhere and Garage was not modified.
+
+E3.3's design does not depend on Garage accepting the note:
+- the adapter never uses Garage's `duration_s`, `rate_s`-derived times or
+  `date`/`time` fields;
+- it computes its own clock from `Log Timestamp` tokens;
+- it carries the archive times with their own meanings.
+
+### 38.12 Review-gate status
+
+- Stopped at the review gate. No adapter implemented, nothing committed,
+  pushed or tagged.
+- E3.2 not reopened; the E3.3-B items untouched.
+- Garage read-only; its pinned snapshot is clean.
+
+### 38.13 Final review decisions (2026-12-09) and resulting design details
+
+The reviewer accepted the F01–F05 responses in principle and decided:
+1. **`MISSING` for all three lambda status codes** (`---`, `Warmup`,
+   `ERROR`) in the derived measurement channel. This supersedes §38.8
+   F01's `INVALID`-for-`ERROR` proposal. The recorded channel keeps the
+   original codes, and `statusCodes` keeps their documented meanings.
+2. **Exact integer 10 µs timestamps are accepted** as specified in §38.8
+   F03.
+3. **The outer filename is omitted.** The existing privacy safeguards
+   also apply to internal archive names and metadata.
+4. **Derived channels are accepted**, provided source-channel coverage
+   stays distinguishable from adapter-generated channel coverage.
+
+No further investigation or redesign was requested. The two points
+below are design details that follow from decisions 3 and 4. They are
+not new architecture.
+
+**Coverage distinguishability (decision 4).** The accepted verifier
+requires `coverage.channels.extracted` to equal the manifest's channel
+count, so the `channels` level stays the total (58 + 3 = 61). Two more
+generic coverage levels, which `_extraction_status()` already evaluates
+per level, keep the two populations apart:
+- `sourceChannels`: expected = the embedded tune's `LoggingV2` list (58,
+  an independent denominator inside the file, cross-checked against the
+  header); extracted = 58.
+- `derivedChannels`: expected = the number the adapter's §38.8 F01 rule
+  produces (3); extracted = 3. A warning line states that this
+  denominator is adapter-determined, not independent.
+
+Every channel item also carries `meta.channelOrigin` (`"source"` or
+`"derived"`), and derived items carry `meta.derivedFrom`. A real-data
+test asserts `sourceChannels` 58/58, `derivedChannels` 3/3 and
+`channels` 61/61, and that `verify_dataset()` passes.
+
+**Privacy for internal archive names and metadata (decision 3).**
+- **Archive member names** are emitted only when they match one of the
+  three documented MTune patterns:
+  - `log_<date>_<hhmmss>_<ms>.MaxxECU-Log`
+  - `Embedded Tune <date>_<hhmmss>.MaxxECU-save`
+  - `fileinfo<nn>.LogMetaData`
+
+  A name that doesn't match (for example, one carrying user-typed text)
+  is withheld. Its role, sha256, size and zip timestamp are emitted
+  instead, with a warning. The parsed date/time fields are emitted with
+  their §38.8 F04 meaning and status.
+- **Free text from the tune or definitions** reaching metadata goes
+  through the existing email-/VIN-shaped redaction (`_sanitize_pii`
+  pattern, E2.6-F07 / E2 final closure) before it is written. That covers
+  user CAN channel names such as `User CAN1 (Fuel Pressure)`, user CAN
+  units and lookup labels.
+- The ECU serial, which the embedded tune and MTune's Log info both
+  carry, is never emitted. This is the existing `maxxecu-save-shim` rule,
+  checked by T10.
+- Tests: the T10-style output privacy scan is extended to the new
+  adapter's envelope and manifest. A synthetic archive whose log member
+  name carries an invented personal-name token must produce output
+  containing neither that token nor the outer filename.
+
+The evidence tool follows the same rule. `validation.json` no longer
+contains the outer filename (its provenance item reads "withheld"), and
+each member name is reported with whether it matches a documented
+pattern.
+
+`validation.json` was regenerated for this change. Its code diff touches
+only the outer-filename and member-name fields; every figure is
+unchanged. The hash quoted in §38.7 belongs to the previous revision,
+and the current hash is in the package's `SHA256SUMS.txt`.
+
+**Final review package** (independent review gate; nothing committed):
+`G:\My Drive\projects\Universal ADEF (Garage)\reviews\E3.3-A\`, with
+SHA-256 for every delivered file in `SHA256SUMS.txt`. It excludes the raw
+telemetry log, the MTune CSV export, the embedded calibration and the
+full-frame MTune screenshot (whose title bar shows the outer filename).
+
+## 39. E3.3-B — MaxxECU production adapter, validation-tool corrections F06–F10 and deferred time-series fixes (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+### 39.1 Disposition received and authorization
+
+- **E3.3-A** was independently **ACCEPTED WITH DOCUMENTED LIMITATIONS**
+  (2026-12-09). The design in §38.9 and §38.13 is accepted. Later
+  decisions supersede §38.5 where they differ.
+- The review raised five more validation-tool findings, **E3.3-A-F06 to
+  F10**. They do not invalidate the reported Porsche 914 results, but
+  they had to be corrected before the tool could serve as the production
+  acceptance reference.
+- **E3.3-B** authorizes, in this order:
+  1. F06–F10;
+  2. the three deferred `timeseries.py` corrections;
+  3. the production adapter;
+  4. integrated synthetic and real-data tests;
+  5. reconciliation of the published dataset;
+  6. the review package.
+- Still not authorized: AiM, reopening E3.1/E3.2, modifying Garage,
+  commit, push, tag and E3.3-C.
+
+GOVERNANCE.md §B was updated accordingly; the standing rules (§A) are
+unchanged.
+
+**Baseline verified:**
+- `main` = `origin/main` = `d129cf55b2e2770b474861afcb6fb585b8141cb7`;
+- tag `v0.2.1-e2` → `b301d4276d457d3bb8f770de6c8097fa027fd40e`, unchanged;
+- Garage snapshot at `c10fcb13383a873ff591b8ab302998dc2facc661`, clean;
+- source sha256 `ece07bb1…7329f`;
+- 115/115 baseline tests passing (52 + 63).
+
+### 39.2 Validation-tool corrections (tools/maxxecu_log_validation.py)
+
+The tool stays standalone. It is never imported by `adef/`, and it now
+imports nothing from `adef/`, so it remains an independent reference.
+
+**Exit status:**
+
+| Code | Meaning |
+|---|---|
+| 0 | Accepted |
+| 1 | Complete, but an acceptance condition failed |
+| 2 | Rejected: precondition or completeness failure |
+| 3 | Unexpected error; only the exception type is printed |
+
+A new `acceptance` block lists every condition behind the exit status.
+
+| Finding | Disposition | Evidence |
+|---|---|---|
+| **F06** Garage reconciliation used `zip()`, so a short sequence escaped comparison | **Corrected.** Before any cell is compared, `reconcile_garage()` requires all of the following to match the raw source; any gap or surplus raises `Rejected`: <ul><li>channel count</li><li>channel identity and order</li><li>Garage's row count</li><li>series column count and order (catches collapsed duplicate names)</li><li>every per-channel sample count</li></ul> After comparison, the compared cells must equal rows × channels. | Reviewer's probe on the E3.3-A tool: 2 expected samples, 1 extracted → `cells 1, mismatched 0`. Corrected tool → `Rejected: column 0: Garage holds 1 samples; source has 2 (missing)`. Test V01 adds surplus sample, missing channel, surplus channel, reordered channels, a differing row count and a collapsed name. V02: a complete comparison with one discrepancy is *not accepted*. |
+| **F07** CSV comparison did not require every source row | **Corrected.** The comparison uses `csv.reader` and requires: <ul><li>exact row count</li><li>exact column count</li><li>header identity and order</li><li>uniform row width</li><li>a uniform trailing delimiter</li><li>CRLF termination</li><li>numeric cells</li><li>compared cells == rows × columns</li></ul> The exact / float32-equal / different split is kept. Nonzero "different" is not accepted. | Reviewer's probe: 1 of 2 rows → old `rows 1, different 0`; corrected → `Rejected: CSV holds 1 data rows; source has 2 (missing)`. V03 adds 8 more malformed exports, plus float32-only and differing-cell cases. |
+| **F08** Structural checks were recorded, not enforced | **Corrected.** Each check is now a precondition that raises `Rejected` (exit 2), with no repair: <ul><li>zip readability and CRC (`testzip`)</li><li>duplicate member names</li><li>more than one member of a role</li><li>missing log member</li><li>bare CR/LF</li><li>final CRLF</li><li>empty lines</li><li>trailing tab on every line</li><li>cp1252 header</li><li>`Name [index]` grammar</li><li>duplicate ids</li><li>duplicate names</li><li>non-ASCII rows</li><li>row width ≠ header width</li><li>non-numeric tokens</li><li>timestamp precision</li></ul> | V04: 15 invented malformed archives all exit 2; a well-formed one exits 0. |
+| **F09** Source-specific observations not bound to the source | **Corrected.** The MTune labels, MTune Log-info values, engine channel names and expectations (60-2 wheel, cam ratio) and provenance interpretations now live in `SOURCE_BOUND_EVIDENCE`, keyed by `ece07bb1…7329f`. They are applied only when the input's sha256 is that source's; otherwise the output says "not applicable". <br>Each reference point now separates three things: <ul><li>the **native observation**: the label, independently observed;</li><li>the **row association**: nearest cumulative time, *inferred*, with neighbour gap and ambiguity flag;</li><li>`row_identity_independently_verified: false`, because MTune shows no row number.</li></ul> A `durations` section keeps three figures distinct: <ul><li>Garage nominal duration (rows × LogRate) = **862.64 s**;</li><li>Garage nominal final-sample time ((rows−1) × LogRate) = **862.60 s**;</li><li>reconstructed final-sample time = **876.26338 s**.</li></ul> | V05: an invented source gets none of the bound content, and its three duration figures are distinct (0.24 / 0.20 / 0.20053 s). V06: the observation / inference / identity split. On the real source all six labels remain within 0.5 ms. |
+| **F10** Provenance found members by an emitted (possibly withheld) name | **Corrected.** Members are associated by **role**, an internal identity. Name times are parsed only from names that match a documented pattern. LogMetaData is emitted only as validated recognised keys (`LogRate`); other lines are counted. Channel header text in emitted keys passes through the same email/VIN redaction ADEF uses. Rejection messages carry counts, indices and roles only. Unexpected exceptions print the type only. | V07: invented private tokens in the outer name, three member names, LogMetaData and a header (an email) reach none of the JSON, stdout, a rejection or an error. The E3.3-A tool crashed (`StopIteration` path) on a withheld log name. |
+
+The corrected tool reproduces the E3.3-A real-source figures exactly:
+- 1,250,828/1,250,828 Garage cells;
+- CSV: 867,934 exact + 382,894 float32-equal, 0 different;
+- final tick 87,626,338;
+- teeth/rev 58.0218 (sd 0.3326, n 13,037);
+- cam ratio 1.99936;
+- 0 rate-limit violations.
+
+It exits 0 (accepted), with all 7 conditions met.
+
+### 39.3 Deferred time-series corrections (adef/core/timeseries.py)
+
+Changes are confined to `verify_dataset()` and one new private helper
+(+43/−1 lines). `envelope.py`, `registry.py` and the publication path are
+untouched. There is no redesign.
+
+| Gap (REPORT.md §36 / backlog "E3.3") | Fix | New structured issue |
+|---|---|---|
+| `coverage.samples == {}` → `KeyError` in `_extraction_status()` | Every coverage level is validated by `_is_well_formed_coverage_level()` before `_extraction_status()` is called: int `extracted`/`unknown`, and `expected` int or None | `malformedCoverageLevel:<level>` |
+| Integer channel `meta` → `TypeError` | A non-dict `meta` is treated as missing and flagged | `invalidChannelMetadata`, plus the existing `envelopeMetadataIncomplete` / `missingClockIdentity` |
+| `embeddedCalibration == True` → `AttributeError` | A present, non-dict reference is flagged and not dereferenced | `malformedEmbeddedCalibrationReference` |
+
+**Tests E33B-01/02/03** are in `tests/run_timeseries_tests.py`. Each
+asserts three things: no exception from `verify_dataset()` or
+`finalize_generation()`, the issue code, and nothing published.
+
+**Before and after:** run against the HEAD `timeseries.py`, all three
+fail, with exactly `KeyError`, `TypeError` and `AttributeError`. Against
+the corrected file all pass, and the suite is 66/66.
+
+### 39.4 Production adapter (adef/adapters/maxxecu_log_adapter.py, `maxxecu-log-shim` 0.1.0)
+
+The adapter implements §38.9 and §38.13. Values and channel metadata come
+from Garage's unmodified `parse_log()` and `series()`. The adapter's own
+work is limited to the following.
+
+- **Structural validation**, before Garage is used. It applies the same
+  checks as F08 and raises `SourceRefused` *before staging anything*.
+- **Collision detection.** Each of these must match the validated
+  structure, otherwise the source is refused:
+  - Garage's channel count, identity and order;
+  - Garage's row count;
+  - its name-keyed series (no collapse or reorder);
+  - every column length, with no `None` cell.
+- **Exact timestamps.**
+  - `Log Timestamp [498]` token text is converted to 10 µs ticks with
+    `Decimal`: `t[0]=0`, `t[i]=t[i-1]+ticks[i]`.
+  - Row 0's interval is preserved in the recorded channel and excluded
+    from time.
+  - More than 2 decimals, or non-integral ticks, are refused.
+  - Non-positive intervals after row 0 are preserved and flagged, with a
+    count and the first 20 rows.
+  - Clock: `clock_identity(sha, "ecu-log-timestamp")`, `timestampType
+    int`, `timestampUnit "10us"`, `timestampBasis "relative"`.
+  - Without index 498 the clock falls back to row index (`row-index`,
+    unit `row`), with a limitation. Nominal LogRate is never applied.
+- **Units.** Each channel carries `unit`, `unitStatus` and `unitNote`:
+  - `definition-derived`: a fixed definition unit;
+  - `probable`: a unitClass unit inferred by Garage. This applies to
+    `temp` = C and to `relpressure` = kPa, which Garage calls confirmed
+    but ADEF has not verified;
+  - `user-entered`: CAN `TextUnit` text, redacted;
+  - `unknown`.
+
+  `verified` is reserved and assigned to no channel, because none was
+  independently verified. Definition min/max is carried as
+  `definitionDisplayRange`, with a note that it is never a validity
+  limit.
+- **Status codes.** The rule is generic and comes from the definitions.
+  A scaled channel qualifies when its lookup codes, ×scale, all lie
+  outside the declared range.
+  - The recorded channel keeps every code. It also carries `lookup`,
+    `statusCodes`, `statusCodeRows`, `measurementRange` and
+    `measurementValidity`.
+  - A derived `<index>/measurement` channel (`derivation "calculated"`,
+    `derivedFrom`) holds **MISSING for all three codes** (decision 1).
+  - Codes that could also be readings are classified `ambiguous`. They
+    get no derived channel, only a limitation.
+  - Bitfields and enumerations keep `lookup` verbatim and are never
+    decoded.
+- **Sample-and-hold** fields per channel:
+  - `recordedRows`;
+  - `observedValueChanges`, noted as not an acquisition count;
+  - `logRateLimitMs`, applied only when the tune's list equals the
+    header, with status "probable";
+  - `acquisitionCount: null`, with status "not determinable from the
+    file".
+- **Coverage levels**, each separate:
+
+  | Level | Expected (denominator) |
+  |---|---|
+  | `sourceChannels` | The embedded tune's `LoggingV2` list; tune-listed ids absent from the header count as unknown |
+  | `derivedChannels` | Adapter-determined, disclosed as such |
+  | `channels` | Total; required by FINAL-03 |
+  | `sourceSamples`, `derivedSamples`, `samples` | `samples` is the total; required by G02 |
+  | `archiveMembers` | The zip central directory |
+
+  Derived channels never enter the source levels.
+- **Provenance** is carried as items at level `archiveMembers`
+  (`archive/log`, `archive/embedded-tune`, `archive/log-metadata`). Each
+  has its role, its sha256, size and CRC, and its zip time with meaning.
+  - A member name is given only if it matches the pattern; otherwise it
+    is withheld with a warning.
+  - The name time is given with its meaning and the status "inference".
+  - LogMetaData is reduced to validated keys only.
+  - The clock description is on `archive/log`.
+  - No absolute start or time zone is claimed.
+- **Embedded calibration.**
+  - The tune member's bytes are written to a temporary file *outside* the
+    generation and extracted by the existing `maxxecu-save-shim`.
+  - The nested envelope is written to
+    `embedded-calibration/envelope.json`.
+  - It is linked as `embeddedCalibration`, with `sourceSha256`,
+    `canonicalContentHash` and `relationship`. The relationship states
+    that it is "NOT established that it was unchanged throughout the
+    recording".
+  - The source is refused if the ECU serial would appear in the nested
+    output.
+- **Publication.** The order is `stage_generation` →
+  `write_channel_samples` (int timestamps) → `write_manifest` → nested
+  calibration → `build_envelope` (+`embeddedCalibration`, re-hashed) →
+  `finalize_generation`. Verification is mandatory, and a failed
+  generation is never made current.
+
+**Design details the reviewer should check:**
+1. **Not registered in `adef.core.registry`.** The registry's
+   `extract()` returns one envelope and has no dataset directory, so a
+   time-series generation cannot pass through it without a core change
+   E3.3-B does not authorize. The entry point is `build_dataset(path,
+   dataset_root)`. `run_slice.py` does not dispatch it.
+2. **The `sourceSamples`, `derivedSamples` and `archiveMembers` levels**
+   come from the E3.3-B request for separate recorded and derived sample
+   accounting, plus a provenance carrier with an independent
+   denominator. No new content key was added, apart from the
+   already-accepted `embeddedCalibration`.
+3. **The email/VIN patterns are imported** from
+   `haltech_definition_adapter` (`_EMAIL_LIKE_RE`, `_VIN_LIKE_RE`). This
+   reuses the existing safeguard rather than restating it, at the cost of
+   a cross-adapter import of private names.
+4. The `Log Timestamp` channel itself is published as `float` (scale
+   0.01), with `timestampRole` metadata. Its row 0 value of −0.01 is
+   preserved.
+5. If row 0's interval is not negative, a warning states that excluding
+   it is an inference for that file.
+
+### 39.5 Tests
+
+There are three suites. The complete E3.3-B regression is all three.
+
+| Suite | Result | New |
+|---|---|---|
+| `tests/run_tests.py` | **52/52** pass | — (unchanged) |
+| `tests/run_timeseries_tests.py` | **66/66** pass | E33B-01–03 |
+| `tests/run_maxxecu_log_tests.py` (new) | **30/30** pass, 0 skipped | V01–V07, S01–S15, R01–R08 |
+| **Total** | **148/148**, 0 failed, 0 skipped | 115 baseline + 33 new |
+
+**Tool tests (V01–V07).** F06–F10 and their negative probes. All seven
+fail against the E3.3-A tool.
+
+**Synthetic adapter tests (S01–S15).** These use only invented archives
+built inside the test file. No real log, calibration, serial or name is
+committed.
+- S01: publish and verify; coverage separation.
+- S02: exact ticks and clock.
+- S03: codes preserved; MISSING in the derived channel.
+- S04: ambiguity not resolved.
+- S05: rows / changes / limits / acquisitions; units, types, ranges.
+- S06: non-positive intervals.
+- S07: row-index fallback.
+- S08: 15 structural refusals, nothing staged.
+- S09: Garage collision detection (5 forced disagreements).
+- S10: calibration linkage, serial absent.
+- S11: no tune; mismatched tune list.
+- S12: privacy with invented tokens.
+- S13: a failed or refused publication keeps the previous dataset.
+- S14: determinism.
+- S15: GPS preserved as recorded.
+
+**Real-data tests (R01–R08).** These **SKIP, not PASS**, when the
+git-ignored evidence is absent. This was checked: with the paths
+redirected, all eight report SKIP and none PASS.
+
+### 39.6 Real-data results and reconciliation of the published dataset
+
+Source `porsche-914_…MaxxECU-Zip-log`, sha256 `ece07bb1…7329f`. It was
+unchanged before and after.
+
+| Metric | Expected (§7 of the authorization) | Measured |
+|---|---:|---:|
+| Recorded channels | 58 | **58** (`sourceChannels` 58/58) |
+| Rows per channel | 21,566 | **21,566** (every manifest entry) |
+| Derived lambda measurement channels | 3 | **3** (`5`, `110`, `111` `/measurement`) |
+| Total canonical channels | 61 | **61** |
+| Recorded sample positions | 1,250,828 | **1,250,828** |
+| Derived sample positions | 64,698 | **64,698** |
+| Total sample positions | 1,315,526 | **1,315,526** |
+| Final timestamp (10 µs ticks) | 87,626,338 | **87,626,338** |
+| Final timestamp (s) | 876.26338 | **876.26338** |
+| Lambda MISSING positions | 564 | **564** (valid 21,002, min 0.586, max 1.264) |
+| Lambda A MISSING positions | 564 | **564** (valid 21,002, min 0.586, max 1.221) |
+| Lambda B MISSING positions | 21,566 | **21,566** |
+| Lambda B valid measurements | 0 | **0** |
+
+**Reconciliation of the *published* dataset** against independent
+evidence:
+
+| Check | Result |
+|---|---|
+| Recorded cells vs raw tokens (independent raw reader) | 1,250,828/1,250,828 compared, **0 mismatched** |
+| Timestamps vs independent Decimal ticks, every channel | 1,315,526 positions, **0 mismatched** |
+| Recorded cells vs MTune CSV (F07 rules: complete accounting) | 1,250,828/1,250,828 compared; 867,934 exact + 382,894 float32-equal; **0 different** |
+| MTune viewer labels at nearest-time rows (row identity *not* verified) | 6/6 within 0.5 ms (+0.34, −0.49, −0.02, +0.38, 0.00, +0.24 ms) |
+| `verify_dataset` (mandatory) | `allOk`, 61/61 channels ok, no dataset issues |
+| Reproducibility | A second build gives an identical content hash |
+| Garage | HEAD `c10fcb1…`, working tree clean |
+
+The summary files are in
+`local/maxxecu-log/porsche-914/e3.3b-evidence/` (git-ignored):
+`reconciliation.json`, `envelope_summary.json`, `manifest_summary.json`
+and `validation.json`. Their hashes are in the review package.
+
+### 39.7 Canonical envelope and manifest (summary)
+
+**Envelope**:
+- adapter `maxxecu-log-shim` 0.1.0;
+- `extractionStatus` **complete**: every level's extracted count equals
+  its expected count, with 0 unknown;
+- items: 61 at `channels`, 3 at `archiveMembers`;
+- `embeddedCalibration` from `maxxecu-save-shim`, bound by its source
+  sha and content hash;
+- `verification` is the framework default "none-supplied": the adapter
+  makes no accuracy claim, and the reconciliation above is test and
+  evidence output.
+
+**Warnings**, carried into the limitations:
+- GPS is absent;
+- the derived-channel count is adapter-determined;
+- rows are fill-forward, and acquisitions are not determinable;
+- the status-code channels are listed;
+- the clock is relative, with no absolute start or time zone;
+- no unit is independently verified.
+
+Unit status counts across the 58 source channels:
+
+| Unit status | Channels | Which |
+|---|---:|---|
+| `definition-derived` | 32 | |
+| `probable` | 3 | Intake air temp and Coolant temp (C); Primary fuel pressure (kPa) |
+| `user-entered` | 3 | User CAN1–3: `kpa`, `Lambd`, `MPH` |
+| `unknown` | 20 | No definition unit, a unitClass without an established unit, or an empty user field |
+
+**Manifest**:
+- format `adef_timeseries_samples_tsv` v1;
+- 61 channels, each 21,566 lines; 1,315,526 lines in total;
+- integer timestamps throughout;
+- the generation holds `manifest.json`, `envelope.json`,
+  `embedded-calibration/envelope.json` and 61 files under `channels/`,
+  with nothing unaccounted for.
+
+### 39.8 E3-S01–E3-S08 compliance
+
+| Safeguard | How E3.3-B meets it | Evidence |
+|---|---|---|
+| S01 Dataset generation integrity | One staged generation holds its samples, manifest, envelope and calibration envelope; deterministic content | S01, S14, R01, R07 |
+| S02 Comprehensive integrity verification | `finalize_generation` → mandatory `verify_dataset`; the three deferred robustness gaps now give structured failures | S01, S13, R01, E33B-01–03 |
+| S03 Publication safety | A refused source stages nothing; a failed verification never moves the pointer; the previous dataset stays current and verifies | S08, S13 |
+| S04 Clock identity | One session-specific `clock_identity(sha, "ecu-log-timestamp")`; relative; 10 µs exact ticks; explicit row-index fallback | S02, S07, R03 |
+| S05 GPS data preservation | GPS channels kept as recorded channels on the same clock; absence disclosed | S15; real log: "0 GPS channel(s)" |
+| S06 Sample validity | No silent repair (structural and collision refusal); status codes → MISSING only in derived channels; non-positive intervals preserved and flagged; unsupported precision refused | S03, S06, S08, S09, R02, R04 |
+| S07 Coverage correctness | Source / derived / total channel and sample levels; independent source denominator; mismatch reported as unknown/partial | S01, S11, R01 |
+| S08 Integrated testing | The adapter, `timeseries.py`, the verifier, the independent tool and MTune evidence are exercised together on real data; 148/148 across three suites | R01–R08 |
+
+### 39.9 Limitations and unresolved findings
+
+1. **One verified recording.** No universal MaxxECU compatibility and no
+   complete engineering accuracy are claimed. Other firmware or MTune
+   versions may differ in member naming, encoding or channel sets; the
+   structural pass refuses rather than guesses.
+2. **Values come from Garage.** Runtime cell-level reconciliation is not
+   repeated, per the accepted §38.9 design. It is proven for this source
+   only (R02, R05). For other sources, the structural pass and the
+   collision checks are the protection.
+3. **Units** are definition-derived, probable or user-entered. None is
+   independently verified.
+4. **Acquisitions** are not determinable. Rate-limit semantics are
+   probable.
+5. **The time base is relative.** There is no absolute start or time
+   zone (MX-04).
+6. **MTune agreement uses nearest-time row association.** Row identity
+   is not independently verified (F09).
+7. **The embedded calibration** is not established as unchanged
+   throughout the recording.
+8. **Status codes** are recognised only where the definition carries
+   them. `User CAN2 (Left Lambda)` (index 297, user-defined, unit
+   `Lambd`) has no definition lookup, so any status sentinel it might
+   carry is not recognised.
+9. **The derived-channel count is adapter-determined** (disclosed).
+10. **The adapter is not reachable through the generic registry or
+    `run_slice.py`** (§39.4 item 1).
+11. **Garage referrals MX-01 and MX-04** remain open with Garage's owner.
+    Garage itself still reports 862.64 s and a 16:26:45 recording time.
+    ADEF does not depend on either.
+12. **Lambda B** has 0 valid measurements. Why the sensor reports `---`
+    on every row is not established.
+
+### 39.10 Changed files and review gate
+
+The changed files are:
+- `GOVERNANCE.md` (§B);
+- `README.md` (status);
+- `ENGINEERING_BACKLOG.md`;
+- `ARCHITECTURE.md` (new E3.3 section);
+- `REPORT.md` (§39 and index);
+- `adef/core/timeseries.py` (deferred fixes);
+- `tests/run_timeseries_tests.py` (E33B-01–03);
+- new: `adef/adapters/maxxecu_log_adapter.py`;
+- new: `tests/run_maxxecu_log_tests.py`;
+- new (since E3.3-A): `tools/maxxecu_log_validation.py`.
+
+Nothing in Garage, AEL or DSSS changed. Nothing is committed, pushed or
+tagged. E3.3-C has not begun. **Stopped at the independent review
+gate.**
+
+## 40. E3.3-B review: targeted corrections B-F01 and B-F02 (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+**Disposition received.** The architecture and the Porsche 914 results
+of §39 were accepted in principle. The reviewer explicitly accepted
+these decisions:
+- the standalone `build_dataset()`;
+- no registry or `run_slice.py` redesign;
+- separate source, derived and total coverage, plus archive-member
+  coverage;
+- the reused privacy patterns, with the cross-adapter import documented
+  (§39.4 item 3);
+- the conservative unit classes;
+- the transcript sanitization;
+- the existing limitations.
+
+Two findings remained. §39 is unchanged.
+
+### 40.1 E3.3-B-F01 — silent numeric precision loss (Major)
+
+**Reproduced.** In the delivered tool, raw tokens `9007199254740993` and
+`1.00000000000000001` compared with Garage values `9007199254740992.0`
+and `1.0` gave all of the following:
+- `complete: True`, `mismatched: 0`;
+- `every_token_recoverable_from_its_double: False`;
+- `accepted: True`.
+
+That happened because the check was `float(token) == value`.
+
+The delivered adapter published both. With the new test S16 run against
+it, it also published a 400-digit integer as `inf` and an underflowing
+fraction as `0.0`.
+
+**Rule (both tool and adapter).** A value is accepted only if the
+canonical form, a double serialized by `serialize_value()` as `repr()`,
+carries the token's **exact decimal value**:
+`Decimal(repr(value)) == Decimal(token)`. Consequences:
+- ordinary decimal fractions pass, because they round-trip to the same
+  decimal;
+- trailing zeros are harmless (`40.10` equals `40.1`);
+- non-finite, overflowed, underflowed and value-changing conversions
+  never pass.
+
+A token with ≤15 significant digits in the normal double range
+round-trips by construction (DBL_DIG). The adapter uses that as a fast
+path and pays for Decimal only on the rest.
+
+- **Tool.** `reconcile_garage()` judges `mismatched` by the exact rule and
+  adds `precision_lost_tokens` (tokens no double can carry). A new
+  acceptance condition requires that count to be 0. The reviewer's case
+  now gives `mismatched 2, precision_lost_tokens 2, accepted False`
+  (exit 1).
+- **Adapter** (`maxxecu-log-shim` **0.1.1**):
+  - Every token is checked during the structural pass. A token whose
+    value would change is **refused before staging**. The message gives
+    only the row and column, never the value.
+  - Garage's columns must then equal the validated values exactly, or
+    the source is refused. This runtime comparison is cheap, so it is
+    now done rather than left to tests.
+  - No altered value can be published.
+- **Tests:**
+  - V08 covers the tool: the reproduced cases, ordinary decimals and
+    trailing zeros, the integers `65535`, `-32768` and `2**53`, and
+    overflow, underflow, `inf`, `nan` and `None`.
+  - S16 covers the adapter: four refusals, nothing staged, and the
+    previous dataset still current. `2**53` is published as an exact
+    int, and `20.60` and `0.970` are preserved.
+
+### 40.2 E3.3-B-F02 — conflicting coverage denominators (Moderate)
+
+**Confirmed.** When the tune's `Logging CH Count` disagreed with its
+`LoggingV2` list, the adapter warned but still used the list as
+`sourceChannels.expected`. A synthetic count of 7 against a list of 5
+gave `sourceChannels 5/5` and status **complete**.
+
+**Resolution, using the existing contracts:**
+- On a conflict the tune does not establish a denominator, so
+  `sourceChannels.expected` (and therefore `channels.expected`) is
+  `None`. Nothing is invented.
+- `_extraction_status()` then reports **partial**.
+- `_default_limitations()` adds its standard "no independent expected
+  count" line.
+- The warning states why.
+- When the two declarations agree, nothing changes.
+
+**Test S17** shows the conflict gives `expected None`, partial status and
+both disclosures.
+
+**Before-fix check.** Against the delivered §39 code:
+- S16 fails, with all four altered values published;
+- S17 fails, with status `complete`;
+- V08 cannot run, because `preserves_value` did not exist; the
+  reviewer's own reproduction stands for it.
+
+### 40.3 Regression and real-data reconfirmation
+
+| Suite | Result |
+|---|---|
+| `run_tests.py` | 52/52 |
+| `run_timeseries_tests.py` | 66/66 |
+| `run_maxxecu_log_tests.py` | **33/33** (+V08, S16, S17), 0 skipped |
+| **Total** | **151/151** |
+
+**Porsche 914, rebuilt with 0.1.1.** Compared with the §39 build, these
+are **byte-identical**:
+- all 61 channel sample files (sha256);
+- `manifest.json`;
+- `embeddedCalibration`;
+- the coverage (sourceChannels 58/58, derived 3/3, channels 61/61;
+  samples 1,250,828 + 64,698 = 1,315,526);
+- every item's metadata and every warning.
+
+Only `adapterVersion`, and therefore the envelope content hash, differs.
+
+Other checks on this source:
+- `verify_dataset` passes, with 61/61 channels.
+- Against the raw tokens: 0 mismatches. Timestamps: 0 mismatches, final
+  tick 87,626,338. MTune CSV: 0 different.
+- Lambda / Lambda A / Lambda B MISSING positions: 564 / 564 / 21,566.
+- The tool accepts the source (8 conditions) with
+  `precision_lost_tokens 0`.
+- The source sha256 is unchanged, and the Garage snapshot is clean.
+
+### 40.4 Changed files and gate
+
+- `adef/adapters/maxxecu_log_adapter.py` (0.1.1);
+- `tools/maxxecu_log_validation.py`;
+- `tests/run_maxxecu_log_tests.py`;
+- `REPORT.md` (§40 and index);
+- `README.md`, `ENGINEERING_BACKLOG.md`: test count and status.
+
+`adef/core/` is not changed by this round. Garage, AEL and DSSS are
+untouched. Nothing is committed, pushed or tagged. E3.3-C has not
+begun. **Stopped at the independent review gate.**
+
+## 41. E3.3-B review round 2: final F01 correction at the integer publication boundary (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+**Disposition received.**
+- B-F02 is **accepted and closed**, and is not reopened here.
+- B-F01 is corrected for the original cases, overflow, underflow and
+  ordinary decimals.
+
+§39 and §40 are unchanged.
+
+### 41.1 Remaining issue (reproduced)
+
+`_preserves_value("1000000000000000100")` is True. The double's
+`repr()`, `1.0000000000000001e+18`, has that exact decimal value, so the
+float rule holds. The adapter then published the channel as **int**, and
+`int(double)` is `1000000000000000128`.
+
+Re-running the delivered round-2 adapter confirmed it:
+- it published `1000000000000000128` for the token `…100`;
+- it **refused** the exactly representable token
+  `1000000000000000128`, because that token fails the float rule (its
+  repr reads as `…100`).
+
+So the check was applied for a type other than the one published, in both
+directions.
+
+### 41.2 Correction (adapter 0.1.2)
+
+The value validated is now the value published, in its selected
+canonical type. No new numeric representation is added.
+
+- **Structural pass.** For each token it keeps two facts:
+  - whether the float rule holds (`Decimal(repr(double)) ==
+    Decimal(token)`, unchanged);
+  - the token's exact integer value, if the token is integral.
+
+  A token is refused before staging if neither the float nor the int form
+  preserves its value. This still covers the round-2 cases: precision
+  loss, overflow, underflow and non-finite values.
+- **Publication boundary**, after Garage's values are checked:
+  - **int channel:** the published integers must equal the tokens' exact
+    integer values. A column is int only if every token is integral by
+    exact decimal value, no longer by `float(x).is_integer()`.
+  - **float channel:** every token must pass the float rule.
+
+  Otherwise the source is refused before staging. The message gives the
+  column only, never the value.
+- **R02.** The `float(token) != value` fallback is removed. An int is
+  compared by `Decimal(value)` and a float by `Decimal(repr(value))`,
+  each against `Decimal(token)`.
+- **New test S18:**
+  - `1000000000000000100` in an int channel is refused, nothing is
+    staged, and the previous dataset stays current;
+  - `1000000000000000128` is published exactly, as an int;
+  - against the round-2 adapter, the test fails.
+
+### 41.3 Regression and real data
+
+| Suite | Result |
+|---|---|
+| `run_tests.py` | 52/52 |
+| `run_timeseries_tests.py` | 66/66 |
+| `run_maxxecu_log_tests.py` | 34/34 (adds S18; R02 uses exact typed comparison), 0 skipped |
+| **Total** | **152/152** |
+
+**Porsche 914, rebuilt with 0.1.2.** The following are byte-identical to
+both the round-1 and round-2 builds:
+- all **61 channel files**;
+- `manifest.json`;
+- the calibration link, coverage (58/58 source), item metadata and
+  warnings.
+
+Only `adapterVersion` differs. Other checks on this source:
+- `verify_dataset` passes.
+- Raw, timestamp and MTune CSV mismatches: 0 / 0 / 0.
+- Missing positions for Lambda / Lambda A / Lambda B: 564 / 564 /
+  21,566.
+- The source sha256 is unchanged, and the Garage snapshot is clean.
+
+**Changed files:**
+- `adef/adapters/maxxecu_log_adapter.py` (0.1.2);
+- `tests/run_maxxecu_log_tests.py`;
+- `REPORT.md` (§41);
+- `README.md`, `ENGINEERING_BACKLOG.md` (status lines).
+
+The validation tool is unchanged: it already compares the values Garage
+returns by exact decimal value. Nothing is committed, pushed or tagged,
+and E3.3-C has not begun. **Stopped at the independent review gate.**
+
+## 42. E3.3-C — final production accuracy validation and E3.3 closeout (2026-12-09, SUBMITTED FOR FINAL INDEPENDENT REVIEW, not accepted)
+
+**Disposition received.**
+- E3.3-B is **ACCEPTED WITH DOCUMENTED LIMITATIONS**.
+- B-F01 and B-F02 are accepted and closed.
+- `maxxecu-log-shim` 0.1.2 is accepted for progression.
+
+E3.3-C was authorized as a validation and closeout exercise only.
+GOVERNANCE.md §B is updated and its standing rules are unchanged. §38 to
+§41 are unchanged. No adapter, core, tool or test code was changed in
+E3.3-C.
+
+### 42.1 Method
+
+One closeout script publishes the real recording twice with the accepted
+0.1.2 adapter. It then checks the published dataset against independent
+evidence and writes `closeout.json`. Values are compared with **exact,
+type-specific decimal semantics**:
+- an int sample by `Decimal(value)`;
+- a float sample by `Decimal(repr(value))`;
+- each against `Decimal(raw token)`, read by the independent raw reader.
+
+The superseded `float(token) == value` comparison is used nowhere. The
+E3.3-B `reconciliation.json` described that method, and the E3.3-C
+`reconciliation.json` supersedes it. The validation tool's
+`validation.json` from E3.3-B round 2 is reused unchanged: the tool did
+not change after round 2, and it already applies the exact-decimal
+rule.
+
+Not repeated: the native MTune investigation and the accepted findings.
+
+### 42.2 Results (all from `closeout.json`, `all_passed: true`)
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Regression suites (counted from transcripts) | 52/0/0 + 66/0/0 + 34/0/0 = **152 pass, 0 fail, 0 skip** |
+| 2 | Source sha256 | `ece07bb1…7329f` before and after |
+| 3 | Garage snapshot | HEAD = pin `c10fcb1`; clean working tree |
+| 4 | Channels | 58 recorded + 3 derived = 61 |
+| 5 | Recorded values, exact type-specific | 1,250,828 / 1,250,828 (539,150 int + 711,678 float), **0 mismatched**, 0 type violations |
+| 6 | Sample positions | 1,250,828 source + 64,698 derived = **1,315,526**, equal to coverage |
+| 7 | MTune CSV | 1,250,828 cells compared: 867,934 exact as double + 382,894 equal at float32 (MTune export precision); **0 different** |
+| 8 | Final timestamp | **87,626,338** ticks (876.26338 s); 1,315,526 timestamp positions, 0 mismatched |
+| 9a | Lambda status handling | Derived MISSING exactly at the recorded status-code rows: 564 / 564 / 21,566. Elsewhere the derived value equals the recorded one; recorded channels are unmodified; 0 INVALID |
+| 9b | Embedded calibration | Nested envelope present. Its content hash matches the link, and the link's sourceSha256 matches the archive member and its item. The relationship still disclaims that the tune was unchanged during the recording |
+| 9c | Coverage | `complete`; every level has extracted = expected, unknown = 0 |
+| 9d | Privacy | 64 published files scanned: 0 contain the ECU serial, the outer filename, a user or repository path, an email-like or a VIN-like string |
+| 9e | Determinism | Two builds give an identical content hash, envelope content, manifest bytes and 61 channel files. All 61 files and the manifest are also byte-identical to the accepted E3.3-B build |
+| 10 | E3-S01–S08 | see 42.3 |
+
+The six MTune time labels are still within 0.5 ms. Their row
+association is inferred, not verified. The figures 862.64 s, 862.60 s
+and 876.26338 s are kept separate.
+
+### 42.3 E3-S01–S08
+
+| Safeguard | Evidence |
+|---|---|
+| S01 generation integrity | `verify_dataset` allOk with no dataset issues; published only through `finalize_generation` |
+| S02 integrity verification | 61/61 channels verified |
+| S03 publication safety | The published generation is current; refusal leaves the previous generation current (tests S06–S10, S16, S18) |
+| S04 clock identity | One clock identity, `<source sha>:ecu-log-timestamp`, for all 61 channels |
+| S05 GPS preservation | This log has no GPS channel; synthetic test S15 covers it |
+| S06 sample validity | 0 INVALID or non-finite recorded samples; MISSING only at status-code rows |
+| S07 coverage correctness | Sample positions equal the coverage counts at the source, derived and total levels |
+| S08 integrated testing | All three suites are run together; R01–R08 run on real data, and SKIP when the evidence is absent |
+
+### 42.4 Limitations (preserved)
+
+- **Engineering units:** none is verified (32 definition-derived, 3
+  probable, 3 user-entered, 20 unknown).
+- **Sensor acquisition counts** cannot be determined, because the log is
+  sample-and-hold at the log rate.
+- **Recording time:** there is no absolute start time or time zone, and
+  member date-times are inferences.
+- **MTune row identity:** native timestamp row identity is inferred, not
+  verified.
+- **Format scope:** one verified MaxxECU-Zip-log recording. This is
+  **not** a claim of universal MaxxECU compatibility or complete
+  engineering accuracy.
+- **Embedded calibration:** not established as unchanged during the
+  recording.
+- **Status codes:** User CAN2 has no status-code definition, and the
+  cause of Lambda B's all-`---` rows is unknown.
+- **Garage referrals:** MX-01 and MX-04 remain referred to Garage's
+  owner.
+
+### 42.5 Final changed-file inventory (uncommitted, against `d129cf5`)
+
+- **New:**
+  - `adef/adapters/maxxecu_log_adapter.py`;
+  - `tests/run_maxxecu_log_tests.py`;
+  - `tools/maxxecu_log_validation.py`.
+- **Modified code:**
+  - `adef/core/timeseries.py`;
+  - `tests/run_timeseries_tests.py`.
+- **Modified docs:**
+  - `GOVERNANCE.md`, `README.md`, `ENGINEERING_BACKLOG.md`,
+    `ARCHITECTURE.md`;
+  - `REPORT.md` (§38–§42).
+- **Unchanged:**
+  - `adef/core/envelope.py`, `adef/core/registry.py`,
+    `adef/adapters/__init__.py`;
+  - Garage, AEL, DSSS.
+
+Real sources, the published dataset and the closeout evidence stay
+git-ignored under `local/maxxecu-log/`. Nothing is committed, pushed or
+tagged, and AiM work has not begun. **Stopped at the final review
+gate.**
+
+## 43. E3.3 final acceptance record (2026-12-09)
+
+**E3.3-C is independently ACCEPTED WITH DOCUMENTED LIMITATIONS.**
+E3.3-A (§38), E3.3-B (§39–§41) and E3.3-C (§42) are all accepted and
+closed, as are all associated review findings (E3.3-A-F01 to F10,
+E3.3-B-F01 and F02). The reviewer checked four file hashes against the
+delivered E3.3-C checksum manifest and all four matched.
+
+**Accepted:**
+- `maxxecu-log-shim` 0.1.2, reached through the standalone
+  `build_dataset()` and not registered;
+- the corrected validation tool;
+- the three `timeseries.py` defensive fixes;
+- 152/152 regression tests.
+
+**Limitations still in force** (§42.4):
+- engineering units are not verified;
+- sensor acquisition counts can't be determined;
+- there is no absolute recording time;
+- native timestamp row identity is inferred;
+- the scope is one verified recording, with no claim of universal
+  MaxxECU compatibility;
+- the embedded calibration is not shown to be unchanged during the
+  recording;
+- User CAN2 has no status-code definition, and Lambda B's `---` rows are
+  unexplained;
+- MX-01 and MX-04 remain referred to Garage's owner.
+
+**Authorized next:** commit and push the E3.3 milestone to `origin/main`
+without force, using the commit message approved in §42 and the E3.3-C
+package. Still **not** authorized: a new release tag (`v0.2.1-e2`
+stays unchanged) and AiM integration.
+
+Earlier sections are unchanged.

@@ -981,6 +981,18 @@ def _inventory_check(generation_dir: Path, expected: set) -> list:
     return sorted(issues)
 
 
+def _is_well_formed_coverage_level(level) -> bool:
+    """True when one coverage level carries what _extraction_status()
+    and _default_limitations() index: int "extracted" and "unknown"
+    (bool excluded) and an "expected" key holding an int or None."""
+    def _count(v):
+        return isinstance(v, int) and not isinstance(v, bool)
+    return (isinstance(level, dict)
+            and _count(level.get("extracted")) and _count(level.get("unknown"))
+            and "expected" in level
+            and (level["expected"] is None or _count(level["expected"])))
+
+
 def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
     """Reconciles, for one generation directory, three independent
     claims - what the manifest says, what the envelope (if present)
@@ -1189,6 +1201,20 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
             # whenever coverage is present at all, not only at
             # publication time, the same way envelopeContentHashInvalid
             # already is unconditional.
+            # E3.3-B (deferred E3.2 robustness gap 1, REPORT.md §36):
+            # every coverage level must be a dict carrying the keys
+            # _extraction_status() indexes, with int counts, BEFORE that
+            # function is called - an empty or malformed level (e.g.
+            # "samples": {}) is a structured issue, never a KeyError or
+            # TypeError out of this function.
+            if coverage_ok:
+                bad_levels = sorted(
+                    str(name) for name, lvl in coverage.items()
+                    if not _is_well_formed_coverage_level(lvl))
+                if bad_levels:
+                    dataset_issues.extend(f"malformedCoverageLevel:{n}"
+                                          for n in bad_levels)
+                    coverage_ok = False
             if coverage_ok:
                 recomputed_status = _extraction_status(coverage)
                 claimed_status = content.get("extractionStatus")
@@ -1230,13 +1256,23 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
                 env_channels[eid] = it
 
             for cid, item in env_channels.items():
-                meta = item.get("meta") or {}
+                meta = item.get("meta")
+                # E3.3-B (deferred E3.2 robustness gap 2): a non-dict
+                # "meta" (e.g. an integer, which `or {}` left in place)
+                # is treated as missing metadata and reported, never
+                # allowed to raise TypeError in the checks below.
+                meta_malformed = meta is not None and not isinstance(meta, dict)
+                if not isinstance(meta, dict):
+                    meta = {}
                 if cid not in by_id:
                     dataset_issues.append(f"missingFromManifest:{cid}")
                     continue
                 mc = by_id[cid]
                 entry = channel_results.setdefault(
                     cid, {"ok": True, "issues": [], "valueQuality": None})
+                if meta_malformed:
+                    entry["issues"].append("invalidChannelMetadata")
+                    entry["ok"] = False
                 # GROK-E3.2-F01: bind ALL of the manifest's relevant
                 # sample metadata to the envelope, not only file+hash -
                 # lines, bytes and both types are now cross-checked too,
@@ -1302,6 +1338,12 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
                     dataset_issues.append("extractedCountReconciliationMismatch")
 
             embedded = content.get("embeddedCalibration")
+            # E3.3-B (deferred E3.2 robustness gap 3): a present but
+            # non-dict embeddedCalibration (e.g. True) is a structured
+            # issue, never an AttributeError from .get() below.
+            if embedded is not None and not isinstance(embedded, dict):
+                dataset_issues.append("malformedEmbeddedCalibrationReference")
+                embedded = None
             if embedded:
                 ref = embedded.get("envelopePath")
                 ref_ok = _is_safe_relative_path(ref)

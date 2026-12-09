@@ -132,7 +132,7 @@ wording; nothing was deleted, merged, or reclassified as resolved.
   extraction framework, invoked only for this one-off verification, never
   imported by `adef/` itself.
 
-## E3.3 — production integration (not yet begun; not authorized)
+## E3.3 — production integration (complete: E3.3-A, B and C accepted and closed 2026-12-09)
 
 Three narrow defensive-validation gaps in `adef/core/timeseries.py`
 were found by independent probing immediately after E3.2's own
@@ -160,8 +160,108 @@ Each was reproduced directly against the accepted implementation:
   `AttributeError: 'bool' object has no attribute 'get'`. Fix: validate
   `embeddedCalibration` is a dict before calling `.get()` on it.
 
-No AiM or MaxxECU adapter is authorized yet; E3.3 implementation does
-not begin until its own engineering instructions are issued.
+These three were scheduled for **E3.3-B**. They are now corrected there,
+awaiting review (REPORT.md §39.3).
+
+### E3.3-A — MaxxECU investigation and adapter design (2026-12-09; submitted for independent review, not accepted; full writeup REPORT.md §38)
+
+Authorized for investigation, validation and design only. No adapter was
+built and nothing was committed.
+
+**Validation result.** On the real Porsche 914 log, Garage's unmodified
+parser, an independent raw-token reader and MaxxECU MTune 1.162.1's own
+CSV export agree on all 1,250,828 cells.
+
+**Open findings:**
+- **MX-01**: Garage's `row × LogRate` time base is 1.58% short. The log
+  runs 876.26338 s, not 862.64 s. `Log Timestamp [498]` is the per-row
+  interval in ms, as confirmed by MTune's help, MTune's own time axis and
+  trigger-wheel physics (58.02 teeth/rev).
+- **MX-02**: rows are fill-forward at full rate, not independent samples.
+  The embedded tune's `LoggingV2 RateLimit` gives each channel's minimum
+  update interval in ms, with no violations observed.
+- **MX-03**: definition status codes appear as numbers in the lambda
+  columns. There are 564 `Warmup` rows each in Lambda and Lambda A, and
+  Lambda B is `---` (no sensor) throughout.
+- **MX-04**: the name time 16:26:45 is the download start, not the
+  recording start. The recording's absolute start is unknown.
+- **MX-05**: declared min/max are display ranges, not validity limits.
+- **MX-06**: units remain probable for unitClass `temp`.
+
+**Proposed design:**
+- `maxxecu-log-shim`, reusing Garage only for channel metadata.
+- Its own raw-token reader for samples.
+- Exact integer 10 µs cumulative timestamps on a relative clock.
+- Status codes annotated, not substituted.
+
+**Review disposition (2026-12-09).** The results are accepted in
+principle, subject to E3.3-A-F01 to F05. The reviewer decided:
+- preserve the lambda status codes, but exclude them from physical
+  statistics;
+- refer MX-01 and MX-04 to Garage's owner;
+- use integer 10 µs timestamps, verified per token.
+
+**Responses** (REPORT.md §38.7–38.12, resubmitted for independent review,
+not accepted):
+- **F01**: recorded channel plus a derived `<id>/measurement` channel
+  using the accepted `MISSING`/`INVALID` sentinels.
+- **F02**: rows, changes, rate limits and acquisitions are kept separate;
+  acquisitions are not determinable from the file.
+- **F03**: all 21,566 tokens convert exactly to ticks; final tick
+  87,626,338; six MTune reference points within 0.5 ms.
+- **F04**: provenance table; no absolute start.
+- **F05**: agreement split by kind.
+- **Design narrowed for proportionality**: values come from Garage's
+  `series()`. The adapter adds only a structural validation pass and the
+  `Log Timestamp` token extraction.
+- **MX-02 correction**: its "about 8 updates per second" wording is
+  withdrawn.
+
+Evidence tool: `tools/maxxecu_log_validation.py`. Implementation does not
+begin until the review is returned.
+
+**Outcome:** ACCEPTED WITH DOCUMENTED LIMITATIONS (2026-12-09). Further
+tool findings F06–F10 were raised and are addressed in E3.3-B.
+
+### E3.3-B — MaxxECU production adapter (2026-12-09; submitted for independent review, not accepted; full writeup REPORT.md §39)
+
+- **Done, awaiting review:**
+  - validation-tool corrections F06–F10;
+  - the three deferred `timeseries.py` defensive fixes listed above,
+    which are now structured failures (tests E33B-01–03);
+  - `adef/adapters/maxxecu_log_adapter.py` (`maxxecu-log-shim`);
+  - `tests/run_maxxecu_log_tests.py` (30 tests).
+- **Real-data results:**
+  - 58 + 3 channels;
+  - 1,250,828 + 64,698 sample positions;
+  - final tick 87,626,338;
+  - the published dataset reconciles with 0 mismatches against the raw
+    tokens and the MTune CSV.
+- **Open items for the reviewer:**
+  - the adapter is not reachable through the registry or `run_slice.py`;
+  - `User CAN2 (Left Lambda)` status sentinels are not recognised;
+  - the remaining limitations are in REPORT.md §39.9.
+- **Review round 1:** accepted in principle. Two corrections were made,
+  awaiting review (REPORT.md §40):
+  - B-F01: precision loss is now refused, by an exact-decimal rule in
+    both the tool and the adapter;
+  - B-F02: a conflicting `Logging CH Count` now gives no denominator and
+    partial status.
+- **Review round 2:** B-F02 is accepted and closed. The final B-F01
+  correction (integer publication boundary, adapter 0.1.2) followed
+  (REPORT.md §41).
+- **Outcome:** E3.3-B is ACCEPTED WITH DOCUMENTED LIMITATIONS, and
+  B-F01 and B-F02 are closed.
+
+### E3.3-C — final production accuracy validation (2026-12-09; ACCEPTED WITH DOCUMENTED LIMITATIONS; REPORT.md §42, §43)
+
+Validation and closeout only; no code changed.
+- Every authorized check passed, as recorded in the git-ignored
+  `local/maxxecu-log/porsche-914/e3.3c-evidence/closeout.json`.
+- The limitations of §39.9, restated in §42.4, are preserved.
+- **Outcome:** E3.3-C is accepted. The E3.3 milestone is closed, and its
+  commit and push are authorized. Nothing in E3.3 is open. The
+  documented limitations remain (REPORT.md §42.4).
 
 # Deferred — E2/Haltech research and backlog
 

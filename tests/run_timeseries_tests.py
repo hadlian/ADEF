@@ -2151,6 +2151,86 @@ def final08_record_without_trailing_lf_is_rejected():
         shutil.rmtree(d, ignore_errors=True)
 
 
+# ------------------------------------------- E3.3-B: deferred E3.2 gaps
+
+def _e33b_generation_with_tampered_content(mutate):
+    """A clean, publishable one-channel generation whose envelope content
+    is then mutated by `mutate(content)` and re-hashed, so the content hash
+    stays self-consistent and only the malformed field is under test."""
+    root = _tmp()
+    gen_id, gen_dir = ts.stage_generation(root)
+    meta = ts.write_channel_samples(gen_dir / "c.tsv", [(0, 1), (1, 2)],
+                                    "int", "int")
+    chan = {"id": "c", "file": "c.tsv", "valueType": "int",
+            "timestampType": "int", **meta}
+    ts.write_manifest(gen_dir, [chan])
+    env = _build_envelope_for_channels([chan])
+    mutate(env["content"])
+    env["runMetadata"]["contentHash"] = sha256_hex(canonical_bytes(env["content"]))
+    (gen_dir / "envelope.json").write_text(json.dumps(env), encoding="utf-8")
+    return root, gen_id, gen_dir
+
+
+def _e33b_check(test_id, label, mutate, expected_issue, where="dataset"):
+    root, gen_id, gen_dir = _e33b_generation_with_tampered_content(mutate)
+    try:
+        try:
+            result = ts.verify_dataset(gen_dir, require_envelope=True)
+            raised = None
+        except Exception as e:  # the defect: an uncaught exception
+            result, raised = None, type(e).__name__
+        try:
+            fin = ts.finalize_generation(root, gen_id)
+            fin_raised = None
+        except Exception as e:
+            fin, fin_raised = None, type(e).__name__
+        if result is not None and where == "dataset":
+            found = expected_issue in result["datasetIssues"]
+        elif result is not None:
+            found = expected_issue in result["channels"].get("c", {}).get("issues", [])
+        else:
+            found = False
+        ok = (raised is None and fin_raised is None and found
+              and result["allOk"] is False and fin["allOk"] is False
+              and ts.current_generation(root) is None)
+        report(test_id, label, ok,
+               f"raised={raised} finalize_raised={fin_raised} "
+               f"issue_found={found} allOk={None if result is None else result['allOk']} "
+               f"published={ts.current_generation(root)}")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def e33b01_empty_samples_coverage_level_is_structured():
+    _e33b_check(
+        "E33B-01", "deferred gap 1: content.coverage.samples == {} yields a "
+                   "structured failure (malformedCoverageLevel), not KeyError, "
+                   "and is not published",
+        lambda c: c["coverage"].__setitem__("samples", {}),
+        "malformedCoverageLevel:samples")
+
+
+def e33b02_non_dict_channel_meta_is_structured():
+    def mutate(c):
+        for it in c["items"]:
+            it["meta"] = 7
+    _e33b_check(
+        "E33B-02", "deferred gap 2: an integer channel item 'meta' yields a "
+                   "structured channel failure (invalidChannelMetadata), not "
+                   "TypeError, and is not published",
+        mutate, "invalidChannelMetadata", where="channel")
+
+
+def e33b03_non_dict_embedded_calibration_is_structured():
+    _e33b_check(
+        "E33B-03", "deferred gap 3: content.embeddedCalibration == True "
+                   "yields a structured failure "
+                   "(malformedEmbeddedCalibrationReference), not "
+                   "AttributeError, and is not published",
+        lambda c: c.__setitem__("embeddedCalibration", True),
+        "malformedEmbeddedCalibrationReference")
+
+
 def main():
     tests = [
         t01_exact_match_is_coverage_complete,
@@ -2216,6 +2296,9 @@ def main():
         final06_limitations_cover_the_unexplained_shortfall_case,
         final07_nonfinite_values_get_their_own_quality_category,
         final08_record_without_trailing_lf_is_rejected,
+        e33b01_empty_samples_coverage_level_is_structured,
+        e33b02_non_dict_channel_meta_is_structured,
+        e33b03_non_dict_embedded_calibration_is_structured,
     ]
     for t in tests:
         t()

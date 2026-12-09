@@ -67,16 +67,44 @@ current without checking the live status in
 
 ## B. Current milestone authorization status (changes as new instructions arrive — check before relying on this)
 
-As of 2026-12-09 (REPORT.md §36, §37):
+As of 2026-12-09 (REPORT.md §36, §37, §43; E3.3 accepted and closed
+2026-12-09):
 
-- **No AiM or MaxxECU production adapter is authorized.** E3.2 built
-  only the generic, format-agnostic time-series core
-  (`adef/core/timeseries.py`); no manufacturer-specific time-series
-  adapter exists or may be started without a separate, explicit
-  authorization.
-- **E3.3 implementation has not begun and is not authorized to begin**
-  until its own engineering instructions are issued (ENGINEERING_BACKLOG.md,
-  "E3.3 — production integration").
+- **E3.3-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
+  MaxxECU investigation, validation and adapter design (REPORT.md §38).
+  Binding decisions: preserve the lambda status codes, but map all three
+  (`---`, `Warmup`, `ERROR`) to `MISSING` in the derived measurement
+  channels and never count them in physical statistics; MX-01 and MX-04
+  are referred to Garage's owner, and E3.3 does not depend on them; exact
+  integer 10 µs timestamps, verified against every token; the outer
+  filename is omitted and internal member names are pattern-checked;
+  derived channels are allowed, with source and derived coverage kept
+  distinguishable.
+- **E3.3-B is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
+  production implementation (REPORT.md §39–§41). `maxxecu-log-shim`
+  0.1.2 is accepted for progression. Findings B-F01 (exact,
+  type-specific numeric preservation) and B-F02 (no denominator when
+  declared channel counts conflict) are accepted and closed.
+- **E3.3-C is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09; REPORT.md
+  §42, §43). E3.3-A, E3.3-B and E3.3-C, and every associated review
+  finding, are closed. Commit and push of the E3.3 milestone to
+  `origin/main` (no force) are authorized. Scope as accepted:
+  - Re-confirm, on the accepted adapter:
+    - the regression suites;
+    - source and Garage integrity;
+    - channel and sample-position counts;
+    - exact type-specific value reconciliation;
+    - MTune comparison;
+    - the final timestamp;
+    - lambda status handling, calibration linkage, coverage, privacy
+      and deterministic publication;
+    - E3-S01–S08.
+  - Reuse existing evidence where sufficient, and keep the established
+    limitations.
+  - Prepare the closeout report and evidence.
+- **Still not authorized**: AiM integration; reopening E3.1, E3.2 or
+  E3.3; modifying Garage; new architecture; any new release tag; any
+  commit or push beyond the authorized E3.3 milestone commit.
 - **No new release tag beyond `v0.2.1-e2`** is authorized yet; that tag
   and its underlying commit must remain unchanged.
 - E3.1's accepted architecture (Part B) carries eight mandatory

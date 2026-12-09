@@ -101,3 +101,23 @@ No AiM or MaxxECU adapter design has been proposed or accepted. E3.3
 (production integration) has its own, not-yet-issued engineering
 instructions to come — this file will gain a new section once that
 design is accepted, not have this one rewritten.
+
+## E3.3 — MaxxECU log adapter (REPORT.md §38 design ACCEPTED; §39 implementation awaiting review)
+
+`adef/adapters/maxxecu_log_adapter.py` (`maxxecu-log-shim`) publishes a
+`.MaxxECU-Zip-log` as one verified time-series generation, through
+`build_dataset(path, dataset_root)`. It is not registered in the
+single-envelope registry (REPORT.md §39.4, item 1).
+- **Values and channel metadata** come from Garage's unmodified parser.
+- **The adapter adds only these steps:**
+  - a refusing structural pass;
+  - Garage collision checks;
+  - exact 10 µs timestamps from the `Log Timestamp` tokens;
+  - unit status;
+  - status-code handling: recorded codes are preserved, and a derived
+    `<index>/measurement` channel holds MISSING at each code row;
+  - separate source, derived and total coverage levels;
+  - archive-member provenance;
+  - the embedded tune linked via `maxxecu-save-shim`.
+- **The independent reference** is `tools/maxxecu_log_validation.py`. It
+  is standalone, and `adef/` never imports it.
