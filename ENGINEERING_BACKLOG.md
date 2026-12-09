@@ -5,6 +5,15 @@ unresolved, deferred, or worth trying next, so it isn't re-discovered or
 silently dropped between sessions. Delete an item once it's resolved;
 REPORT.md keeps the history, this file doesn't need to.
 
+Grouped below into **Active** (the current initiative) and **Deferred**
+(genuinely unresolved work for initiatives not presently being worked —
+nothing here is completed, closed, or historical; it stays listed until
+actually resolved or explicitly dropped). Added 2026-12-09 as a reading
+aid only — every item below is unchanged, in its original place and
+wording; nothing was deleted, merged, or reclassified as resolved.
+
+# Active — current initiative (E3.x)
+
 ## E3 — time-series engineering (started 2026-12-08; full writeup REPORT.md §33)
 
 - **Accepted and applied**: a generic core correction to
@@ -153,6 +162,14 @@ Each was reproduced directly against the accepted implementation:
 
 No AiM or MaxxECU adapter is authorized yet; E3.3 implementation does
 not begin until its own engineering instructions are issued.
+
+# Deferred — E2/Haltech research and backlog
+
+Genuinely unresolved engineering work, not currently being worked because
+no E2/Haltech initiative is active, preserved here in full rather than
+archived as history. Includes still-open research questions (R001) and
+confirmed-but-unapplied corrections; do not read anything in this group
+as completed or historical.
 
 ## Unresolved technical questions
 
