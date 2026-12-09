@@ -210,19 +210,44 @@ missing its condition, a type-less element guessing its width) were closed,
 none of which had affected either car's proven result; the validation
 cross-check now shares one implementation with `extract()` itself and
 gained an axis-channel comparison (one FP Miata capture newly
-disambiguated); a `TableUnits`-code comparison was tried and rejected after
-being shown, on real data, to use a different numbering scheme than the
-schema's own `unit_type`; a capture's on-disk filename was removed from
-canonical output, and a real direct-vs-orchestrated identity inconsistency
-in `run()` was fixed; and `is_protected` must now be an explicit boolean —
-a missing one previously defaulted to "unprotected". This is not a finished
+disambiguated); a `TableUnits`-code comparison was tried and left unused
+after being shown, on real data, to disagree with the schema's own
+`unit_type` on every genuine match; a capture's on-disk filename was
+removed from canonical output, and a real direct-vs-orchestrated identity
+inconsistency in `run()` was fixed; and `is_protected` must now be an
+explicit boolean — a missing one previously defaulted to "unprotected".
+**A second independent ChatGPT review of that correction commit
+(E2 final closure, §32) asked for five further, narrowly scoped fixes,
+again with no additional Haltech research**: a table whose active
+row/column count was genuinely substituted (never confirmed) is no longer
+reported as a complete value extraction, even though its raw bytes at
+maximum size are still preserved, not dropped — the real-data effect was
+confined to 5 tables under T24's own older, deliberately-untouched v1
+Maserati schema (now honestly 253/258 tables extracted, corrected from an
+incorrect 258/258); a validation manifest's own on-disk filename no
+longer appears in canonical output, and a detected email/VIN-shaped
+pattern is now redacted in the emitted value itself, not merely warned
+about while left unchanged; T26/T27 now explicitly report "NOT VERIFIED"
+rather than falsely claiming per-DataId agreement when the external
+reference evidence is simply absent from a machine; and the TableUnits
+discrepancy above is now recorded as an **unresolved** conditional-unit
+interpretation question — this project's own earlier work already shows
+a single `unit_type` code maps to multiple variants and that other
+Haltech identifiers are dynamically reassigned via `CondProperties`, so
+the mismatch does not by itself prove a different numbering scheme, and
+E2.6's own "REJECTED" wording overstated what its evidence had shown.
+**E2 is now closed as a validated engineering research milestone with
+documented limitations, tagged `v0.2.1-e2`.** This is not a finished
 framework. See **[REPORT.md](REPORT.md)** for the full account —
-what was built, what 48 measured tests (T1–T28, plus twenty
-negative/mutation tests N1–N20) show, real bugs found and fixed along the
+what was built, what 50 measured tests (T1–T28, plus twenty-two
+negative/mutation tests N1–N22) show, real bugs found and fixed along the
 way, places an engineering proposal's own "observed" facts didn't hold up
 under checking, and what was deliberately not attempted yet (time-series
-logs, further specification work, the rest of E2's objectives — see
-**[ENGINEERING_BACKLOG.md](ENGINEERING_BACKLOG.md)**).
+logs, further specification work — see
+**[ENGINEERING_BACKLOG.md](ENGINEERING_BACKLOG.md)**). The next
+engineering objective is **E3 — AiM and MaxxECU time-series extraction**,
+not yet begun; Haltech development is not to be reopened without a future
+engineering requirement.
 
 `hadlian/Garage` and `hadlian/Automotive-Engineering-Lab` (AEL) are separate
 repositories and were not modified by this work.
@@ -248,7 +273,7 @@ adef/adapters/     9 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
-tests/run_tests.py T1-T28 + N1-N20, measured and printed, no framework
+tests/run_tests.py T1-T28 + N1-N22, measured and printed, no framework
 tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
                    drive the live, offline NSP session via UI Automation +
                    Win32 (bring the window forward, read the active page,
@@ -302,7 +327,7 @@ git clone https://github.com/hadlian/Garage.git vendor/garage-snapshot
 cd vendor/garage-snapshot && git checkout c10fcb13383a873ff591b8ab302998dc2facc661
 cd ../..
 python -I adef/run_slice.py     # -> out/<adapter>/<sha256-prefix>.json
-python -I tests/run_tests.py    # T1-T28 + N1-N20
+python -I tests/run_tests.py    # T1-T28 + N1-N22
 ```
 
 `vendor/garage-snapshot/` and `out/` are git-ignored: the first because it is
@@ -384,7 +409,7 @@ implied divide_by as the identity proof, not a name alias (REPORT.md
 §17.1/§17.5–§17.6 explain which of the 28 currently-captured tables each
 method covers, and why).
 
-### Definition-driven Haltech evidence (R002-A/R002-B/R002-C/E2.6, optional)
+### Definition-driven Haltech evidence (R002-A/R002-B/R002-C/E2.6/E2 final closure, optional)
 
 `adef/adapters/haltech_definition_adapter.py` needs a
 `local/haltech-nsp/<car>/<car>.nsp-definition-extraction.json` manifest

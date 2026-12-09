@@ -4159,3 +4159,229 @@ now explicitly 334/334/161/161 and 258/258/142/142 under the stricter F01
 accounting, not merely "present in the map." E2 is **not** tagged complete;
 per the reviewing instruction, the next step is an independent review of
 these corrections before that status changes.
+
+## 32. E2 Final Closure — Independent ChatGPT Review Corrections (2026-12-08)
+
+An independent ChatGPT review of commit `b74ee5dab66d585e69c7fa3532dbe0dedf5c02dd`
+(§31's own E2.6 corrections) accepted E2's engineering accomplishments and
+architecture, and asked for five narrowly scoped corrections before E2
+closure. No additional Haltech research was undertaken this round; all
+five corrections were made directly against the already-committed E2.6
+code and tests.
+
+### 32.1 Finding 1/2 — Substituted active dimensions must not be complete; completeness must satisfy the denominator
+
+**Finding**: ensure incomplete axis information or substituted active
+dimensions cannot be represented as complete table extraction, preserving
+partial raw values; ensure canonical complete status requires extracted
+counts to satisfy the declared denominators.
+
+**Investigated and confirmed real**: §31.2 (E2.6 F02) added
+`"activeDimensionsSubstituted": true` as a side flag whenever a table's
+active row/column count was genuinely UNDETERMINED (axis enablement
+unreadable, no FixedValue fallback) and the table's maximum declared size
+was used in its place — but `valueComplete` was still set `True`
+whenever the byte read at that MAXIMUM size succeeded, regardless of the
+substitution flag. A table whose real active shape this project does not
+actually know could still count toward
+`level_counts["tables"]["extracted"]` — exactly the gap this finding
+names, and a direct analog of E2.6 F01's own original "present alone
+isn't complete" bug, just one level deeper (axis completeness rather than
+byte-length completeness).
+
+**Fixed**: `_build_table_record` now sets `valueComplete = False` with an
+explicit `incompleteReason` whenever either axis's active count was
+substituted, even though the full byte read at the table's maximum
+declared size succeeded. The raw `grid` at that maximum size is **not**
+dropped or nulled — it is preserved exactly as before, satisfying
+"preserve partial raw values" literally: the data a consumer can see is
+unchanged, only the completeness *claim* about it is corrected.
+`level_counts["tables"]["extracted"]` (which already required
+`valueComplete is True`, per E2.6 F01) now correctly excludes these
+tables without any further change to that accounting rule — finding 2 was
+already satisfied by E2.6's own denominator logic; the bug was that
+`valueComplete` itself was wrong for this one case, not the accounting
+built on top of it.
+
+**Real-data impact, measured directly, not assumed**: zero tables on the
+FP Miata or the current (v2/v3-regenerated) Maserati schema have this
+substitution — both cars' table completeness is unchanged
+(334/334/161/161, 258/258/142/142). The OLDER, deliberately-untouched v1
+Maserati schema that T24 alone still exercises (per the standing
+instruction to preserve all prior adapters and validation methods
+unmodified in scope) genuinely does not know, from that schema and map
+alone, whether 5 real tables' RowAxis is even enabled at all (DataIds
+4040, 8967, 9366, 9456, 9477 — confirmed by direct inspection: no stored
+Enabled scalar, no FixedValue, for each). Under the corrected accounting,
+T24's own honest result is **253/258 tables extracted, 5 unknown** (down
+from a previously-incorrect 258/258/0) — the 258 denominator is unchanged
+and all 258 tables are still fully accounted for and preserved at their
+maximum declared size; only the complete-vs-incomplete split changed, and
+it changed because it was wrong before, not because anything regressed.
+T24's own asserted numbers were updated to match this honest result (T24
+continues to pass).
+
+**Regression evidence**: new test **N21** builds a synthetic table whose
+ColumnAxis's own `Enabled` scalar is absent with no FixedValue fallback,
+confirms `activeDimensionsSubstituted is True`, `valueComplete is False`
+with the specific reason named, the raw grid at maximum size still
+present and correct, and that the table does not count toward
+`level_counts["tables"]["extracted"]`. T24 (Maserati v1 schema, see
+above), T25/T26/T27 (FP Miata and the regenerated Maserati schema, all
+unaffected) all pass with their own, correct expected numbers.
+
+### 32.2 Finding 3 — Validation manifest filenames and detected PII must not enter canonical output
+
+**Finding**: remove potentially identifying validation manifest filenames
+and prevent detected private information from entering canonical output.
+
+**Investigated and confirmed real, two separate gaps**:
+
+- `_run_validation`'s own returned `verification` dict carried
+  `"validationManifest": str(vm_path.name)` — the on-disk filename of the
+  `*.nsp-axis-table-copies.json` manifest a person may have named
+  however they like. E2.6 F07 removed a *capture's* filename from
+  `ambiguousDetails` but left this second, separate manifest filename in
+  place in the same output.
+- E2.6 F07's own `_scan_text_for_pii` only **warned** when schema text
+  matched an email- or VIN-shaped pattern — the matched text itself was
+  still echoed into canonical output unchanged. A genuinely detected
+  match reached output anyway, with only a warning alongside it; this
+  finding's own wording ("prevent... from entering canonical output") is
+  explicit that a warning next to the leak is not sufficient.
+
+**Fixed**: the `validationManifest` field was removed from
+`_run_validation`'s return value entirely — nothing about its own
+on-disk name is needed by any consumer of this output. `_scan_text_for_pii`
+is renamed `_sanitize_pii` and now **redacts** a detected match with a
+fixed placeholder (`[REDACTED-EMAIL-LIKE]`/`[REDACTED-VIN-LIKE]`) in the
+returned text itself, before `extract()` uses that (now-sanitized) text to
+build any table's `long_name`/`path` or the schema's own
+`source_description` — the redaction happens once, upstream of both
+`extract()`'s own items and `_run_validation`'s shared
+`_build_table_record` calls, so neither path can see the original text.
+The scan remains narrow and disclosed (a warning still fires, naming
+which pattern matched), not a general PII detector — a false-positive
+redaction is still visible and traceable, never a silent, unexplained
+change to a legitimate table name.
+
+**Regression evidence**: new test **N22** confirms, against the committed
+synthetic fixture (which already supplies a `validation_manifest`): (a)
+`verification` no longer carries a `validationManifest` key; (b) a table
+`long_name` seeded with an email-shaped pattern is redacted in the actual
+canonical value `extract()` emits (not merely flagged by an unrelated
+warning while left unchanged), and the redaction is itself disclosed via
+a warning.
+
+### 32.3 Finding 4 — T26/T27 must explicitly report when external per-DataId evidence is absent
+
+**Finding**: correct T26/T27 reporting so absent external per-DataId
+reference evidence is explicitly reported as not verified.
+
+**Investigated and confirmed real**: §31.6 (E2.6 F06) strengthened T26/T27
+to diff ADEF's own per-DataId result against an external reference file
+(`r002c-equ-per-dataid-reference.json`), guarded by
+`if HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE.exists(): ...`. When
+that file was absent, `per_dataid_mismatches` simply stayed the empty
+list it was initialized to, and the report string's own
+`"'all 334 agree' if not per_dataid_mismatches else ..."` expression
+printed **"all 334 agree"** regardless of whether the check had actually
+run at all — on a machine without that local evidence file, T26/T27 would
+report a per-DataId match that was never actually checked, exactly the
+false-verified-when-unverified failure mode this finding names.
+
+**Fixed**: both tests now track `per_dataid_verified` (whether the
+reference file exists) explicitly, separate from `per_dataid_mismatches`
+(whether it was checked and matched). When the file is absent, the report
+text now reads `"NOT VERIFIED - no external per-DataId reference evidence
+on this machine (only the aggregate N/M/0 count above was checked)"`
+instead of falsely claiming agreement. `ok` itself was unaffected (it was
+already correctly based only on the count-only check when the file is
+absent) — this finding was specifically about the human-readable report
+text misrepresenting what had been verified, not about a false PASS.
+
+**Regression evidence**: on this machine, the reference file is present,
+so T26/T27 continue to report "all 334/258 agree" (verified, genuinely
+checked) exactly as before. The corrected `else` branch was verified by
+temporarily renaming the reference file and re-running T26 directly,
+confirming the report text reads "NOT VERIFIED..." and `ok` is computed
+from the count-only check alone, before the file was restored.
+
+### 32.4 Finding 5 — TableUnits discrepancy recorded as unresolved, not a proven different numbering scheme
+
+**Finding**: record the TableUnits discrepancy as unresolved conditional-
+unit interpretation; R002-B previously demonstrated dynamic CondProperties
+unit selection, so different numbering schemes have not been conclusively
+established.
+
+**Investigated and corrected — this project's own earlier claim was too
+strong**: §31.5 (E2.6 F05) stated that a capture's `TableUnits` code and
+the schema's own `unit_type` code "are NOT the same numbering scheme,"
+based on observing that a verified genuine match pairs e.g. capture
+`TableUnits: 92` with schema `unit_type: 2`. That observation (the two
+numbers disagree on every genuine match checked) is still correct and
+unchanged — but the CONCLUSION drawn from it ("different numbering
+scheme," stated as settled) was not actually established by that evidence
+alone, and this project's own prior work already carried a more
+conservative explanation on record: §29.8 states this adapter's
+`_unit_info()` reports only `variants[0]` of a `unit_type` code's own
+`variants` array — i.e. a single `unit_type` code in this schema format
+is already known to correspond to a FAMILY of unit variants (e.g.
+US/Metric display variants), not one fixed unit — and §27.2 separately
+confirmed Haltech identifiers (there, axis channel IDs) can be
+dynamically reassigned via `CondProperties`. Given both of those already-
+recorded facts, an observed `TableUnits`-vs-`unit_type` numeric mismatch
+is equally consistent with `TableUnits` reflecting a different,
+conditionally-selected variant of the SAME `unit_type` family as it is
+with a genuinely different numbering scheme — this project's own evidence
+does not distinguish between those two explanations, and E2.6's "REJECTED
+... NOT the same numbering scheme" wording overstated what had actually
+been shown.
+
+**Fixed (documentation and output text only — no behavior change)**: the
+adapter module docstring, `_run_validation`'s own returned `"note"` text,
+and this REPORT.md entry now all describe this as an **unresolved
+conditional-unit interpretation question**, not a settled "different
+scheme" finding — citing the specific prior evidence (§27.2, §29.8) that
+makes it unresolved rather than asserting a new conclusion. The actual
+code behavior is **unchanged**: `TableUnits` was already not used as a
+match filter in E2.6 (correctly, given the mismatch was real and
+unexplained either way), and remains unused now. Per this round's own
+scope ("do not undertake additional Haltech research"), this is
+explicitly NOT investigated further this round — resolving it would need
+either a mapping of `unit_type` variants to their own selector codes or a
+capture of the same table under two different conditional/profile
+settings, neither of which this round attempted.
+
+**Regression evidence**: none needed — no code path changed. T24-T28 and
+the new N21/N22 all continue to pass with this section's text corrected.
+
+### 32.5 Preservation and full-suite result
+
+No additional Haltech research was undertaken; no other adapter, Garage,
+DSSS, AEL, or the Antigravity research workspace was touched. All 48
+pre-existing tests pass (T24's own asserted numbers were corrected to
+match the newly-honest result described in §32.1, not loosened or
+removed); **2 new tests (N21, N22)** bring the full suite to **50/50
+passing, 0 skipped**. Both real cars' headline EnableOn figures are
+unchanged: FP Miata 31 true/303 false/0 unknown, Maserati 58 true/200
+false/0 unknown. Table/function completeness: FP Miata 334/334/161/161
+(unchanged); Maserati 258/258/142/142 under the regenerated v2/v3 schema
+T27 uses (unchanged), and honestly **253/258/5** tables
+extracted/unknown under the older v1 schema T24 alone still exercises
+(corrected from a previously-incorrect 258/258/0, per §32.1 — functions
+remain 142/142/0, unaffected).
+
+Per the closing instruction, **E2 is closed as a validated engineering
+research milestone with documented limitations** (ENGINEERING_BACKLOG.md
+retains every remaining limitation and proposed-but-not-attempted
+experiment unchanged). An existing tag, `v0.2.0-e2`, already names E2's
+very first commit (`ebeaf183`, "ADEF E2 (first pass)") from before any of
+the E2.3/E2.4/E2.5/R002-series/E2.6 work in this report existed — the
+same versioning pattern E1 used (`v0.1.0-e1` for its first pass,
+`v0.1.1-e1` for its corrected/closed state). Following that same pattern,
+the release tag for this closure is **`v0.2.1-e2`**, created on this
+round's own commit — the existing `v0.2.0-e2` tag was left untouched, not
+moved or overwritten. Haltech development is not to be reopened without a
+future engineering requirement; the next engineering objective is **E3 —
+AiM and MaxxECU time-series extraction**, not yet begun.

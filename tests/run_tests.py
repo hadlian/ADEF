@@ -1313,9 +1313,24 @@ def t24_haltech_definition_maserati_reproduction():
     # (full-byte-length table/function reads, not merely 'DataId present')
     # had silently downgraded some of these 258/142 to 'unknown' - this
     # would have passed before E2.6 purely on the 'expected' assertion.
+    #
+    # E2 final closure finding 1/2 ("a substituted active dimension must
+    # not count as a complete extraction"): this manifest's own v1 schema
+    # genuinely does not know, from the map alone, whether 5 real tables'
+    # RowAxis is even enabled (no stored Enabled scalar, no FixedValue -
+    # confirmed by direct inspection: DataIds 4040, 8967, 9366, 9456,
+    # 9477). Before this fix, those 5 tables' full byte read at their
+    # declared MAXIMUM size still counted as "extracted" - exactly the
+    # gap this finding names. 258 stays the correct denominator (all 258
+    # tables are still accounted for, byte-complete-at-maximum-size data
+    # preserved); 253/5 is the new, honest extracted/unknown split. This
+    # is unchanged on the regenerated v3 schema T27 uses (258/258/0 there
+    # - see T27), so the gap is specific to this older, deliberately-
+    # untouched v1 schema file, not a regression in the adapter's own
+    # axis-reading logic.
     ok = (c["coverage"]["tables"]["expected"] == 258
-          and c["coverage"]["tables"]["extracted"] == 258
-          and c["coverage"]["tables"]["unknown"] == 0
+          and c["coverage"]["tables"]["extracted"] == 253
+          and c["coverage"]["tables"]["unknown"] == 5
           and c["coverage"]["functions"]["expected"] == 142
           and c["coverage"]["functions"]["extracted"] == 142
           and c["coverage"]["functions"]["unknown"] == 0
@@ -1443,8 +1458,20 @@ def t26_haltech_definition_enableon_resolution_fp_miata():
     # bug that flips two tables' results while preserving the SAME
     # aggregate 31/303/0 split (which the count-only check above cannot
     # catch) would be caught here.
+    # E2 final closure finding 4 ("correct T26/T27 reporting so absent
+    # external per-DataId reference evidence is explicitly reported as
+    # not verified"): before this fix, when
+    # HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE was simply absent
+    # from this machine, `per_dataid_mismatches` stayed the empty list it
+    # was initialized to, and the report text's own
+    # "'all 334 agree' if not per_dataid_mismatches else ..." expression
+    # printed "all 334 agree" regardless - presenting an UNVERIFIED
+    # per-DataId check as a verified one, exactly the failure mode this
+    # finding names. `per_dataid_verified` now distinguishes "checked and
+    # agreed" from "not checked at all" explicitly.
     per_dataid_mismatches = []
-    if HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE.exists():
+    per_dataid_verified = HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE.exists()
+    if per_dataid_verified:
         ref = json.loads(HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE
                           .read_text(encoding="utf-8"))["fp_miata"]
         for data_id_str, expected in ref.items():
@@ -1453,13 +1480,18 @@ def t26_haltech_definition_enableon_resolution_fp_miata():
                 per_dataid_mismatches.append(
                     f"dataId {data_id_str}: external={expected!r} ADEF={got!r}")
         ok = ok and not per_dataid_mismatches and len(ref) == 334
+    if per_dataid_verified:
+        per_dataid_text = "all 334 agree" if not per_dataid_mismatches else per_dataid_mismatches
+    else:
+        per_dataid_text = ("NOT VERIFIED - no external per-DataId reference "
+                            "evidence on this machine (only the aggregate "
+                            "31/303/0 count above was checked)")
     report("T26", "Haltech definition-driven adapter: v3 generalized "
                   "EnableOn grammar resolves all 334 FP Miata tables "
                   "to a definite True/False (R002-C priority 1)",
            ok, f"activeOnThisCar true/false/unknown={counts[True]}/"
                f"{counts[False]}/{counts[None]} (expected 31/303/0); "
-               f"per-DataId vs external reference: "
-               f"{'all 334 agree' if not per_dataid_mismatches else per_dataid_mismatches}")
+               f"per-DataId vs external reference: {per_dataid_text}")
 
 
 def t27_haltech_definition_enableon_resolution_maserati():
@@ -1491,8 +1523,11 @@ def t27_haltech_definition_enableon_resolution_maserati():
             by_id[item["value"]["dataId"]] = v
     ok = (counts[True] == 58 and counts[False] == 200 and counts[None] == 0)
     # E2.6 F06: same per-DataId strengthening as T26, see its comment.
+    # E2 final closure finding 4: same "not verified when absent" fix as
+    # T26, see its comment.
     per_dataid_mismatches = []
-    if HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE.exists():
+    per_dataid_verified = HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE.exists()
+    if per_dataid_verified:
         ref = json.loads(HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE
                           .read_text(encoding="utf-8"))["maserati"]
         for data_id_str, expected in ref.items():
@@ -1501,13 +1536,18 @@ def t27_haltech_definition_enableon_resolution_maserati():
                 per_dataid_mismatches.append(
                     f"dataId {data_id_str}: external={expected!r} ADEF={got!r}")
         ok = ok and not per_dataid_mismatches and len(ref) == 258
+    if per_dataid_verified:
+        per_dataid_text = "all 258 agree" if not per_dataid_mismatches else per_dataid_mismatches
+    else:
+        per_dataid_text = ("NOT VERIFIED - no external per-DataId reference "
+                            "evidence on this machine (only the aggregate "
+                            "58/200/0 count above was checked)")
     report("T27", "Haltech definition-driven adapter: v3 generalized "
                   "EnableOn grammar resolves all 258 Maserati tables "
                   "to a definite True/False (R002-C priority 1)",
            ok, f"activeOnThisCar true/false/unknown={counts[True]}/"
                f"{counts[False]}/{counts[None]} (expected 58/200/0); "
-               f"per-DataId vs external reference: "
-               f"{'all 258 agree' if not per_dataid_mismatches else per_dataid_mismatches}")
+               f"per-DataId vs external reference: {per_dataid_text}")
 
 
 def t28_haltech_definition_v3_grammar_synthetic_fixture():
@@ -2570,6 +2610,153 @@ def n20_direct_run_matches_orchestrated_identity():
                f"identity()={identity_sha[:16]}... (match: {ok})")
 
 
+def n21_substituted_active_dimensions_not_complete():
+    """E2 final closure, finding 1 ('ensure incomplete axis information or
+    substituted active dimensions cannot be represented as complete table
+    extraction. Preserve partial raw values') and finding 2 ('ensure
+    canonical complete status requires extracted counts to satisfy the
+    declared denominators'). Before this fix, a table whose active row/
+    column count was genuinely UNDETERMINED (axis enablement unreadable,
+    no FixedValue fallback) still had its `valueComplete` set to True as
+    long as the byte read at the table's full MAXIMUM declared size
+    succeeded - `activeDimensionsSubstituted: true` was surfaced as a side
+    flag but never downgraded completeness, so a table whose real active
+    shape this module does not actually know could still count toward
+    `level_counts["tables"]["extracted"]`. This builds one synthetic table
+    (a single row, 4 columns, no RowAxis) whose ColumnAxis's own
+    `enabled_id` points at a DataId absent from the map with no
+    `enabled_fixed`, on top of the committed synthetic fixture, with the
+    table's own DataId fully present and byte-complete in the map."""
+    import shutil
+    import tempfile
+    from adef.adapters import haltech_definition_adapter as _hdef
+    src = ROOT / "fixtures" / "haltech_definition_synthetic"
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        for f in src.iterdir():
+            shutil.copy(f, td / f.name)
+        schema = json.loads((td / "synthetic-schema.json").read_text(encoding="utf-8"))
+        schema["tables"].append({
+            "data_id": 9203, "long_name": "Undetermined Axis Table",
+            "path": "Synthetic/UNDET_AXIS", "data_type": "16",
+            "dimensions": "{1,1,4}", "unit_type": None, "enable_on": [],
+            "axes": {"ColumnAxis": {"enabled_id": 9211, "data_id": 9212,
+                                     "data_type": "-32", "count_id": 9213,
+                                     "channel_id": 9214},
+                     "RowAxis": None},
+        })
+        (td / "synthetic-schema-e2final.json").write_text(json.dumps(schema), encoding="utf-8")
+        map_xml = (td / "synthetic-map.xml").read_text(encoding="utf-8")
+        map_xml = map_xml.replace(
+            "</Data>",
+            # 9203: 4 x 16-bit cells (big-endian, unsigned: 1, 2, 3, 4),
+            # the table's own full declared max size - byte-complete on
+            # its own. 9211 (ColumnAxis Enabled) is deliberately NOT
+            # given an entry here at all.
+            '<G id="9203" attrId="0">0001000200030004</G>'
+            '</Data>')
+        (td / "synthetic-map-e2final.xml").write_text(map_xml, encoding="utf-8")
+        manifest_path = td / "synthetic-e2final.nsp-definition-extraction.json"
+        manifest_path.write_text(json.dumps({
+            "format": "haltech_definition_extraction_manifest",
+            "car": "synthetic-e2final",
+            "schema_metadata": "synthetic-schema-e2final.json",
+            "unit_types": "synthetic-unit-types.json",
+            "map_xml": "synthetic-map-e2final.xml",
+        }), encoding="utf-8")
+        items, level_counts, warnings, verification = _hdef.extract(str(manifest_path))
+        by_id = {i.id: i for i in items}
+        table = by_id["definition/table/9203"].value
+    checks = [
+        ("table's active ColumnAxis count is undetermined (no Enabled "
+         "scalar, no FixedValue) so the maximum was substituted",
+         table["activeDimensionsSubstituted"] is True),
+        ("a substituted active dimension is NOT reported as a complete "
+         "value extraction (finding 1)",
+         table["valueComplete"] is False
+         and "active row/column count could not be determined" in
+             (table["incompleteReason"] or "")),
+        ("raw values at the table's maximum declared size are still "
+         "preserved, not dropped, alongside the incomplete status "
+         "(finding 1, 'preserve partial raw values')",
+         table["grid"] is not None and len(table["grid"]) == 1
+         and len(table["grid"][0]) == 4
+         and table["grid"][0] == [1, 2, 3, 4]),
+        ("this table does NOT count toward level_counts['tables']"
+         "['extracted'] - the declared denominator is not satisfied by a "
+         "substituted-dimension read (finding 2)",
+         level_counts["tables"]["extracted"] == 4),  # unchanged from N16/base: this table is NOT among them
+    ]
+    ok = all(result for _, result in checks)
+    report("N21", "Negative test: a table whose active dimensions were "
+                  "SUBSTITUTED (genuinely unknown, not confirmed) is never "
+                  "reported as a complete value extraction, even though its "
+                  "raw bytes at maximum size were fully read and preserved",
+           ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}" for label, result in checks))
+
+
+def n22_validation_manifest_filename_absent_and_pii_redacted():
+    """E2 final closure, finding 3 ('remove potentially identifying
+    validation manifest filenames and prevent detected private information
+    from entering canonical output'). Two sub-checks, both against the
+    committed synthetic fixture (which already supplies a
+    validation_manifest, exercising _run_validation unconditionally):
+    (a) `verification` no longer carries a `validationManifest` field
+    naming the on-disk `*.nsp-axis-table-copies.json` manifest's own
+    filename - E2.6 F07 only removed a CAPTURE's filename from
+    `ambiguousDetails`, leaving this second, separate filename in place.
+    (b) a table's `long_name` containing an email-shaped or VIN-shaped
+    pattern is REDACTED (a fixed placeholder, not the original text) in
+    the canonical item this adapter actually emits - E2.6 F07's own
+    `_scan_text_for_pii` only warned while still echoing the matched text
+    unchanged; this checks the emitted value itself, not just that a
+    warning fired."""
+    import shutil
+    import tempfile
+    from adef.adapters import haltech_definition_adapter as _hdef
+    src = ROOT / "fixtures" / "haltech_definition_synthetic"
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        for f in src.iterdir():
+            shutil.copy(f, td / f.name)
+        schema = json.loads((td / "synthetic-schema.json").read_text(encoding="utf-8"))
+        for t in schema["tables"]:
+            if t.get("data_id") == 9001:
+                t["long_name"] = "Synthetic Base Fuel (contact tuner@example.com)"
+        (td / "synthetic-schema-e2final3.json").write_text(json.dumps(schema), encoding="utf-8")
+        manifest_path = td / "synthetic-e2final3.nsp-definition-extraction.json"
+        manifest_path.write_text(json.dumps({
+            "format": "haltech_definition_extraction_manifest",
+            "car": "synthetic-e2final3",
+            "schema_metadata": "synthetic-schema-e2final3.json",
+            "unit_types": "synthetic-unit-types.json",
+            "map_xml": "synthetic-map.xml",
+            "validation_manifest": "synthetic-validation.nsp-axis-table-copies.json",
+        }), encoding="utf-8")
+        items, level_counts, warnings, verification = _hdef.extract(str(manifest_path))
+        by_id = {i.id: i for i in items}
+        table = by_id["definition/table/9001"].value
+    checks = [
+        ("verification no longer names the validation_manifest's own "
+         "on-disk filename",
+         "validationManifest" not in verification),
+        ("a table long_name containing an email-shaped pattern is "
+         "redacted in the canonical value actually emitted, not merely "
+         "flagged by a warning while left unchanged",
+         "tuner@example.com" not in (table["longName"] or "")
+         and "[REDACTED-EMAIL-LIKE]" in (table["longName"] or "")),
+        ("the redaction is disclosed via a warning, not silent",
+         any("email-address-shaped" in w for w in warnings)),
+    ]
+    ok = all(result for _, result in checks)
+    report("N22", "Negative test: a validation manifest's own filename does "
+                  "not appear in canonical verification output, and a "
+                  "detected email/VIN-shaped pattern in schema text is "
+                  "redacted in the emitted canonical value, not merely "
+                  "warned about while left unchanged",
+           ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}" for label, result in checks))
+
+
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
 
@@ -2625,6 +2812,8 @@ def main():
     n18_unknown_group_operator_and_missing_ternary_cond_undetermined()
     n19_schema_version_and_protection_status_validated()
     n20_direct_run_matches_orchestrated_identity()
+    n21_substituted_active_dimensions_not_complete()
+    n22_validation_manifest_filename_absent_and_pii_redacted()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")

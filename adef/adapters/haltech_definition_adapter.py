@@ -121,19 +121,33 @@ previously used to narrow candidates, even though the capture's own
 `AxisChannel1`/`AxisChannel2` lines are present in every
 `*.copytable.txt` this project has ever captured). A capture's own
 `TableUnits:` line was investigated as a second candidate filter (E2.6 F05
-asked to compare it "wherever supported by the evidence") and REJECTED
+asked to compare it "wherever supported by the evidence") and left UNUSED
 after checking it directly against real data: on every genuine FP
-Miata/Maserati match this round found, the capture's `TableUnits` code
-and the schema's own `unit_type` code are NOT the same numbering scheme
-(e.g. a verified Base Fuel match pairs capture `TableUnits: 92` with
-schema `unit_type: 2`) - treating them as directly comparable produced
-FALSE NON-matches on 4 (FP Miata) and tested-clean on 0 (Maserati)
-previously-exact captures before this was caught and reverted; `TableUnits`
+Miata/Maserati match this round found, the capture's `TableUnits` code did
+not equal the schema's own `unit_type` code for the same table (e.g. a
+verified Base Fuel match pairs capture `TableUnits: 92` with schema
+`unit_type: 2`) - treating them as directly comparable produced FALSE
+NON-matches on 4 (FP Miata) and tested-clean on 0 (Maserati) previously-
+exact captures before this was caught and reverted. **E2 final closure
+correction**: this project's own §29.8 finding records that a single
+`unit_type` code maps to a FAMILY of `variants` (e.g. US/Metric display
+variants, each its own `short_unit`/`divide_by`), of which `_unit_info()`
+reports only `variants[0]` - so the observed numeric mismatch does not by
+itself establish that `TableUnits` and `unit_type` are two unrelated
+numbering schemes; it is equally consistent with `TableUnits` reflecting a
+different, conditionally-selected variant of the SAME `unit_type` family
+(R002-B separately demonstrated other Haltech identifiers, e.g. axis
+channel IDs, being dynamically reassigned via `CondProperties` - REPORT.md
+S27.2/S29.8). Which explanation is correct is an UNRESOLVED conditional-
+unit interpretation question, not conclusively established either way,
+and is explicitly NOT investigated further this round (E2 closure scope:
+no additional Haltech research). `TableUnits`
 is still parsed (see `_parse_copytable`) as evidence this project has
 available, but is deliberately NOT used to filter candidates, because the
-evidence does not support treating it as comparable to `unit_type` - "do
-not substitute" a non-equivalence for a real comparison is the same
-"never guess" discipline this module applies everywhere else. The axis-
+evidence does not support treating it as comparable to `unit_type` without
+further, not-yet-done investigation - "do not substitute" an unresolved
+relationship for a real comparison is the same "never guess" discipline
+this module applies everywhere else. The axis-
 channel comparison itself only excludes a candidate when BOTH the
 capture and this adapter's own extraction determine a channel id and they
 DISAGREE - a channel this adapter itself could not determine (no stored
@@ -493,14 +507,28 @@ orchestration) silently produced an envelope whose `sourceSha256` did NOT
 change when the externally-supplied schema or map_entries changed, while
 running the SAME manifest through run_slice.py produced a DIFFERENT,
 correctly companion-aware hash - the exact "direct vs. orchestrated
-inconsistency" this finding names (see N16). Finally, `_load_schema` now
-scans every table's own `long_name`/`path` text for an email-address-
-shaped or VIN-shaped pattern (the two identifier shapes this project
-already treats as sensitive elsewhere) and WARNS, never silently drops
-anything, if either is found - this is a pattern scan over externally-
-supplied, Haltech-factory-authored schema text, not a guarantee that no
-other kind of private information could ever appear there, and is
-disclosed as exactly that.
+inconsistency" this finding names (see N16). Finally, `extract()` scans
+every table's own `long_name`/`path` text (and the schema's own
+`source_description`) for an email-address-shaped or VIN-shaped pattern
+(the two identifier shapes this project already treats as sensitive
+elsewhere) before using them to build any canonical value - this is a
+pattern scan over externally-supplied, Haltech-factory-authored schema
+text, not a guarantee that no other kind of private information could
+ever appear there, and is disclosed as exactly that.
+
+**E2 final closure, finding 3** ("remove potentially identifying
+validation manifest filenames and prevent detected private information
+from entering canonical output") widens both of these: `_run_validation`'s
+own returned dict no longer carries `"validationManifest": vm_path.name` -
+that on-disk FILENAME (the `*.nsp-axis-table-copies.json` manifest a
+person may have named however they like) had no legitimate reason to
+appear in canonical, shareable output either, the same reasoning already
+applied to a capture's own filename above. And `_sanitize_pii` (renamed
+from E2.6's `_scan_text_for_pii`) now REDACTS a detected match with a
+fixed placeholder (`[REDACTED-EMAIL-LIKE]`/`[REDACTED-VIN-LIKE]`) before
+the sanitized text is used anywhere downstream, rather than only warning
+while still echoing the matched text unchanged into canonical output as
+E2.6 did - a real gap in E2.6's own privacy fix this finding closes (N22).
 """
 from __future__ import annotations
 
@@ -584,22 +612,34 @@ def identity(path: str) -> str:
     return sha256_hex(combined.encode("utf-8"))
 
 
-def _scan_text_for_pii(label: str, text: str | None, warnings: list[str]) -> None:
-    """E2.6 F07: a narrow, disclosed pattern scan (email-shaped, VIN-shaped)
-    over externally-supplied schema text before it is echoed into canonical
+def _sanitize_pii(label: str, text: str | None, warnings: list[str]) -> str | None:
+    """A narrow, disclosed pattern scan (email-shaped, VIN-shaped) over
+    externally-supplied schema text before it is echoed into canonical
     output - not a general PII detector, and not a guarantee nothing else
-    sensitive could appear in factory-authored schema text. Warns, never
-    drops or refuses, since a false positive here (e.g. a coincidental
-    17-character alphanumeric path segment) must not silently remove a
-    legitimate table identity."""
+    sensitive could appear in factory-authored schema text.
+
+    E2.6 F07 introduced this scan but only WARNED - the matched text was
+    still echoed into canonical output unchanged. E2 final closure finding
+    3 ('prevent detected private information from entering canonical
+    output') supersedes that: a detected match is now REPLACED with a
+    fixed placeholder before the caller ever uses the returned value, not
+    merely flagged after the fact. Still narrow and still disclosed (not
+    silently dropped without a trace) - a coincidental false positive
+    (e.g. a 17-character alphanumeric path segment that happens to look
+    VIN-shaped) is redacted and warned about rather than risk the quieter
+    failure mode of private data reaching output undetected."""
     if not text:
-        return
-    if _EMAIL_LIKE_RE.search(text):
+        return text
+    redacted = text
+    if _EMAIL_LIKE_RE.search(redacted):
         warnings.append(f"schema {label} text matched an email-address-shaped "
-                         f"pattern - reviewed, not removed (see module docstring)")
-    if _VIN_LIKE_RE.search(text):
+                         f"pattern - redacted before canonical emission")
+        redacted = _EMAIL_LIKE_RE.sub("[REDACTED-EMAIL-LIKE]", redacted)
+    if _VIN_LIKE_RE.search(redacted):
         warnings.append(f"schema {label} text matched a VIN-shaped pattern - "
-                         f"reviewed, not removed (see module docstring)")
+                         f"redacted before canonical emission")
+        redacted = _VIN_LIKE_RE.sub("[REDACTED-VIN-LIKE]", redacted)
+    return redacted
 
 
 def _load_schema(path: pathlib.Path) -> dict:
@@ -1101,7 +1141,25 @@ def _build_table_record(t: dict, entries: dict[int, bytes], have_map: bool,
                 active_idx = {r * max_cols + c for r in range(n_rows) for c in range(n_cols)}
                 padding_nonzero = sum(
                     1 for i, v in enumerate(flat) if i not in active_idx and v != 0)
-                value_complete = True
+                if rows_substituted or cols_substituted:
+                    # E2 final closure finding 1: a SUBSTITUTED active
+                    # dimension (genuinely unknown, not a confirmed
+                    # maximum - see UNKNOWN AXIS SEMANTICS above) must not
+                    # be represented as a complete table extraction, even
+                    # though the full byte read at the table's maximum
+                    # declared size succeeded. The raw values read at that
+                    # maximum size are still preserved in `grid` below
+                    # (never dropped or nulled out) - only the completeness
+                    # claim is downgraded.
+                    value_complete = False
+                    incomplete_reason = (
+                        "active row/column count could not be determined for "
+                        "one or more axes (see activeDimensionsSubstituted); "
+                        "raw values read at the table's maximum declared "
+                        "dimensions are preserved in this record but not "
+                        "confirmed to be the table's true active grid")
+                else:
+                    value_complete = True
 
     record = {
         "dataId": data_id, "longName": t.get("long_name"), "path": t.get("path"),
@@ -1133,11 +1191,21 @@ def extract(path: str):
     warnings: list[str] = []
     schema = _load_schema(_resolve(base, m["schema_metadata"]))
     units_by_code = _load_unit_types(_resolve(base, m["unit_types"]))
-    _scan_text_for_pii("source_description", schema.get("source_description"), warnings)
+    # E2 final closure finding 3: redact (not merely warn about) detected
+    # PII-shaped text BEFORE it is used to build any canonical value below
+    # - mutates `schema` in place so _build_table_record (used both here
+    # and in _run_validation) only ever sees the sanitized text.
+    if "source_description" in schema:
+        schema["source_description"] = _sanitize_pii(
+            "source_description", schema.get("source_description"), warnings)
     for t in schema.get("tables", []):
         if isinstance(t, dict):
-            _scan_text_for_pii(f"table {t.get('data_id')} long_name", t.get("long_name"), warnings)
-            _scan_text_for_pii(f"table {t.get('data_id')} path", t.get("path"), warnings)
+            if "long_name" in t:
+                t["long_name"] = _sanitize_pii(
+                    f"table {t.get('data_id')} long_name", t.get("long_name"), warnings)
+            if "path" in t:
+                t["path"] = _sanitize_pii(
+                    f"table {t.get('data_id')} path", t.get("path"), warnings)
 
     entries: dict[int, bytes] = {}
     have_map = False
@@ -1358,7 +1426,6 @@ def _run_validation(base, m, schema, entries, units_by_code, warnings) -> dict:
         "scope": "cross-check against this project's own prior independent "
                  "clipboard captures (definition-driven extraction vs. "
                  "live UI Automation capture)",
-        "validationManifest": str(vm_path.name),
         "totalCaptures": total,
         "exactMatches": unique_matches + ambiguous_matches,
         "uniquelyIdentified": unique_matches,
@@ -1378,10 +1445,15 @@ def _run_validation(base, m, schema, entries, units_by_code, warnings) -> dict:
                 "apart, and 'ambiguousDetails' names exactly which candidate "
                 "DataIds tie for each such capture, rather than only "
                 "counting them. A capture's own TableUnits code is parsed "
-                "but deliberately not compared here - checked against real "
-                "data this round and found to be a different numbering "
-                "scheme from the schema's own unit_type code, not a "
-                "genuine match criterion (see module docstring).",
+                "but deliberately not compared here: checked against real "
+                "data, it does not equal the schema's own unit_type code "
+                "for the same table, but whether that reflects a different "
+                "numbering scheme or a dynamically-selected unit variant of "
+                "the SAME unit_type family (this schema format's own "
+                "unit_type codes map to multiple variants, of which only "
+                "the first is reported - see module docstring) is an "
+                "unresolved conditional-unit interpretation question, not "
+                "conclusively established either way.",
     }
 
 

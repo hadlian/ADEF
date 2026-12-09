@@ -760,6 +760,68 @@ Miata 31/303/0, Maserati 58/200/0 (EnableOn); 334/334/161/161 and
 accounting). E2 still **not** tagged complete - the reviewing instruction's
 own next step is an independent review of these corrections.
 
+**UPDATE — E2 FINAL CLOSURE (2026-12-08, independent ChatGPT engineering
+review of commit `b74ee5d`): see REPORT.md §32 for the full writeup. E2 is
+now CLOSED, tag `v0.2.1-e2`.** Five narrowly scoped corrections, no
+additional Haltech research undertaken:
+1. **Substituted active dimensions are no longer "complete"**: a table
+   whose active row/column count was genuinely UNDETERMINED (axis
+   enablement unreadable, no FixedValue) could still be counted as
+   `extracted` as long as the byte read at the table's MAXIMUM declared
+   size succeeded - `activeDimensionsSubstituted: true` was a side flag
+   that never actually downgraded `valueComplete`. Fixed: it now sets
+   `valueComplete = False` with a named reason, while the raw grid at
+   maximum size is still preserved, not dropped. Real impact: FP Miata and
+   the regenerated Maserati schema (T25/T27) are unaffected (0 such
+   tables); the OLDER v1 Maserati schema T24 alone still exercises
+   genuinely has 5 real tables (DataIds 4040, 8967, 9366, 9456, 9477)
+   whose RowAxis enablement this project cannot determine from that
+   schema+map alone - T24's own asserted numbers were corrected from an
+   incorrect 258/258/0 to the honest **253/258/5** tables
+   extracted/unknown (258 stays the correct denominator).
+2. (Same fix as above - "ensure canonical complete status requires
+   extracted counts to satisfy the declared denominators" was already
+   true of the accounting rule itself; the bug was that `valueComplete`
+   was wrong for this one case.)
+3. **Validation manifest filenames and detected PII no longer reach
+   canonical output**: `verification.validationManifest` (the on-disk
+   name of the `*.nsp-axis-table-copies.json` file, which a person may
+   name however they like) is removed entirely. `_sanitize_pii` (renamed
+   from E2.6's warn-only `_scan_text_for_pii`) now REDACTS a detected
+   email/VIN-shaped match with a fixed placeholder before that text is
+   ever used to build a canonical value, closing a real gap: E2.6's own
+   fix only warned while still echoing the matched text unchanged.
+4. **T26/T27 now explicitly report when external per-DataId evidence is
+   absent**: previously, on a machine without
+   `r002c-equ-per-dataid-reference.json`, the report text printed "all
+   334/258 agree" regardless of whether that check had run at all. Fixed:
+   a separate `per_dataid_verified` flag now makes the report read "NOT
+   VERIFIED - no external per-DataId reference evidence on this machine"
+   when the file is absent, rather than falsely claiming agreement.
+5. **TableUnits discrepancy reframed as unresolved, not a proven different
+   numbering scheme**: E2.6's own "REJECTED... NOT the same numbering
+   scheme" conclusion overstated what its evidence actually showed. This
+   project's own prior work (§27.2: Haltech identifiers can be
+   dynamically reassigned via `CondProperties`; §29.8: a single
+   `unit_type` code already maps to a FAMILY of variants, of which only
+   the first is reported) means the observed mismatch is equally
+   consistent with a dynamically-selected unit variant of the SAME
+   `unit_type` family as with a genuinely different scheme - this is now
+   recorded as an unresolved conditional-unit interpretation question.
+   Documentation/output text only; no code behavior changed (`TableUnits`
+   remains unused as a match filter, as it already correctly was).
+
+Full suite: **50/50 passing, 0 skipped** (T1-T28, N1-N22, T2), up from
+48/48 (new: N21, N22). Both real cars' headline EnableOn figures unchanged
+(31/303/0, 58/200/0); FP Miata and the current Maserati schema's
+table/function completeness unchanged (334/334/161/161, 258/258/142/142);
+T24's own older-schema numbers corrected to 253/258/5 as described above.
+**E2 is now closed as a validated engineering research milestone with
+documented limitations.** Every remaining limitation and proposed
+experiment below is retained unchanged. Haltech development is not to be
+reopened without a future engineering requirement. Next engineering
+objective: **E3 - AiM and MaxxECU time-series extraction**, not yet begun.
+
 ## Proposed experiments, not yet run
 
 - **A deliberate, wider search for a genuinely conditional configuration
