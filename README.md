@@ -262,6 +262,34 @@ or storage layer exists in this repository yet — a proposed architecture
 for that is under separate, ongoing independent review and is not part of
 this commit. Haltech development was not reopened.
 
+**E3.2's generic time-series primitives (`adef/core/timeseries.py`) are
+implemented and independently ACCEPTED WITH DOCUMENTED LIMITATIONS**
+(REPORT.md §36), after three independent corrective review rounds
+(ChatGPT, then Grok Code twice — a broad second pass, then a targeted
+negative-probe third pass), all addressed: binding of all manifest
+sample metadata to the envelope (not only file+hash), persisted-count
+reconciliation against the envelope's own claimed extraction, numeric
+tokens checked against the canonical serializer, physical-file identity
+(including hard links, via `(st_dev, st_ino)`, not just path spelling)
+for duplicate-file detection, mandatory per-channel clock identity with
+"unknown" remaining explicitly representable, an optional validated
+generic-metadata vocabulary, a dataset file-inventory check, an
+unambiguous (falsy-on-failure) publication-result contract, independent
+structural-completeness vs. value-quality reporting (non-finite values
+their own category), mandatory coverage/extraction-status structure
+before publication with both internally cross-checked, channel-count
+reconciliation, structured handling of an unhashable channel identifier,
+and canonical LF record termination enforced. **Combined suite: 115/115
+passing** (63/63 time-series + 52/52 existing); the independent reviewer
+separately ran 62/62 applicable tests on Linux (T25's Windows-junction
+check excluded there, falling back on any platform that cannot create
+one) plus its own symbolic-link containment probe. Three narrow
+defensive-validation gaps (an empty `coverage.samples` dict, integer
+channel metadata, a boolean `embeddedCalibration` — each an uncaught
+exception, never an invalid publication) are recorded as E3.3 backlog
+items, not reopened here. No AiM or MaxxECU adapter exists or is
+authorized.
+
 `hadlian/Garage` and `hadlian/Automotive-Engineering-Lab` (AEL) are separate
 repositories and were not modified by this work.
 

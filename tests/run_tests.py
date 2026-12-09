@@ -37,6 +37,7 @@ from adef.core import registry  # noqa: E402
 from adef.core.registry import AdapterManifest  # noqa: E402
 from adef.core.envelope import (  # noqa: E402
     CanonicalItem, build_envelope, canonical_bytes, sha256_hex, _extraction_status,
+    _default_limitations,
 )
 from parsers import motec_e35 as _e35  # noqa: E402
 from parsers import maxxecu_save as _mx  # noqa: E402
@@ -2820,6 +2821,44 @@ def n23_complete_status_requires_extracted_equals_expected():
             f"denominator) -> {status_equal_and_opposite!r}")
 
 
+def n24_limitations_cover_no_denominator_and_surplus_cases():
+    """Independent-review follow-up (GROK-E3.2-F08, narrowly-scoped core
+    correction): N23 already proves these two cases read as PARTIAL, not
+    COMPLETE; this proves _default_limitations() now actually SAYS why,
+    where previously (unknown == 0 for both) it produced no line at all -
+    a PARTIAL status with zero explanatory text. no_denominator reuses
+    N23's own `short_of_expected`-style shape but with expected unset
+    entirely; surplus reuses N23's literal `over_expected` fixture
+    (extracted 11 of expected 10, unknown 0), which N23 already confirms
+    reads PARTIAL - this test is what confirms it now also reads
+    EXPLAINED. An ordinary, exactly-matched level (N23's own
+    `exactly_matched`) is included alongside to confirm this extension
+    adds no line where none is warranted - COMPLETE stays silent."""
+    exactly_matched = {"a": {"expected": 10, "extracted": 10, "unknown": 0}}
+    no_denominator = {"a": {"expected": None, "extracted": 9, "unknown": 0,
+                             "discovered": 9}}
+    surplus = {"a": {"expected": 10, "extracted": 11, "unknown": 0}}
+    from adef.core.envelope import compute_coverage
+    lims_matched = _default_limitations(compute_coverage(exactly_matched))
+    lims_no_denom = _default_limitations(compute_coverage(no_denominator))
+    lims_surplus = _default_limitations(compute_coverage(surplus))
+    ok = (lims_matched == []
+          and len(lims_no_denom) == 1 and "cannot be confirmed" in lims_no_denom[0]
+          and len(lims_surplus) == 1 and "surplus" in lims_surplus[0]
+          and "9" in lims_no_denom[0] and "11" in lims_surplus[0]
+          and "1" in lims_surplus[0])
+    report("N24", "Previously silent PARTIAL cases (unknown == 0 in both, "
+                  "so the pre-fix code produced no explanatory line at "
+                  "all) now each get one: no independent expected count "
+                  "available, and a pure count surplus. An exactly-"
+                  "matched, COMPLETE level still produces no line - this "
+                  "extension explains more PARTIAL cases, it does not "
+                  "invent limitations for complete ones", ok,
+           f"exactly_matched -> {lims_matched!r}; "
+           f"no_denominator (9 extracted, no expected) -> {lims_no_denom!r}; "
+           f"surplus (11 extracted of 10 expected) -> {lims_surplus!r}")
+
+
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
 
@@ -2878,6 +2917,7 @@ def main():
     n21_substituted_active_dimensions_not_complete()
     n22_validation_manifest_filename_absent_and_pii_redacted()
     n23_complete_status_requires_extracted_equals_expected()
+    n24_limitations_cover_no_denominator_and_surplus_cases()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")

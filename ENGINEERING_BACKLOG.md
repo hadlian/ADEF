@@ -28,6 +28,62 @@ REPORT.md keeps the history, this file doesn't need to.
   yet committed** — held for independent review of the implementation
   itself, reported in chat, not here, since this file tracks what is
   actually in the repository.
+- **E3.2 corrective rounds (2026-12-09), two independent reviews, both
+  addressed, still not committed**: ChatGPT's E3.2-F01-F10 (publication
+  safety, timestamp precision, sample-value sentinels, string
+  serialization, canonical-envelope integrity, comprehensive verification,
+  path containment, coverage-semantics disclosure, streaming scalability,
+  regression evidence) were all corrected in `adef/core/timeseries.py`. A
+  second independent review (Grok Code) then checked that revision and
+  raised twelve further findings, GROK-E3.2-F01-F12; the ones requiring
+  code changes are done: all six manifest sample-metadata fields (not
+  only file+hash) are now bound to the envelope and cross-checked;
+  manifest-vs-envelope-claimed extraction counts are reconciled; numeric
+  tokens are checked against the canonical serializer, rejecting anything
+  `int()`/`float()` would accept but `serialize_value()` would never
+  write; an integer too large to convert to `float` exactly
+  (`>= 2**53`) is refused rather than silently rounded; the verifier
+  rejects a hand-written sentinel/non-finite timestamp the same way the
+  writer refuses to produce one; two different path spellings of the
+  same physical file are recognised as one ambiguous reference, not two
+  distinct files; `clockIdentity` is now mandatory on every published
+  channel (the literal string `"unknown"` remains a valid, explicitly
+  representable value for a genuinely uncertain origin) alongside an
+  optional, validated generic-metadata vocabulary (timestamp unit/basis,
+  engineering unit, recorded-vs-calculated derivation) that preserves any
+  field it doesn't recognise; an inventory check flags an unaccounted-for
+  file in a generation directory; `finalize_generation()`'s returned
+  result is now falsy exactly when verification failed, not merely a
+  non-empty (and therefore Python-truthy) plain dict regardless of
+  content; and structural completeness vs. per-value quality
+  (valid/missing/invalid/unspecified) are reported as two independent
+  tallies, neither affecting the other. **Combined suite: 55/55
+  (timeseries) + 52/52 (existing) = 107/107 passing.** Still held,
+  uncommitted, for this round's own independent review.
+- **E3.2 FINAL corrective round (2026-12-09), third independent review
+  (Grok Code, targeted negative probes), ACCEPTED WITH DOCUMENTED
+  LIMITATIONS (full writeup REPORT.md §36)**: eight further genuine
+  defects reproduced and fixed — mandatory envelope coverage/
+  extraction-status structure before publication; extraction status
+  recomputed and cross-checked against the envelope's own coverage;
+  channel-count reconciliation against actual manifest channels; an
+  unhashable manifest/envelope channel id (e.g. a list) now a
+  structured issue instead of an uncaught `TypeError`; hard-linked
+  channel artifacts (same inode, different names) now caught via
+  `(st_dev, st_ino)` physical identity, not path spelling alone; an
+  unexplained extraction shortfall (`extracted < expected`, `unknown ==
+  0`) now gets its own limitation line; non-finite (`NaN`/`Infinity`)
+  sample values now their own `"nonFinite"` quality category instead of
+  counting as `"valid"`; a sample file missing its final record's
+  canonical LF terminator now rejected. **Combined suite: 63/63
+  (timeseries) + 52/52 (existing) = 115/115 passing.** The independent
+  reviewer separately verified all four delivered file hashes and ran
+  62/62 applicable tests on Linux (T25 excluded there, Windows-junction
+  specific) plus its own symbolic-link containment probe before
+  issuing acceptance. **E3.2 is now independently accepted; this work
+  is committed** (see git log for the commit) — not a finished
+  production framework; see the three defensive-validation items under
+  "E3.3" below, explicitly deferred rather than reopening this cycle.
 - **Native applications located (2026-12-09, read-only; full inventory
   REPORT.md §34.1-34.2)**: MaxxECU MTune 1.162.1
   (`D:\Program Files (x86)\MaxxECU MTune\MaxxECU.exe`) and AiM
@@ -66,6 +122,37 @@ REPORT.md keeps the history, this file doesn't need to.
   stays a separate, standalone tool, outside the manufacturer-independent
   extraction framework, invoked only for this one-off verification, never
   imported by `adef/` itself.
+
+## E3.3 — production integration (not yet begun; not authorized)
+
+Three narrow defensive-validation gaps in `adef/core/timeseries.py`
+were found by independent probing immediately after E3.2's own
+acceptance (2026-12-09, full writeup REPORT.md §36), explicitly
+deferred to this milestone rather than reopening E3.2's corrective
+cycle — per the independent reviewer's own closeout instruction, since
+none of the three causes an invalid dataset to actually publish; each
+is instead an **uncaught exception** out of `verify_dataset()`/the
+publication path, a robustness gap, not a correctness-of-output one.
+Each was reproduced directly against the accepted implementation:
+
+- An envelope whose `content.coverage.samples` is present but is an
+  **empty dict** makes `_extraction_status()`'s per-level loop raise
+  `KeyError: 'extracted'` (reached via FINAL-02's own consistency
+  check). Fix: validate a coverage level dict has its required keys
+  before indexing them, same discipline as every other malformed-input
+  check in this module.
+- An envelope channel item whose `"meta"` field is an **integer**
+  (not a dict, and not falsy, so `item.get("meta") or {}` leaves the
+  integer in place) makes the `k not in meta` membership test raise
+  `TypeError: argument of type 'int' is not iterable`. Fix: treat a
+  non-dict `"meta"` the same as a missing one.
+- An envelope `content.embeddedCalibration` that is a **boolean**
+  (`True`) makes `embedded.get("envelopePath")` raise
+  `AttributeError: 'bool' object has no attribute 'get'`. Fix: validate
+  `embeddedCalibration` is a dict before calling `.get()` on it.
+
+No AiM or MaxxECU adapter is authorized yet; E3.3 implementation does
+not begin until its own engineering instructions are issued.
 
 ## Unresolved technical questions
 

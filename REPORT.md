@@ -4643,3 +4643,95 @@ safeguards) is tracked separately in ENGINEERING_BACKLOG.md and reported
 in full to the independent reviewer in chat, not in this file, since the
 code itself is not yet committed — pending that review, per standing
 process. No AiM or MaxxECU adapter is authorized at this stage.
+
+## 36. E3.2 — generic time-series infrastructure: independently accepted with documented limitations (2026-12-09)
+
+`adef/core/timeseries.py` (the generic, manufacturer-blind primitives
+built against the E3.1 Part B architecture §35 accepted — per-channel
+coverage, type-preserving serialization, dataset-level atomic
+publication, an envelope/manifest/disk integrity verifier, session
+clock identity) and its own regression suite
+`tests/run_timeseries_tests.py` went through three independent
+corrective review rounds before closeout, each addressed in full and
+reported to the reviewer as a separate checkpoint in chat:
+
+1. **ChatGPT's E3.2-F01 through F10** (publication safety, timestamp
+   precision, sample-value sentinels, string serialization,
+   canonical-envelope integrity, comprehensive verification, path
+   containment, coverage-semantics disclosure, streaming scalability,
+   regression evidence) — all corrected.
+2. **Grok Code's GROK-E3.2-F01 through F12** — a second independent
+   pass over that corrected revision, raising twelve further findings;
+   those requiring code changes (manifest sample-metadata binding
+   extended to all six fields; manifest-vs-envelope extraction-count
+   reconciliation; canonical-token verification against the
+   serializer; integer-to-float precision-loss rejection; physical
+   path-alias detection; mandatory per-channel clock identity with an
+   explicitly-representable "unknown"; an optional validated
+   generic-metadata vocabulary; a dataset file-inventory check; an
+   unambiguous, falsy-on-failure publication-result type; independent
+   structural-vs-value-quality reporting) were all implemented and
+   independently tested.
+3. **Grok Code's FINAL-01 through FINAL-08** — a third, targeted
+   negative-probe round against the exact reviewed implementation,
+   finding eight further, genuinely reproducible defects: a
+   hand-crafted envelope with its coverage section removed (and a
+   correctly recomputed content hash) could publish; a hand-set
+   `extractionStatus` inconsistent with its own coverage counts could
+   publish; a one-channel dataset could claim 100 extracted channels;
+   a manifest channel id that was an unhashable list crashed
+   `verify_dataset()` with an uncaught `TypeError` instead of a
+   structured failure; two differently-named hard links to the same
+   physical sample file passed as distinct files (path resolution
+   alone does not canonicalize a hard link the way it does a
+   symlink); `expected=10, extracted=7, unknown=0` produced no
+   explanatory limitation text at all; `NaN`/`Infinity` sample values
+   were tallied as "valid" rather than their own quality category; and
+   a hand-crafted sample file missing its final record's LF terminator
+   passed verification when its manifest hash/byte/line counts still
+   matched those exact bytes. All eight were reproduced against the
+   actual implementation before correction and confirmed fixed
+   afterward, each with its own targeted regression test
+   (FINAL01–FINAL08).
+
+**Independent acceptance.** Following that third round, the reviewer
+independently verified all four delivered source-file SHA-256 hashes,
+ran the applicable portion of `tests/run_timeseries_tests.py` directly
+on Linux (62/62, the one Windows-specific junction test, T25, excluded
+there as expected — it falls back to a direct unit-test path on any
+platform/environment that cannot create a Windows directory junction,
+reported `PASS-FALLBACK`, never a silent ordinary pass), and ran a
+separate, independent Linux symbolic-link containment probe. **E3.2 is
+independently ACCEPTED WITH DOCUMENTED LIMITATIONS.**
+
+**Three remaining defensive-validation limitations**, found by further
+independent probing after acceptance of the eight FINAL corrections,
+each reproduced directly against the accepted implementation before
+being recorded here (none of the three causes an invalid dataset to
+publish — each instead raises an **uncaught exception** out of
+`verify_dataset()`/the publication path, a robustness gap rather than
+a correctness-of-output gap):
+
+- An envelope whose `content.coverage.samples` is present but is an
+  **empty dict** (`{}`) makes `_extraction_status()`'s own per-level
+  loop raise `KeyError: 'extracted'` when FINAL-02's consistency
+  check calls it, rather than a structured `malformed...` issue.
+- An envelope channel item whose `"meta"` field is an **integer**
+  (not a dict, and not falsy, so `item.get("meta") or {}` leaves it
+  as the integer) makes the `k not in meta` membership test raise
+  `TypeError: argument of type 'int' is not iterable`.
+- An envelope `content.embeddedCalibration` that is a **boolean**
+  (`True`, which is truthy) makes `embedded.get("envelopePath")`
+  raise `AttributeError: 'bool' object has no attribute 'get'`.
+
+Per the reviewer's explicit closeout instruction, these are recorded
+as targeted defensive-validation backlog items for **E3.3 production
+integration** (ENGINEERING_BACKLOG.md) rather than reopening E3.2 for
+another broad corrective cycle — each is a narrow, well-understood
+type/shape check (validate a coverage level dict has its required
+keys before indexing them; treat a non-dict `"meta"` the same as a
+missing one; validate `embeddedCalibration` is a dict before calling
+`.get()` on it), not an architectural question.
+
+No AiM or MaxxECU adapter exists or is authorized. `v0.2.1-e2` is
+unchanged. Garage, AEL and DSSS remain read-only throughout.

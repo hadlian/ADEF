@@ -134,15 +134,52 @@ def _extraction_status(coverage: dict) -> str:
 
 
 def _default_limitations(coverage: dict) -> list[str]:
-    """One plain-language line per level that has anything unknown, derived
-    only from the counts - this is what makes a PARTIAL status legible to a
-    consumer without it having to read the adapter's source."""
+    """One plain-language line per level whose counts alone do not read as
+    unambiguously complete, derived only from those counts - this is what
+    makes a non-"complete" status legible to a consumer without it having to
+    read the adapter's source.
+
+    Narrowly extended per an independent review's GROK-E3.2-F08 finding:
+    previously this fired only when unknown > 0, which silently said nothing
+    for two other cases _extraction_status() already treats as not
+    "complete" (see N23/N24's own fixtures for both): a level with no
+    independent expected count at all (expected is None, unknown == 0 -
+    every sample found was genuinely extracted, but completeness cannot be
+    confirmed either way), and a level where MORE was extracted than
+    declared (extracted > expected, unknown == 0, since nothing was short -
+    a pure count surplus). Both are now covered by their own line, each
+    using exactly the counts already in `coverage` - no level name,
+    manufacturer or format is inspected, and an adapter whose levels never
+    reach either edge case gets byte-identical output to before.
+
+    Extended again per an independent review's GROK-E3.2-FINAL-06 finding:
+    a FOURTH case was still silent - extracted < expected with unknown == 0
+    (e.g. expected=10, extracted=7, unknown=0). _extraction_status() already
+    reads this as "partial" (extracted != expected), but nothing explained
+    WHY: the shortfall was never counted as unknown by the adapter's own
+    bookkeeping, so without this line a "partial" status carried zero
+    explanatory text for it, the same silent gap the surplus case had
+    before GROK-E3.2-F08."""
     out = []
     for name, c in sorted(coverage.items()):
         if c["unknown"] > 0:
             denom = f" of {c['expected']}" if c["expected"] is not None else ""
             out.append(f"{name}: {c['unknown']} item(s){denom} not extracted "
                        f"(unknown)")
+        elif c["expected"] is None:
+            out.append(f"{name}: no independent expected count was "
+                       f"available; {c['extracted']} item(s) were "
+                       f"extracted, but completeness cannot be confirmed")
+        elif c["extracted"] > c["expected"]:
+            out.append(f"{name}: {c['extracted']} item(s) extracted, "
+                       f"{c['extracted'] - c['expected']} more than the "
+                       f"{c['expected']} expected (surplus)")
+        elif c["extracted"] < c["expected"]:
+            out.append(f"{name}: {c['extracted']} item(s) extracted, "
+                       f"{c['expected'] - c['extracted']} fewer than the "
+                       f"{c['expected']} expected, with none of the "
+                       f"shortfall counted as unknown (unexplained "
+                       f"shortfall)")
     return out
 
 
