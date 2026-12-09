@@ -4475,3 +4475,131 @@ DSSS were not touched.
 
 E2's own tag, `v0.2.1-e2` (`b301d42`), is unmoved and still dereferences
 exactly where E2 left it. Haltech development was not reopened.
+
+## 34. E3.2 — Native application and real source-data discovery (2026-12-09, read-only)
+
+Read-only inventory of both native applications on the engineering
+computer and a search for the four telemetry logs Garage's own
+`cars/*/logs/index.json` files document by hash. No application setting
+was changed and no file outside this repository's own `local/` (already
+git-ignored) was modified.
+
+### 34.1 MaxxECU MTune
+
+Installed at `D:\Program Files (x86)\MaxxECU MTune\MaxxECU.exe` —
+FileVersion `1.162.9831.25798`, ProductVersion `1.162.1`, Maxxtuning.
+Note: the one MaxxECU log Garage has already examined was recorded with
+MTune 1.161 (`maxxecu_log.py`'s own module docstring); this install is one
+point release newer. No dedicated SDK/API directory, CLI switch or
+command-line automation surface was found in the install tree or its
+`.exe.config`. The product does bundle a documented **Lua scripting API**
+in its own help (`webhelp/advanced-lua_user_scripts*.html`, with separate
+`io` and `realtimedata` reference pages) — a real automation surface, not
+yet characterized (its actual read access to an exported log's own
+samples, versus only live ECU realtime data, has not been checked). No
+default telemetry-storage directory was found under this user's
+Documents, AppData or ProgramData — logs appear to be user-downloaded via
+the UI, consistent with the one known log's own origin (a manually
+downloaded, personal-name-carrying filename, already handled per the
+project's standing privacy rule).
+
+### 34.2 AiM RaceStudio 3
+
+Installed at `C:\AIM_SPORT\RaceStudio3\64\AiMRS3-64-ReleaseU.exe` —
+version `3.83.50.0`, AiM Tech Srl. Three automation surfaces found, of
+very unequal value:
+
+1. `XRK-2-DRK-64-ReleaseU.exe`, bundled in the same directory — confirmed
+   via a `--help` probe to be a CLI batch converter (file(s)/folder(s) as
+   its only parameters), XRK to AiM's own DRK format. Limited direct
+   value for extraction validation since DRK is itself a proprietary
+   binary format, not an open interchange one.
+2. `aim_client/MessageHubPipe.exe` plus SignalR client assemblies — an
+   internal local pipe/message-hub mechanism for RaceStudio3's own
+   inter-process communication, not a documented third-party API.
+3. **The AiM XRK DLL (MATLAB SDK)** — found separately, not in the
+   RaceStudio3 install tree, at
+   `Documents\AIM DLL MatLab\TestMatLabXRK\TestMatLabXRK\`:
+   `MatLabXRK-2022-64-ReleaseU.dll` with a full documented C header
+   (`MatLabXRK.h`) and a MATLAB wrapper (`AccessAimXrk.m`), plus complete
+   C++ test-harness source. This is AiM's own official, vendor-provided
+   programmatic access library for `.xrk` files, independent of both
+   RaceStudio3 and Garage's own reverse-engineered parser. Its header
+   exposes exactly the primitives needed for independent cross-checking:
+   `open_file`/`get_channels_count`/`get_channel_name`/`get_channel_units`,
+   `get_channel_samples_count` and `get_channel_samples(idxf, idxc,
+   ptimes, pvalues, cnt)` (timestamps AND values, both as doubles, in one
+   call), `get_laps_count`/`get_lap_info(idxf, idxl, pstart, pduration)`,
+   `get_date_and_time` (a `struct tm`), and a GPS surface split into
+   `get_GPS_channel_*` ("vehicle dynamics assuming alignment to
+   trajectory" — i.e. derived) versus `get_GPS_raw_channel_*` ("directly
+   from the GPS receiver" — i.e. raw), mapping directly onto the
+   raw-vs-derived GPS split already in this project's own proposed design
+   (REPORT.md §33.4 point 6, as revised). **This is the most valuable
+   single finding of this round for Phase 6's native-app verification
+   strategy**: a second, independent, vendor-authored implementation to
+   compare Garage's own parser output against — particularly for the two
+   open questions CHAT-E3-04 raised (AiM's clock origin; whether
+   `get_channel_samples`'s own `ptimes` agrees with Garage's `t_ms`) —
+   rather than trusting Garage's own interpretation as the only one. Not
+   linked, executed, or otherwise used this round — header inspection
+   only. Bundles its own generic `test.xrk` fixture (sha256
+   `39b3598b9d4cf6cb3815450aec95d5272f453ad9ac16ac789aea7d7ad22f2f50`,
+   confirmed not one of the four target files below).
+
+   **Identity, for the record, since the user asked it be retained
+   explicitly**: `MatLabXRK-2022-64-ReleaseU.dll`, sha256
+   `b1556147cfcb9512db2aa46a46d54fd1133e56933390197d087f17e726c52d25`,
+   8,185,344 bytes, dated 2024-12-06. Checked and found to carry **no
+   embedded PE version resource** (`Get-Item .../VersionInfo` returns
+   every field empty) — unlike `AiMRS3-64-ReleaseU.exe` and
+   `MaxxECU.exe`, both of which do. The `2022` in its filename most
+   likely names the Visual Studio toolset it was built with, not a
+   product version; no stronger version claim is made here than the
+   file's own identity (hash, size, date) and location, since none is
+   available. Flagged **high priority** as an independent validation
+   resource for Phase 6, per this round's disposition; a concrete
+   validation task against it is tracked in ENGINEERING_BACKLOG.md,
+   deliberately not executed yet.
+
+No RaceStudio3-specific default telemetry-storage directory was found
+under Documents, AppData or ProgramData either — same pattern as MaxxECU,
+manual download/import rather than an auto-synced folder. One existing
+folder, `Documents\AiM-RS3-Exports\`, holds prior analysis-report exports
+(PDF/DOCX/XLS/CSV/HTML), not raw telemetry logs, and contains a
+subfolder, `DSSS\`, that falls under this project's standing rule never
+to touch DSSS, AEL or Garage — its contents were not opened beyond the
+filenames a directory listing already showed, and nothing in it was read
+or acted on.
+
+### 34.3 Real source-data acquisition — 2 of 4 known files now available
+
+Two of the four files Garage's own `logs/index.json` files document by
+hash are now present under this project's own `local/` (git-ignored,
+confirmed via `git status --ignored`), copied under the catalog's own
+privacy-safe names rather than the originals (which carried a real
+person's name in each case, per the same rule Garage's own `add-log`
+already enforces) — **and independently verified byte-for-byte against
+Garage's own documented hash, not merely by matching size**:
+
+| File | sha256 | Status |
+|---|---|---|
+| `local/aim-xrk/e46-canada/e46-canada_watkins-glen_2026-08-18_0265.xrk` | `c0522211749a5e5a94f350435f4b1ceca2a36e38f406087939d3646ae7b51777` | confirmed, exact match |
+| `local/aim-xrk/porsche-914/porsche-914_monticello_2026-10-26_0154.xrk` | `b50764ff2dd5fc7fbc4fe0766cc6acfdad4572e1bd33f413dc5a33dc5b446b5f` | confirmed, exact match |
+
+Still missing: the second e46-canada log (`...0261.xrk`,
+`3364107ade64c0da01bbde05e45203073f8740ff4aee74d6937647b44d0eae69`) and —
+materially more significant, since it is the only one of the four that
+would let a MaxxECU adapter be validated against real data at all — the
+porsche-914 MaxxECU log itself
+(`porsche-914_2025-04-27_162645.MaxxECU-Zip-log`,
+`ece07bb1276cb8c5fa9ad385f4a28368139996ce77c3fc50df18eea2d9b7329f`). A
+companion file, the porsche-914 embedded tune already extracted as text
+(`914 running tune 1.153 (from 2025-04-27 log).MaxxECU-save.xml`), was
+also found alongside the located `.xrk` but is not one of the four
+telemetry logs and was not copied in.
+
+Real-format validation remains blocked on the MaxxECU side specifically
+until that log is obtained; the AiM side now has two of its three
+documented real logs available for the eventual adapter-build-and-test
+phase (REPORT.md §33.7's own recommended sequence), still not yet begun.

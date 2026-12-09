@@ -20,11 +20,46 @@ REPORT.md keeps the history, this file doesn't need to.
   E2's own tag and established Haltech behavior are unaffected.
 - **Not yet accepted, not yet built**: a proposed canonical time-series
   architecture (separating per-channel metadata from bulk sample storage,
-  rejecting one `CanonicalItem` per sample on scale grounds) is under
-  independent review as its own, separate item. No adapter, no new
-  storage layer, and no real `.xrk`/`.MaxxECU-Zip-log` evidence exists in
+  rejecting one `CanonicalItem` per sample on scale grounds), now in its
+  second, amended revision after independent review's targeted findings
+  (REPORT.md §33's "Part B"). No adapter or new storage layer exists in
   this repository yet. Nothing in this section should be read as an
   accepted architectural decision until that review concludes.
+- **Native applications located (2026-12-09, read-only; full inventory
+  REPORT.md §34.1-34.2)**: MaxxECU MTune 1.162.1
+  (`D:\Program Files (x86)\MaxxECU MTune\MaxxECU.exe`) and AiM
+  RaceStudio 3 3.83.50.0
+  (`C:\AIM_SPORT\RaceStudio3\64\AiMRS3-64-ReleaseU.exe`) are both
+  installed on the engineering computer. Most significant finding: AiM's
+  own official XRK access DLL/MATLAB SDK
+  (`Documents\AIM DLL MatLab\TestMatLabXRK\TestMatLabXRK\`,
+  `MatLabXRK-2022-64-ReleaseU.dll` + `MatLabXRK.h`) exposes
+  `get_channel_samples`/`get_lap_info`/`get_date_and_time` and a
+  raw-vs-derived GPS split — an independent, vendor-authored reference to
+  cross-check Garage's own parser against, not yet linked or used.
+  Neither app has a default telemetry-storage folder on this machine;
+  both rely on manual log download/import.
+- **2 of 4 real telemetry files now available (REPORT.md §34.3)**, each
+  independently SHA-256-verified against Garage's own
+  `logs/index.json`, under `local/` (git-ignored):
+  `local/aim-xrk/e46-canada/e46-canada_watkins-glen_2026-08-18_0265.xrk`
+  and
+  `local/aim-xrk/porsche-914/porsche-914_monticello_2026-10-26_0154.xrk`.
+  **Still missing, and blocking real-format validation on the MaxxECU
+  side specifically**: the porsche-914 MaxxECU log itself
+  (`ece07bb1...b7329f`) and the second e46-canada `.xrk`
+  (`3364107a...0eae69`).
+- **Future validation task, not scheduled, not started**: once a real
+  AiM adapter exists (not authorized yet), cross-check Garage's parser
+  output against the official AiM XRK DLL (`MatLabXRK-2022-64-ReleaseU.dll`,
+  REPORT.md §34.2, flagged high priority) on the two real AiM logs already
+  secured, for: channel identities and counts; sample counts; sample
+  values; timestamp units, precision and origin; duplicate/non-monotonic
+  timestamps; lap boundaries; raw vs. derived GPS data. Constraint: the
+  DLL is never an ADEF runtime dependency — any such comparison harness
+  stays a separate, standalone tool, outside the manufacturer-independent
+  extraction framework, invoked only for this one-off verification, never
+  imported by `adef/` itself.
 
 ## Unresolved technical questions
 
