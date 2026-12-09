@@ -18,13 +18,16 @@ REPORT.md keeps the history, this file doesn't need to.
   Verified not to change any currently-registered adapter's result.
   **Full suite: 51/51 passing, 0 skipped**, up from 50/50 at E2 closure.
   E2's own tag and established Haltech behavior are unaffected.
-- **Not yet accepted, not yet built**: a proposed canonical time-series
-  architecture (separating per-channel metadata from bulk sample storage,
-  rejecting one `CanonicalItem` per sample on scale grounds), now in its
-  second, amended revision after independent review's targeted findings
-  (REPORT.md §33's "Part B"). No adapter or new storage layer exists in
-  this repository yet. Nothing in this section should be read as an
-  accepted architectural decision until that review concludes.
+- **Accepted (2026-12-09), subject to safeguards E3-S01–E3-S08**: the
+  amended canonical time-series architecture (REPORT.md §33's "Part B",
+  recorded accepted at §35) — per-channel coverage arithmetic, versioned
+  sample serialization, dataset-level atomic publication, an integrity
+  verifier, session-specific clock identity. No AiM or MaxxECU adapter is
+  authorized. The generic primitives themselves (E3.2) are built and
+  tested (23/23 new tests, 51/51 existing suite unaffected) but **not
+  yet committed** — held for independent review of the implementation
+  itself, reported in chat, not here, since this file tracks what is
+  actually in the repository.
 - **Native applications located (2026-12-09, read-only; full inventory
   REPORT.md §34.1-34.2)**: MaxxECU MTune 1.162.1
   (`D:\Program Files (x86)\MaxxECU MTune\MaxxECU.exe`) and AiM

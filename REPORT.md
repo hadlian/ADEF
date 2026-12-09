@@ -4620,3 +4620,26 @@ generic primitives exist and adapter work is authorized: the MaxxECU
 side has its one documented real log; the AiM side has two of its three.
 REPORT.md §33.7's recommended build-and-test sequence remains not yet
 begun.
+
+## 35. E3.1 — architecture accepted (Part B), subject to safeguards E3-S01–E3-S08 (2026-12-09)
+
+The amended canonical time-series architecture this round's independent
+engineering review produced (§33's "Part B": per-channel coverage
+arithmetic safe against channel-grain equal-and-opposite discrepancies,
+source-block-scoped channel identity, type-preserving serialization,
+dataset-level rather than file-level publication atomicity, an integrity
+verifier reconciling envelope/manifest/disk, and session-specific clock
+identity never resting on recorded date/time alone) is **accepted**,
+subject to eight mandatory engineering safeguards, E3-S01 through
+E3-S08, covering dataset generation integrity, comprehensive integrity
+verification, publication safety, clock identity, GPS data preservation,
+sample validity, coverage correctness, and integrated (not siloed)
+infrastructure testing. `adef/core/envelope.py` and
+`adef/core/registry.py` remain exactly as Part A left them — nothing in
+this acceptance changes the core beyond what §33's own fix already did.
+
+E3.2 (generic time-series infrastructure, built against these
+safeguards) is tracked separately in ENGINEERING_BACKLOG.md and reported
+in full to the independent reviewer in chat, not in this file, since the
+code itself is not yet committed — pending that review, per standing
+process. No AiM or MaxxECU adapter is authorized at this stage.
