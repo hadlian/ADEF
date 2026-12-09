@@ -2757,6 +2757,69 @@ def n22_validation_manifest_filename_absent_and_pii_redacted():
            ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}" for label, result in checks))
 
 
+def n23_complete_status_requires_extracted_equals_expected():
+    """E3 Phase 5 (generic framework carry-forward from the independent E2
+    review): zero unknown against a KNOWN denominator is not, by itself,
+    proof that extracted == expected - a level's discovered count can fall
+    short of its own declared expected without that shortfall ever being
+    counted as unknown, which is an adapter bookkeeping gap, not evidence of
+    completeness. Confirms the real, core-only _extraction_status() the
+    envelope uses, manufacturer-neutral: no level name, format or adapter
+    identity appears anywhere in the fixtures below.
+
+    short_of_expected is the case N5 did not cover: unknown IS 0 and expected
+    IS known (both already required), but extracted (7) does not equal
+    expected (10) - the gap is real and simply never got flagged as unknown.
+    The old core accepted this as COMPLETE; the fix must refuse it.
+
+    equal_and_opposite is the independent-review follow-up case (E3.1
+    disposition, Part A): one level surplus (extracted 12 of expected 10,
+    +2) and another level's shortfall (extracted 8 of expected 10, -2)
+    cancel exactly in the TOTALS - aggregate extracted (20) equals
+    aggregate expected (20) - while neither individual level actually
+    matches its own denominator. Summing before comparing (what the pre-E3
+    core literally did via total_unknown, and what a naive two-total
+    rewrite of the fix could still do) would read this as COMPLETE; the
+    per-level comparison the real fix uses must not."""
+    exactly_matched = {"a": {"expected": 10, "extracted": 10, "unknown": 0}}
+    short_of_expected = {"a": {"expected": 10, "extracted": 7, "unknown": 0}}
+    over_expected = {"a": {"expected": 10, "extracted": 11, "unknown": 0}}
+    two_levels_one_short = {
+        "a": {"expected": 10, "extracted": 10, "unknown": 0},
+        "b": {"expected": 5, "extracted": 4, "unknown": 0},
+    }
+    equal_and_opposite = {
+        "a": {"expected": 10, "extracted": 12, "unknown": 0},
+        "b": {"expected": 10, "extracted": 8, "unknown": 0},
+    }
+    status_matched = _extraction_status(exactly_matched)
+    status_short = _extraction_status(short_of_expected)
+    status_over = _extraction_status(over_expected)
+    status_two = _extraction_status(two_levels_one_short)
+    status_equal_and_opposite = _extraction_status(equal_and_opposite)
+    ok = (status_matched == "complete" and status_short == "partial"
+          and status_over == "partial" and status_two == "partial"
+          and status_equal_and_opposite == "partial")
+    report("N23", "Negative test: a level whose extracted count falls short "
+                  "of (or exceeds) its own known expected denominator, with "
+                  "its own unknown count left at 0, does not produce a "
+                  "COMPLETE overall extraction status - zero unknown against "
+                  "a known denominator is not by itself proof that extracted "
+                  "equals expected. Covers the case where one level's "
+                  "surplus and another level's shortfall cancel exactly in "
+                  "the AGGREGATE totals (equal and opposite), which must "
+                  "still read as PARTIAL because the comparison is per "
+                  "level, never on totals summed across levels first",
+            ok,
+            f"extracted==expected, 0 unknown -> {status_matched!r}; "
+            f"extracted (7) short of expected (10), 0 unknown -> {status_short!r}; "
+            f"extracted (11) over expected (10), 0 unknown -> {status_over!r}; "
+            f"one of two levels short -> {status_two!r}; "
+            f"equal and opposite across two levels (aggregate extracted "
+            f"20 == aggregate expected 20, neither level matches its own "
+            f"denominator) -> {status_equal_and_opposite!r}")
+
+
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
 
@@ -2814,6 +2877,7 @@ def main():
     n20_direct_run_matches_orchestrated_identity()
     n21_substituted_active_dimensions_not_complete()
     n22_validation_manifest_filename_absent_and_pii_redacted()
+    n23_complete_status_requires_extracted_equals_expected()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")

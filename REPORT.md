@@ -4385,3 +4385,93 @@ round's own commit — the existing `v0.2.0-e2` tag was left untouched, not
 moved or overwritten. Haltech development is not to be reopened without a
 future engineering requirement; the next engineering objective is **E3 —
 AiM and MaxxECU time-series extraction**, not yet begun.
+
+## 33. E3.1 — Generic framework correction: extraction completeness (ACCEPTED, 2026-12-08)
+
+E3 (AiM and MaxxECU time-series extraction) has started with an
+engineering checkpoint. That checkpoint covered two independent items: a
+generic core correction, and a proposed time-series architecture. Only
+the correction documented in this section has gone through independent
+review and been accepted; it is the only E3 change in this commit. **The
+proposed time-series architecture is a separate, not-yet-accepted item,
+under its own independent review, and is deliberately not described here
+as a decision** — no adapter, no new storage layer, and no change to
+`adef/core/registry.py` exists anywhere in this repository as of this
+commit.
+
+### 33.1 The finding
+
+An independent review of E2's closed state (`b301d42`) identified one
+remaining generic, core-level issue, distinct from every Haltech-specific
+finding already closed in §31–§32: the canonical core's `"complete"`
+extraction status required only that every declared level show zero
+`unknown` against a *known* denominator (`expected is not None`) — it
+never actually checked that a level's `extracted` count equalled its own
+`expected` count. A level whose discovered/extracted count silently fell
+short of (or, in principle, exceeded) its own declared `expected`, with
+that gap never counted as `unknown`, could still read `"complete"` — a
+bookkeeping gap an adapter could introduce by omission, not evidence of
+genuine completeness, and not a defect in any currently-registered
+adapter's actual behavior (none exploits it; see §33.3).
+
+### 33.2 The fix
+
+Fixed at the core, in `adef/core/envelope.py::_extraction_status()` —
+manufacturer-neutral; no level name, format, or adapter identity is
+inspected anywhere in the function or its tests. `"complete"` now
+requires, **per level** (not on totals summed across levels first, which
+could let one level's shortfall hide behind another level's surplus — see
+§33.3's equal-and-opposite case), that `expected` is known AND
+`unknown == 0` AND `extracted == expected`:
+
+```python
+def _extraction_status(coverage: dict) -> str:
+    if not coverage:
+        return "failed"
+    total_extracted = sum(c["extracted"] for c in coverage.values())
+    if total_extracted == 0:
+        return "failed"
+    for c in coverage.values():
+        if c["expected"] is None or c["unknown"] != 0 or c["extracted"] != c["expected"]:
+            return "partial"
+    return "complete"
+```
+
+### 33.3 Regression coverage
+
+A new, independent, always-on mutation test, **N23**, exercises the real
+`_extraction_status()` directly with synthetic level-count dicts — no
+adapter, no format, no real data anywhere in the test:
+
+- a level that exactly matches its own denominator reads `"complete"`;
+- a level short of its own denominator (extracted 7 of expected 10, 0
+  unknown) reads `"partial"` — the core case the old behavior missed;
+- a level over its own denominator (extracted 11 of expected 10, 0
+  unknown) reads `"partial"` too;
+- two levels, one short, reads `"partial"`;
+- **the independent-review follow-up case**: one level with a +2 surplus
+  (extracted 12 of expected 10) and another with a -2 shortfall
+  (extracted 8 of expected 10) — the two cancel exactly in the
+  *aggregate* totals (20 extracted, 20 expected overall) while neither
+  individual level actually matches its own denominator. This reads
+  `"partial"`, confirming the fix compares per level rather than on
+  totals summed across levels, which is the one place a naive two-total
+  rewrite of the same fix could still have gotten this wrong.
+
+### 33.4 Verification against every currently-registered adapter
+
+This tightens the completeness bar, so every currently-`"partial"`-status
+run (T13's and T18's own honest `calibration` shortfalls, among others)
+stays `"partial"` — the fix can only ever turn a `"complete"` result into
+a `"partial"`, never the reverse, so it cannot mask an existing problem,
+only reveal one. Confirmed directly: the one real test that asserts
+`extractionStatus == "complete"` (T14, the committed Haltech NSP
+synthetic fixture — 4/4 tables, 3/3 calibration-located tables, every
+count exactly matched) still passes unchanged. **Full suite: 51/51
+passing, 0 skipped** (T1–T28, N1–N23, T2), up from 50/50 at E2 closure —
+no other test's result changed. T2 confirms every vendored Garage source
+file is still byte-identical before and after this run; Garage, AEL and
+DSSS were not touched.
+
+E2's own tag, `v0.2.1-e2` (`b301d42`), is unmoved and still dereferences
+exactly where E2 left it. Haltech development was not reopened.

@@ -5,6 +5,27 @@ unresolved, deferred, or worth trying next, so it isn't re-discovered or
 silently dropped between sessions. Delete an item once it's resolved;
 REPORT.md keeps the history, this file doesn't need to.
 
+## E3 — time-series engineering (started 2026-12-08; full writeup REPORT.md §33)
+
+- **Accepted and applied**: a generic core correction to
+  `adef/core/envelope.py::_extraction_status()` — `"complete"` previously
+  required only zero `unknown` against a known `expected` denominator,
+  never that a level's `extracted` count actually equalled `expected`.
+  Fixed per level (not on totals summed across levels, which would miss
+  an equal-and-opposite case — one level +2 over, another -2 under, same
+  aggregate totals, neither level actually matching). Independently
+  tested (N23, synthetic level-count dicts, no adapter/format involved).
+  Verified not to change any currently-registered adapter's result.
+  **Full suite: 51/51 passing, 0 skipped**, up from 50/50 at E2 closure.
+  E2's own tag and established Haltech behavior are unaffected.
+- **Not yet accepted, not yet built**: a proposed canonical time-series
+  architecture (separating per-channel metadata from bulk sample storage,
+  rejecting one `CanonicalItem` per sample on scale grounds) is under
+  independent review as its own, separate item. No adapter, no new
+  storage layer, and no real `.xrk`/`.MaxxECU-Zip-log` evidence exists in
+  this repository yet. Nothing in this section should be read as an
+  accepted architectural decision until that review concludes.
+
 ## Unresolved technical questions
 
 - **`TableUnits` numeric codes are unexplained.** Observed `2` (Base Fuel),

@@ -245,9 +245,22 @@ way, places an engineering proposal's own "observed" facts didn't hold up
 under checking, and what was deliberately not attempted yet (time-series
 logs, further specification work — see
 **[ENGINEERING_BACKLOG.md](ENGINEERING_BACKLOG.md)**). The next
-engineering objective is **E3 — AiM and MaxxECU time-series extraction**,
-not yet begun; Haltech development is not to be reopened without a future
-engineering requirement.
+engineering objective is **E3 — AiM and MaxxECU time-series extraction**.
+
+**E3 has started with one accepted, independently-reviewed correction**
+(REPORT.md §33): the canonical core's `"complete"` extraction status
+previously required only zero `unknown` against a known `expected`
+denominator, never actually checking that a level's `extracted` count
+equalled `expected` — a level could silently undercount (or overcount)
+against its own declared denominator and still read `"complete"`. Fixed
+generically in `adef/core/envelope.py::_extraction_status()`, per level
+rather than on totals summed across levels (closing an equal-and-opposite
+case an aggregate comparison would have missed), independently tested
+(N23), and verified not to change any currently-registered adapter's
+result. **Full suite: 51/51 passing, 0 skipped.** No time-series adapter
+or storage layer exists in this repository yet — a proposed architecture
+for that is under separate, ongoing independent review and is not part of
+this commit. Haltech development was not reopened.
 
 `hadlian/Garage` and `hadlian/Automotive-Engineering-Lab` (AEL) are separate
 repositories and were not modified by this work.

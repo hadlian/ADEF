@@ -103,23 +103,34 @@ def compute_coverage(level_counts: dict) -> dict:
 def _extraction_status(coverage: dict) -> str:
     """Generic, core-only judgement from the adapter's own counts - no level
     name, manufacturer, or format is inspected. "complete": every declared
-    level has 0 unknown AND a known independent denominator (expected is not
-    None) - zero unknown against an undeclared denominator means "we did not
-    check how many there should be", not "we got everything", so it cannot
-    be reported as complete (E1.1 review follow-up item 1: an unknown
-    completeness denominator must not produce a COMPLETE status). "partial":
-    at least one item was extracted but some level has unknown > 0, or has
-    no independent denominator at all. "failed": nothing was extracted.
+    level has a known independent denominator (expected is not None) AND its
+    extracted count actually equals that denominator - not merely "0
+    unknown" against it. E1.1's own review follow-up already established
+    that zero unknown against an undeclared denominator must not read as
+    complete (we did not check how many there should be, not we got
+    everything); this carries that one step further, per an independent E2
+    review's generic framework finding: zero unknown against a KNOWN
+    denominator still does not by itself prove extracted == expected, because
+    a level's discovered count can fall short of its own declared expected
+    without the shortfall ever being counted as unknown - a gap in the
+    adapter's own bookkeeping, not evidence of completeness, and the one
+    this check now closes at the core rather than trusting every adapter to
+    close it itself. The comparison is per level, not on the two totals
+    summed across levels - summing first would let one level's shortfall be
+    masked by another level's surplus. "partial": at least one item was
+    extracted but some level falls short of this (unknown > 0, no
+    independent denominator, or extracted != expected). "failed": nothing was
+    extracted.
     """
     if not coverage:
         return "failed"
     total_extracted = sum(c["extracted"] for c in coverage.values())
-    total_unknown = sum(c["unknown"] for c in coverage.values())
     if total_extracted == 0:
         return "failed"
-    if total_unknown == 0 and all(c["expected"] is not None for c in coverage.values()):
-        return "complete"
-    return "partial"
+    for c in coverage.values():
+        if c["expected"] is None or c["unknown"] != 0 or c["extracted"] != c["expected"]:
+            return "partial"
+    return "complete"
 
 
 def _default_limitations(coverage: dict) -> list[str]:
