@@ -196,9 +196,29 @@ a schema and its map data (refusing outright on a detected mismatch), and
 sharpened the definition-identity-vs-ambiguous-value-match distinction
 with named candidate DataIds. Production-distribution licensing remains
 an explicitly open question (§29.6), not resolved by any research round.
-This is not a finished framework. See **[REPORT.md](REPORT.md)** for the full account —
-what was built, what 43 measured tests (T1–T28, plus fifteen
-negative/mutation tests N1–N15) show, real bugs found and fixed along the
+**An independent ChatGPT engineering review of that committed state
+(baseline `f296285`) raised eight findings (E2.6, §31), all investigated
+and corrected**: completeness accounting now requires a full, byte-complete
+read before counting a value as extracted, not merely a present DataId;
+axis enablement is tri-state (confirmed enabled/disabled vs. genuinely
+undetermined, no longer conflated); the provider contract gained explicit
+provenance fields with an honest `verification.provenance` block (a
+matching firmware identifier is stated as proof the two files agree with
+each other, never as proof of original calibration identity); three
+latent conditional-evaluator gaps (unknown group operators, a ternary
+missing its condition, a type-less element guessing its width) were closed,
+none of which had affected either car's proven result; the validation
+cross-check now shares one implementation with `extract()` itself and
+gained an axis-channel comparison (one FP Miata capture newly
+disambiguated); a `TableUnits`-code comparison was tried and rejected after
+being shown, on real data, to use a different numbering scheme than the
+schema's own `unit_type`; a capture's on-disk filename was removed from
+canonical output, and a real direct-vs-orchestrated identity inconsistency
+in `run()` was fixed; and `is_protected` must now be an explicit boolean —
+a missing one previously defaulted to "unprotected". This is not a finished
+framework. See **[REPORT.md](REPORT.md)** for the full account —
+what was built, what 48 measured tests (T1–T28, plus twenty
+negative/mutation tests N1–N20) show, real bugs found and fixed along the
 way, places an engineering proposal's own "observed" facts didn't hold up
 under checking, and what was deliberately not attempted yet (time-series
 logs, further specification work, the rest of E2's objectives — see
@@ -228,7 +248,7 @@ adef/adapters/     9 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
-tests/run_tests.py T1–T25 + N1–N13, measured and printed, no framework
+tests/run_tests.py T1-T28 + N1-N20, measured and printed, no framework
 tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
                    drive the live, offline NSP session via UI Automation +
                    Win32 (bring the window forward, read the active page,
@@ -282,7 +302,7 @@ git clone https://github.com/hadlian/Garage.git vendor/garage-snapshot
 cd vendor/garage-snapshot && git checkout c10fcb13383a873ff591b8ab302998dc2facc661
 cd ../..
 python -I adef/run_slice.py     # -> out/<adapter>/<sha256-prefix>.json
-python -I tests/run_tests.py    # T1-T20 + N1-N11
+python -I tests/run_tests.py    # T1-T28 + N1-N20
 ```
 
 `vendor/garage-snapshot/` and `out/` are git-ignored: the first because it is
@@ -364,7 +384,7 @@ implied divide_by as the identity proof, not a name alias (REPORT.md
 §17.1/§17.5–§17.6 explain which of the 28 currently-captured tables each
 method covers, and why).
 
-### Definition-driven Haltech evidence (R002-A/R002-B/R002-C, optional)
+### Definition-driven Haltech evidence (R002-A/R002-B/R002-C/E2.6, optional)
 
 `adef/adapters/haltech_definition_adapter.py` needs a
 `local/haltech-nsp/<car>/<car>.nsp-definition-extraction.json` manifest
@@ -378,12 +398,16 @@ authoritative contract — this is a pointer to it, not a restatement):
    narrow AND/OR/NOT tree shape (§29.4), or the v3 generalized
    ValueNode/BoolNode grammar (§30.2–30.3: arithmetic, bitwise, shift,
    ternary, indexed element references — proven to resolve every
-   EnableOn condition on both tested cars) — and function enablers). An
-   optional `"source_hdef_md5"` field (§30.8) names the `.hdef` this
-   schema came from, for the provenance cross-check below. ADEF does not
-   produce this file itself; it is something a user generates with their
-   own, separately-scoped reverse-engineering tooling against a
-   locally-held `.hdef` file, then points this manifest at.
+   EnableOn condition on both tested cars) — and function enablers).
+   `schema_version` must be `1`, `2`, or `3` — any other value is refused
+   (E2.6 F08, §31.8). An optional `"source_hdef_md5"` field (§30.8) names
+   the `.hdef` this schema came from, for the provenance cross-check
+   below; optional `"provider_id"`/`"provider_version"`/
+   `"extraction_method"` fields (E2.6 F03, §31.3) are surfaced verbatim in
+   this run's `verification.provenance` block. ADEF does not produce this
+   file itself; it is something a user generates with their own,
+   separately-scoped reverse-engineering tooling against a locally-held
+   `.hdef` file, then points this manifest at.
 2. `unit_types` — a JSON file in the `adef_haltech_unit_types` shape
    (same one `tools/experimental/definition_driven_unit_decode.py` reads).
 3. `map_xml` **or** `map_entries` (either is optional on its own, but one
@@ -392,14 +416,25 @@ authoritative contract — this is a pointer to it, not a restatement):
    XML, e.g. Garage's own already-vendored `vendor/garage-snapshot/cars/
    <car>/source/<file>.map.xml`. `map_entries` (R002-B, §29.2/§29.3) is a
    generic, externally-produced `{"format": "adef_haltech_map_entries",
-   "is_protected": bool, "source_hdef_md5": str|null, "entries": {dataId:
-   hexBytes}}` JSON — the path that closed FP Miata's own gap, since it
-   needs no previously-unlocked `map.xml` at all, only the original
-   `.nexmap`. A `map_entries` file whose own `is_protected` is `true` is
-   refused unconditionally; if both this file's and `schema_metadata`'s
+   "is_protected": bool, "source_hdef_md5": str|null,
+   "source_calibration_sha256": str|null, "provider_id": str|null,
+   "provider_version": str|null, "extraction_method": str|null,
+   "verification_scope": str|null, "entries": {dataId: hexBytes}}` JSON —
+   the path that closed FP Miata's own gap, since it needs no previously-
+   unlocked `map.xml` at all, only the original `.nexmap`. `is_protected`
+   must be an explicit JSON boolean — missing, or any non-boolean value,
+   is refused exactly like a confirmed-protected file (E2.6 F08, §31.8:
+   missing protection evidence must not be treated as confirmed-
+   unprotected). A `map_entries` file whose own `is_protected` is `true`
+   is refused unconditionally; if both this file's and `schema_metadata`'s
    `source_hdef_md5` are given and disagree, extraction is refused too
    (§30.8) — a mismatched firmware/car definition, not a tuner lock, but
-   the same unconditional-refusal discipline.
+   the same unconditional-refusal discipline. The five new provenance
+   fields (E2.6 F03, §31.3) are free-text/hash, never interpreted as
+   authorization — surfaced verbatim in `verification.provenance`, which
+   also states plainly that a matched `source_hdef_md5` proves only that
+   the two supplied files agree with each other, never that either is the
+   genuine original calibration.
 
 `validation_manifest` (optional) points at an existing
 `*.nsp-axis-table-copies.json` manifest to cross-check the definition-

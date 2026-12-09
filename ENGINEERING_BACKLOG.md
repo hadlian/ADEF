@@ -688,6 +688,78 @@ REPORT.md §30.
 - **Full suite: 43/43 passing, 0 skipped on this machine** (T1-T28, N1-N15,
   T2), up from 38/38 at the end of R002-B.
 
+**UPDATE — E2.6 (2026-12-08, independent ChatGPT engineering review
+corrections, baseline `f296285`): see REPORT.md §31 for the full
+finding-by-finding writeup.** Eight findings (F01-F08), all investigated
+and addressed:
+- **F01 completeness accounting**: a present DataId alone no longer
+  establishes complete extraction - `valueComplete`/`incompleteReason`
+  added per table/function; `extracted` now requires a full, byte-complete
+  read, not merely `stored`. `_read_int_array` previously returned a
+  SHORTER list on insufficient bytes instead of `None` - fixed.
+- **F02 unknown axis semantics**: axis enablement is now tri-state
+  (confirmed enabled / confirmed disabled / undetermined) - an
+  undetermined axis was previously indistinguishable from a confirmed-
+  disabled one. An out-of-range axis Count is now rejected, not used as-is.
+  Every substitution of a table's maximum dimensions for a genuinely
+  unknown active count is now explicitly flagged
+  (`activeDimensionsSubstituted`).
+- **F03 provider provenance**: five new optional `map_entries` fields
+  (`source_calibration_sha256`, `provider_id`, `provider_version`,
+  `extraction_method`, `verification_scope`) plus three on
+  `schema_metadata`; every run now carries an explicit
+  `verification.provenance` block stating what is and is not established -
+  a matching `source_hdef_md5` is stated literally as proof the two
+  SUPPLIED FILES agree with each other, never as proof of original
+  calibration identity.
+- **F04 conditional evaluator correctness**: three previously-latent gaps
+  closed - an unrecognized/missing `group` operator no longer silently
+  falls through to "and"; a `ternary` with no `cond` no longer reuses the
+  unrelated top-level "no enable_on means true" convention; a `type`-less
+  `elem` no longer GUESSES a width from byte length. None of the three was
+  exercised by either real schema - T26/T27's 31/303/0 and 58/200/0 are
+  unchanged.
+- **F05 validation accuracy**: `_run_validation` now shares its per-table
+  builder with `extract()` itself (one implementation, not two that could
+  drift). Axis-channel-ID comparison added as a candidate filter -
+  measured effect: FP Miata's ambiguous/unique split improved from 14/38
+  to 13/39 (one capture newly disambiguated), zero regressions. A
+  `TableUnits`-code comparison was ALSO tried, per the finding's own
+  wording, and REJECTED after breaking 4 real FP Miata matches - the
+  capture's `TableUnits` code and the schema's `unit_type` code are
+  provably not the same numbering scheme (verified: a genuine "Base Fuel"
+  match pairs capture `TableUnits: 92` with schema `unit_type: 2`). This
+  negative result is recorded, not silently dropped.
+- **F06 regression test strength**: T24 now asserts `extracted`/`unknown`
+  counts, not just `expected`. T26/T27 now diff ADEF's own per-DataId
+  result against a freshly re-run EXTERNAL per-table reference (re-running
+  the Antigravity research workspace's own, unmodified equ-evaluator
+  read-only - nothing in that workspace was touched) - all 334 and all 258
+  individually agree, not merely the aggregate totals. 5 new negative tests
+  (N16-N20).
+- **F07 privacy and identity**: a capture's own on-disk FILENAME is no
+  longer emitted in `ambiguousDetails` (this project's own corpus has real
+  examples of a filename carrying a person's name - T10). `run()` was
+  calling `sha256_hex()` of the manifest's own bytes instead of this
+  adapter's own companion-aware `identity()` - a real inconsistency
+  between direct and orchestrated execution, now fixed. A narrow
+  email/VIN-shaped pattern scan was added over externally-supplied schema
+  text before canonical emission.
+- **F08 provider contract validation**: `schema_version` outside `{1,2,3}`
+  is now refused. `is_protected` must now be an explicit JSON boolean - a
+  MISSING `is_protected` key previously defaulted to "unprotected", exactly
+  the finding's own central warning ("missing protection evidence must not
+  be represented as confirmed unprotected status"). Scalar widths outside
+  the six documented types are rejected. A malformed table entry (no valid
+  `data_id`) is skipped with a warning instead of crashing the whole run.
+
+Full suite: **48/48 passing, 0 skipped** (T1-T28, N1-N20, T2), up from
+43/43. Both real cars' headline figures unchanged and re-confirmed: FP
+Miata 31/303/0, Maserati 58/200/0 (EnableOn); 334/334/161/161 and
+258/258/142/142 (table/function completeness, now under the stricter F01
+accounting). E2 still **not** tagged complete - the reviewing instruction's
+own next step is an independent review of these corrections.
+
 ## Proposed experiments, not yet run
 
 - **A deliberate, wider search for a genuinely conditional configuration

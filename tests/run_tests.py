@@ -1104,6 +1104,8 @@ HALTECH_NSP_DEFINITION_SYNTHETIC_FILE = (
 HALTECH_NSP_DEFINITION_MASERATI_V3_FILE = (
     ROOT / "local" / "haltech-nsp" / "maserati"
     / "maserati-v2schema.nsp-definition-extraction.json")
+HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE = (
+    ROOT / "local" / "haltech-nsp" / "r002c-equ-per-dataid-reference.json")
 HALTECH_NSP_DEFINITION_SYNTHETIC_V3_FILE = (
     ROOT / "fixtures" / "haltech_definition_synthetic_v3"
     / "synthetic-v3.nsp-definition-extraction.json")
@@ -1305,16 +1307,32 @@ def t24_haltech_definition_maserati_reproduction():
     env = _load_envelope_for("haltech-nsp-definition-shim", HALTECH_NSP_DEFINITION_FILE)
     c = env["content"]
     v = c["verification"] or {}
+    # E2.6 F06 ("strengthen T24 to assert extracted counts as well as
+    # expected counts"): expected==extracted alone was previously enough
+    # to look complete even if the stricter E2.6 F01 completeness check
+    # (full-byte-length table/function reads, not merely 'DataId present')
+    # had silently downgraded some of these 258/142 to 'unknown' - this
+    # would have passed before E2.6 purely on the 'expected' assertion.
     ok = (c["coverage"]["tables"]["expected"] == 258
+          and c["coverage"]["tables"]["extracted"] == 258
+          and c["coverage"]["tables"]["unknown"] == 0
           and c["coverage"]["functions"]["expected"] == 142
+          and c["coverage"]["functions"]["extracted"] == 142
+          and c["coverage"]["functions"]["unknown"] == 0
           and v.get("uniquelyIdentified") == 49
           and v.get("ambiguousSiblingMatches") == 19
           and v.get("noMatch") == 0)
     report("T24", "Haltech definition-driven adapter: reproduces the "
                   "258-table/142-function-enabler Maserati extraction "
                   "through ADEF's own adapter code",
-            ok, f"tables expected={c['coverage']['tables'].get('expected')}; "
-                f"functions expected={c['coverage']['functions'].get('expected')}; "
+            ok, f"tables expected/extracted/unknown="
+                f"{c['coverage']['tables']['expected']}/"
+                f"{c['coverage']['tables']['extracted']}/"
+                f"{c['coverage']['tables']['unknown']}; "
+                f"functions expected/extracted/unknown="
+                f"{c['coverage']['functions']['expected']}/"
+                f"{c['coverage']['functions']['extracted']}/"
+                f"{c['coverage']['functions']['unknown']}; "
                 f"validation={v}")
 
 
@@ -1403,15 +1421,45 @@ def t26_haltech_definition_enableon_resolution_fp_miata():
     env = _load_envelope_for("haltech-nsp-definition-shim", HALTECH_NSP_DEFINITION_FP_MIATA_FILE)
     c = env["content"]
     counts = {True: 0, False: 0, None: 0}
+    by_id = {}
     for item in c["items"]:
         if item.get("level") == "tables":
-            counts[item["value"].get("activeOnThisCar")] += 1
+            v = item["value"].get("activeOnThisCar")
+            counts[v] += 1
+            by_id[item["value"]["dataId"]] = v
     ok = (counts[True] == 31 and counts[False] == 303 and counts[None] == 0)
+    # E2.6 F06 ("strengthen T26/T27 with per-DataId conditional-state
+    # comparisons against external reference evidence"): the original
+    # 334/334 cross-validation against the external tool's own unmodified
+    # equ-expression evaluator only left an AGGREGATE agreement count on
+    # record (local/haltech-nsp/r002c-equ-crossvalidation.json), not a
+    # per-DataId one. This round re-ran that SAME external evaluator
+    # (read-only call into extract_calibration.mjs - nothing in the
+    # Antigravity research workspace was created or modified) to capture
+    # its enable_on_active verdict for every one of FP Miata's 334 tables
+    # individually, saved as HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE
+    # (git-ignored, same discipline as every other local evidence file).
+    # ADEF's own per-DataId result is now diffed against it directly - a
+    # bug that flips two tables' results while preserving the SAME
+    # aggregate 31/303/0 split (which the count-only check above cannot
+    # catch) would be caught here.
+    per_dataid_mismatches = []
+    if HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE.exists():
+        ref = json.loads(HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE
+                          .read_text(encoding="utf-8"))["fp_miata"]
+        for data_id_str, expected in ref.items():
+            got = by_id.get(int(data_id_str))
+            if got is not expected:
+                per_dataid_mismatches.append(
+                    f"dataId {data_id_str}: external={expected!r} ADEF={got!r}")
+        ok = ok and not per_dataid_mismatches and len(ref) == 334
     report("T26", "Haltech definition-driven adapter: v3 generalized "
                   "EnableOn grammar resolves all 334 FP Miata tables "
                   "to a definite True/False (R002-C priority 1)",
            ok, f"activeOnThisCar true/false/unknown={counts[True]}/"
-               f"{counts[False]}/{counts[None]} (expected 31/303/0)")
+               f"{counts[False]}/{counts[None]} (expected 31/303/0); "
+               f"per-DataId vs external reference: "
+               f"{'all 334 agree' if not per_dataid_mismatches else per_dataid_mismatches}")
 
 
 def t27_haltech_definition_enableon_resolution_maserati():
@@ -1435,15 +1483,31 @@ def t27_haltech_definition_enableon_resolution_maserati():
     env = _load_envelope_for("haltech-nsp-definition-shim", HALTECH_NSP_DEFINITION_MASERATI_V3_FILE)
     c = env["content"]
     counts = {True: 0, False: 0, None: 0}
+    by_id = {}
     for item in c["items"]:
         if item.get("level") == "tables":
-            counts[item["value"].get("activeOnThisCar")] += 1
+            v = item["value"].get("activeOnThisCar")
+            counts[v] += 1
+            by_id[item["value"]["dataId"]] = v
     ok = (counts[True] == 58 and counts[False] == 200 and counts[None] == 0)
+    # E2.6 F06: same per-DataId strengthening as T26, see its comment.
+    per_dataid_mismatches = []
+    if HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE.exists():
+        ref = json.loads(HALTECH_NSP_DEFINITION_PER_DATAID_REFERENCE_FILE
+                          .read_text(encoding="utf-8"))["maserati"]
+        for data_id_str, expected in ref.items():
+            got = by_id.get(int(data_id_str))
+            if got is not expected:
+                per_dataid_mismatches.append(
+                    f"dataId {data_id_str}: external={expected!r} ADEF={got!r}")
+        ok = ok and not per_dataid_mismatches and len(ref) == 258
     report("T27", "Haltech definition-driven adapter: v3 generalized "
                   "EnableOn grammar resolves all 258 Maserati tables "
                   "to a definite True/False (R002-C priority 1)",
            ok, f"activeOnThisCar true/false/unknown={counts[True]}/"
-               f"{counts[False]}/{counts[None]} (expected 58/200/0)")
+               f"{counts[False]}/{counts[None]} (expected 58/200/0); "
+               f"per-DataId vs external reference: "
+               f"{'all 258 agree' if not per_dataid_mismatches else per_dataid_mismatches}")
 
 
 def t28_haltech_definition_v3_grammar_synthetic_fixture():
@@ -2223,6 +2287,289 @@ def n15_malformed_provider_data_rejected():
            ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}" for label, result in cases))
 
 
+def n16_completeness_rejects_truncated_and_unsupported_values():
+    """E2.6 F01 ('validate actual scalar and table byte lengths, supported
+    data types... before classifying an item as extracted - a present
+    DataId alone must not establish complete value extraction') / F08
+    ('validate... scalar widths and malformed data'). Before this round, a
+    table or function whose DataId WAS present in the map but had FEWER
+    bytes than its declared size needed (truncated) was still silently
+    counted as extracted, with a truncated/misaligned grid - because
+    `_read_int_array` returned a SHORTER list on insufficient bytes instead
+    of `None`, and `_read_scalar` sliced past the end of a too-short
+    `bytes` object without error. This builds three deliberately-broken
+    tables/functions on top of the committed synthetic fixture and checks
+    each is now reported incomplete (not extracted), with the reason
+    named, rather than crashing or silently mis-reading."""
+    import shutil
+    import tempfile
+    from adef.adapters import haltech_definition_adapter as _hdef
+    src = ROOT / "fixtures" / "haltech_definition_synthetic"
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        for f in src.iterdir():
+            shutil.copy(f, td / f.name)
+        schema = json.loads((td / "synthetic-schema.json").read_text(encoding="utf-8"))
+        schema["tables"].append({
+            "data_id": 9201, "long_name": "Truncated Table", "path": "Synthetic/TRUNC",
+            "data_type": "16", "dimensions": "{1,1,4}", "unit_type": None,
+            "enable_on": [], "axes": {"ColumnAxis": None, "RowAxis": None},
+        })
+        schema["tables"].append({
+            "data_id": 9202, "long_name": "Unsupported Type Table", "path": "Synthetic/BADTYPE",
+            "data_type": "24", "dimensions": "{1,1,2}", "unit_type": None,
+            "enable_on": [], "axes": {"ColumnAxis": None, "RowAxis": None},
+        })
+        schema["function_enablers"].append(
+            {"name": "Truncated Function", "data_id": 9202, "data_type": "16"})
+        (td / "synthetic-schema-e26.json").write_text(json.dumps(schema), encoding="utf-8")
+        map_xml = (td / "synthetic-map.xml").read_text(encoding="utf-8")
+        map_xml = map_xml.replace(
+            "</Data>",
+            '<G id="9201" attrId="0">01</G>'       # 1 byte, needs 8 for a 1x4 16-bit table
+            '<G id="9202" attrId="0">01</G>'        # 1 byte, needs 2 for a 16-bit scalar
+            '</Data>')
+        (td / "synthetic-map-e26.xml").write_text(map_xml, encoding="utf-8")
+        manifest_path = td / "synthetic-e26.nsp-definition-extraction.json"
+        manifest_path.write_text(json.dumps({
+            "format": "haltech_definition_extraction_manifest",
+            "car": "synthetic-e26",
+            "schema_metadata": "synthetic-schema-e26.json",
+            "unit_types": "synthetic-unit-types.json",
+            "map_xml": "synthetic-map-e26.xml",
+        }), encoding="utf-8")
+        items, level_counts, warnings, verification = _hdef.extract(str(manifest_path))
+        by_id = {i.id: i for i in items}
+        trunc_table = by_id["definition/table/9201"].value
+        badtype_table = by_id["definition/table/9202"].value
+        trunc_fn = by_id["definition/function/9202"].value
+    checks = [
+        ("truncated table (1 byte, needs 8) reported incomplete, not extracted",
+         trunc_table["valueComplete"] is False and trunc_table["grid"] is None
+         and "insufficient bytes" in (trunc_table["incompleteReason"] or "")),
+        ("unsupported data_type ('24') table reported incomplete, not a crash "
+         "and not a misread",
+         badtype_table["valueComplete"] is False and badtype_table["grid"] is None),
+        ("truncated function scalar (1 byte, needs 2) reported incomplete, "
+         "not a misread raw value",
+         trunc_fn["valueComplete"] is False and trunc_fn["rawValue"] is None),
+        ("neither truncated table counted toward level_counts['tables']['extracted']",
+         level_counts["tables"]["extracted"] == 4  # the 4 originally-complete synthetic tables
+         and level_counts["tables"]["unknown"] == 3),  # 1 original unmapped + 2 new broken
+    ]
+    ok = all(result for _, result in checks)
+    report("N16", "Negative test: a table or function whose DataId is present "
+                  "but whose stored bytes are too short for its declared size "
+                  "or type is reported incomplete (valueComplete=False, not "
+                  "extracted), never silently truncated/misread or crashed",
+           ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}" for label, result in checks))
+
+
+def n17_axis_enablement_tristate_and_out_of_range_count_rejected():
+    """E2.6 F02 ('distinguish disabled axes from axes whose enablement or
+    configured count cannot be determined... do not substitute maximum
+    dimensions for unknown active dimensions without explicitly identifying
+    that substitution... reject or report out-of-range axis counts').
+    Before this round, an axis whose Enabled scalar was genuinely
+    UNREADABLE (absent, no FixedValue) silently reported "enabled": false -
+    indistinguishable from a CONFIRMED-disabled axis. This builds three
+    axis scenarios directly against _axis_summary/_active_count: confirmed
+    disabled (enabled scalar reads 0), undetermined (enabled scalar
+    entirely absent, no fixed value), and enabled with an out-of-range
+    count (reads a count larger than the table's own declared maximum)."""
+    from adef.adapters import haltech_definition_adapter as _hdef
+    entries = {9301: b"\x00", 9302: b"\x01", 9303: b"\x09", 9304: b"\x00\x0a"}
+    disabled_ax = {"enabled_id": 9301, "data_id": 9304, "data_type": "-32", "count_id": 9303}
+    undetermined_ax = {"enabled_id": 9999, "data_id": 9304, "data_type": "-32", "count_id": 9303}
+    out_of_range_ax = {"enabled_id": 9302, "data_id": 9304, "data_type": "-32", "count_id": 9303}
+    disabled_summary = _hdef._axis_summary(disabled_ax, 4, entries, True)
+    undetermined_summary = _hdef._axis_summary(undetermined_ax, 4, entries, True)
+    out_of_range_summary = _hdef._axis_summary(out_of_range_ax, 4, entries, True)
+    disabled_count, disabled_sub = _hdef._active_count(disabled_ax, disabled_summary, 4)
+    undetermined_count, undetermined_sub = _hdef._active_count(undetermined_ax, undetermined_summary, 4)
+    out_of_range_count, out_of_range_sub = _hdef._active_count(out_of_range_ax, out_of_range_summary, 4)
+    checks = [
+        ("confirmed-disabled axis: enabled is False (not None), collapses "
+         "to count 1, not flagged as a substitution",
+         disabled_summary["enabled"] is False and disabled_count == 1 and not disabled_sub),
+        ("undetermined axis (no stored scalar, no FixedValue): enabled is "
+         "None, not conflated with confirmed-disabled",
+         undetermined_summary["enabled"] is None
+         and undetermined_summary.get("note") is not None),
+        ("undetermined axis falls back to the table's declared maximum, "
+         "but explicitly flagged as a substitution, not a real count",
+         undetermined_count == 4 and undetermined_sub is True),
+        ("an enabled axis whose Count scalar reads 9 (outside the declared "
+         "maximum of 4) is rejected as out-of-range, not used as-is",
+         out_of_range_summary["enabled"] is True
+         and out_of_range_summary["activeCount"] is None
+         and "out-of-range" in (out_of_range_summary.get("note") or "")),
+        ("the rejected out-of-range count still falls back to the maximum, "
+         "flagged as a substitution, never to the invalid value 9",
+         out_of_range_count == 4 and out_of_range_sub is True),
+    ]
+    ok = all(result for _, result in checks)
+    report("N17", "Negative test: axis enablement is tri-state (confirmed "
+                  "disabled / confirmed enabled / undetermined), an "
+                  "out-of-range Count scalar is rejected rather than used, "
+                  "and every substitution of the declared maximum for a "
+                  "genuinely unknown active count is explicitly flagged",
+           ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}" for label, result in checks))
+
+
+def n18_unknown_group_operator_and_missing_ternary_cond_undetermined():
+    """E2.6 F04 ('unknown group operators, malformed expressions, missing
+    operands, missing type annotations and missing ternary conditions must
+    not silently produce definite results'). Two specific latent gaps this
+    round found and closed, neither exercised by either real schema (so
+    neither affected T26/T27's proven 31/303/0 and 58/200/0 results):
+    a 'group' node whose own 'op' is anything other than exactly 'and'/'or'
+    previously fell through silently to the 'and' branch's logic; a
+    'ternary' node whose own 'cond' key is missing previously reused the
+    UNRELATED top-level "no enable_on means unconditionally true"
+    convention, silently choosing its 'then' branch."""
+    from adef.adapters import haltech_definition_adapter as _hdef
+    entries = {9100: b"\x01"}
+    unknown_group_op = {"kind": "group", "op": "xor", "invert": False, "children": [
+        {"kind": "cmp", "sid": 9100, "op": "==", "val": 1, "invert": False},
+    ]}
+    missing_group_op = {"kind": "group", "invert": False, "children": [
+        {"kind": "cmp", "sid": 9100, "op": "==", "val": 1, "invert": False},
+    ]}
+    missing_cond_ternary = {"kind": "ternary",
+                             "then": {"kind": "lit", "val": 1},
+                             "else": {"kind": "lit", "val": 0}}
+    checks = [
+        ("group op 'xor' (not 'and'/'or') propagates undetermined, never "
+         "silently treated as 'and'",
+         _hdef._eval_enable_on_tree(unknown_group_op, entries) is None),
+        ("group with no 'op' key at all propagates undetermined, same as "
+         "an unrecognized one",
+         _hdef._eval_enable_on_tree(missing_group_op, entries) is None),
+        ("a ternary with no 'cond' key propagates undetermined, never "
+         "reuses the top-level 'no enable_on' convention to pick 'then'",
+         _hdef._eval_value_node(missing_cond_ternary, entries) is None),
+    ]
+    ok = all(result for _, result in checks)
+    report("N18", "Negative test: an unrecognized/missing 'group' operator "
+                  "and a 'ternary' missing its own 'cond' both propagate "
+                  "undetermined, never a silent guess",
+           ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}" for label, result in checks))
+
+
+def n19_schema_version_and_protection_status_validated():
+    """E2.6 F08 ('validate supported schema versions, required fields,
+    protection-status types... missing protection evidence must not be
+    represented as confirmed unprotected status') and F01 ('a malformed
+    table entry must not crash extraction of every other table')."""
+    import tempfile
+    from adef.adapters import haltech_definition_adapter as _hdef
+    cases = []
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+
+        bad_version = td / "bad-version-schema.json"
+        bad_version.write_text(json.dumps({
+            "format": "adef_haltech_definition_schema", "schema_version": 99,
+            "tables": [],
+        }), encoding="utf-8")
+        try:
+            _hdef._load_schema(bad_version)
+            cases.append(("unsupported schema_version (99) rejected", False))
+        except ValueError:
+            cases.append(("unsupported schema_version (99) rejected", True))
+
+        missing_protection = td / "missing-protection-map-entries.json"
+        missing_protection.write_text(json.dumps({
+            "format": "adef_haltech_map_entries", "schema_version": 1,
+            "entries": {"9100": "01"},
+        }), encoding="utf-8")
+        try:
+            _hdef._load_map_entries_json(missing_protection)
+            cases.append(("map_entries with NO 'is_protected' field at all "
+                          "is refused, not treated as confirmed-unprotected", False))
+        except ValueError:
+            cases.append(("map_entries with NO 'is_protected' field at all "
+                          "is refused, not treated as confirmed-unprotected", True))
+
+        non_bool_protection = td / "non-bool-protection-map-entries.json"
+        non_bool_protection.write_text(json.dumps({
+            "format": "adef_haltech_map_entries", "schema_version": 1,
+            "is_protected": "false", "entries": {"9100": "01"},
+        }), encoding="utf-8")
+        try:
+            _hdef._load_map_entries_json(non_bool_protection)
+            cases.append(("map_entries with is_protected as a STRING "
+                          "('false', not JSON false) is refused", False))
+        except ValueError:
+            cases.append(("map_entries with is_protected as a STRING "
+                          "('false', not JSON false) is refused", True))
+
+    import shutil
+    src = ROOT / "fixtures" / "haltech_definition_synthetic"
+    with tempfile.TemporaryDirectory() as td:
+        td = pathlib.Path(td)
+        for f in src.iterdir():
+            shutil.copy(f, td / f.name)
+        schema = json.loads((td / "synthetic-schema.json").read_text(encoding="utf-8"))
+        schema["tables"].append({"long_name": "Malformed (no data_id)",
+                                  "path": "Synthetic/MALFORMED"})
+        (td / "synthetic-schema-malformed.json").write_text(json.dumps(schema), encoding="utf-8")
+        manifest_path = td / "synthetic-malformed.nsp-definition-extraction.json"
+        manifest_path.write_text(json.dumps({
+            "format": "haltech_definition_extraction_manifest",
+            "car": "synthetic-malformed",
+            "schema_metadata": "synthetic-schema-malformed.json",
+            "unit_types": "synthetic-unit-types.json",
+            "map_xml": "synthetic-map.xml",
+        }), encoding="utf-8")
+        try:
+            items, level_counts, warnings, verification = _hdef.extract(str(manifest_path))
+            cases.append(("a schema with one malformed table entry (no "
+                          "data_id) still extracts the other 5 tables, not "
+                          "a crash", level_counts["tables"]["expected"] == 6
+                          and level_counts["tables"]["unknown"] >= 1
+                          and any("malformed table entry" in w for w in warnings)))
+        except Exception as exc:
+            cases.append((f"a schema with one malformed table entry (no "
+                          f"data_id) still extracts the other 5 tables, not "
+                          f"a crash (raised {type(exc).__name__} instead)", False))
+
+    ok = all(result for _, result in cases)
+    report("N19", "Negative test: an unsupported schema_version is refused; "
+                  "a map_entries file missing 'is_protected' entirely, or "
+                  "carrying it as a non-boolean, is refused exactly like a "
+                  "confirmed-protected one; a single malformed table entry "
+                  "is skipped with a warning, not a crash of the whole run",
+           ok, "; ".join(f"{label}: {'ok' if result else 'FAIL'}" for label, result in cases))
+
+
+def n20_direct_run_matches_orchestrated_identity():
+    """E2.6 F07 ('ensure direct adapter execution and orchestrated
+    execution use consistent companion-aware source identities'). Before
+    this round, run() computed its own envelope's sourceSha256 from the
+    manifest FILE's bytes alone, while run_slice.py's orchestration (and
+    this test suite's own _load_envelope_for) always used identity() - the
+    companion-aware hash covering the schema/unit-type/map files too - for
+    any adapter that supplies one. The two paths silently disagreed on the
+    SAME input; calling this adapter directly (never exercised by this
+    project's own test suite before this test) produced an envelope whose
+    sourceSha256 did NOT change when the externally-supplied schema or map
+    changed, while the orchestrated path's did."""
+    from adef.adapters import haltech_definition_adapter as _hdef
+    path = str(HALTECH_NSP_DEFINITION_SYNTHETIC_FILE)
+    direct_sha = _hdef.run(path)["content"]["sourceSha256"]
+    identity_sha = _hdef.identity(path)
+    ok = direct_sha == identity_sha
+    report("N20", "Negative test: calling haltech_definition_adapter.run() "
+                  "directly produces the SAME companion-aware sourceSha256 "
+                  "as its own identity() - what run_slice.py's orchestration "
+                  "actually uses for this adapter - not a plain hash of the "
+                  "manifest file's bytes alone",
+           ok, f"direct run() sourceSha256={direct_sha[:16]}..., "
+               f"identity()={identity_sha[:16]}... (match: {ok})")
+
+
 def main():
     pre_hashes = {str(p): sha256_file(p) for p in ALL_SOURCE_FILES}
 
@@ -2273,6 +2620,11 @@ def main():
     n13_enable_on_tree_evaluator()
     n14_mismatched_firmware_definition_refused()
     n15_malformed_provider_data_rejected()
+    n16_completeness_rejects_truncated_and_unsupported_values()
+    n17_axis_enablement_tristate_and_out_of_range_count_rejected()
+    n18_unknown_group_operator_and_missing_ternary_cond_undetermined()
+    n19_schema_version_and_protection_status_validated()
+    n20_direct_run_matches_orchestrated_identity()
     t2_originals_untouched(pre_hashes)  # last: hashes every source file again
 
     print("\n----- summary -----")

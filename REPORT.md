@@ -3820,3 +3820,342 @@ all remain open and disclosed, not silently dropped from the list. Full
 suite: **43/43 passing, 0 skipped** on this machine (T1-T28, N1-N15, T2),
 up from 38/38 at the end of R002-B. E2 is **not** tagged complete; this
 round does not change that status.
+
+## 31. E2.6 — Independent ChatGPT Engineering Review Corrections (2026-12-08)
+
+**Review baseline**: commit `f296285f3a93cd2e478011ee9e35d91da7b77e0d` (R002-C,
+§30 above). An independent ChatGPT engineering review of the committed
+definition-driven adapter, canonical core, orchestrator, provider contracts
+and regression tests accepted the architecture and research accomplishments,
+and raised eight findings (F01-F08) requiring investigation and targeted
+correction before E2 closure. Each is addressed below with what was found,
+what changed, and the regression evidence for it. Scope held to the
+instruction's own boundary: no expansion into Nexus, multi-slice extraction,
+IO pinouts, sensor curves, or additional vehicle research this round; all 43
+existing tests retained; the three other Haltech adapters, every other
+manufacturer's adapter, Garage, DSSS, AEL, and the Antigravity research
+workspace are all untouched.
+
+### 31.1 F01 — Completeness accounting
+
+**Finding**: a present DataId alone must not establish complete value
+extraction; the canonical core must not report complete coverage when
+extracted counts do not satisfy the declared denominator.
+
+**Investigated and confirmed real**: before this round, a table was counted
+`extracted` purely because `data_id in entries` (`stored`) — with no check
+that there were enough bytes at that DataId for the table's own declared
+maximum dimensions, nor that its `data_type` was one this module actually
+decodes. Compounding this, `_read_int_array` returned a **shorter list**
+than requested on insufficient bytes (it `break`s out of its loop early)
+instead of `None`, so a table a few bytes short of its declared size could
+be reported `"stored": true`, counted as `extracted`, **and** carry a
+silently truncated/misaligned `grid` — exactly the gap named.
+
+**Fixed**: every table and function now carries an explicit
+`"valueComplete": true|false|null` and, when `false`, an `"incompleteReason"`
+naming which check failed (absent from map; dimensions unparseable;
+unsupported `data_type`; insufficient bytes). `level_counts["tables"]
+["extracted"]` now requires `valueComplete is True`, not merely `stored`.
+`_read_int_array`/`_read_scalar` were both made strict: `None` on any
+byte-length or type-width shortfall, never a partial/misaligned read (see
+§31.4 — the same fix also closes part of F04/F08). A malformed table entry
+(no valid `data_id`) is now skipped with a warning and counted `unknown`
+against the real declared denominator, rather than crashing the whole run.
+
+**Regression evidence**: new **N16** builds a truncated table (1 byte where
+8 are needed), an unsupported-type table (`data_type: "24"`), and a
+truncated function scalar on top of the committed synthetic fixture, and
+checks each is reported incomplete with the reason named, and not counted
+toward `extracted`. On both real cars, every table and function **is** fully
+byte-complete (334/334 and 258/258 tables, 161/161 and 142/142 functions,
+confirmed by re-running against the local evidence after the fix — see
+§31.9) — this finding was real but did not change either car's headline
+numbers, because the real maps are fully populated. **T24 was strengthened**
+(§31.6) to assert `extracted`/`unknown`, not merely `expected`, so a future
+regression here would now fail T24 directly instead of passing on the
+denominator alone.
+
+### 31.2 F02 — Unknown axis semantics
+
+**Finding**: distinguish disabled axes from axes whose enablement or count
+cannot be determined; do not substitute maximum dimensions for unknown
+active dimensions without explicitly identifying that substitution; reject
+or report out-of-range axis counts.
+
+**Investigated and confirmed real**: `enabled = enabled_raw if enabled_raw
+is not None else ax.get("enabled_fixed")` fell through to `None` when
+neither was available, and `bool(None)` is `False` — silently reporting
+"disabled" for an axis whose enablement this module had **no evidence** for
+at all. One level down, an enabled axis whose Count scalar could not be
+read fell back to the table's declared maximum with nothing marking that as
+a substitution rather than a confirmed value. Out-of-range Count values
+(e.g. a corrupted read larger than the table's own maximum) were used
+as-is, with no bounds check at all.
+
+**Fixed**: `_axis_summary`'s `"enabled"` is now tri-state — `True`
+(confirmed), `False` (confirmed, a real read-or-FixedValue zero/false), or
+`None` (undetermined — no stored scalar, no known FixedValue), with a
+`"note"` explaining which. `_active_count` now returns `(count,
+substituted)`; `substituted` is `True` only when the maximum stood in for a
+genuinely unknown count (never for the pre-existing, unproblematic "no
+separate axis object" case, nor for a confirmed-disabled axis's own,
+real, collapse to 1) — surfaced on the table's own value as
+`"activeDimensionsSubstituted": true`. A Count value outside `[1, max_dim]`
+is now rejected (treated as undetermined, with the specific invalid value
+named in the `"note"`) rather than passed into an array-length argument
+where it could misalign a read against a neighboring DataId's bytes.
+
+**Regression evidence**: new **N17** builds three axis scenarios directly
+(confirmed-disabled, undetermined, out-of-range-count) and checks the
+tri-state and the substitution flag independently. On both real cars, every
+axis this adapter actually reads resolves determinately (no change to the
+proven headline figures) — this is a hardening against data this project's
+own real evidence has never exhibited, exactly the "has never been run
+against" caution R002-C's own docstring already used for untested slice
+logic, applied here to a different latent gap.
+
+### 31.3 F03 — External provider provenance
+
+**Finding**: strengthen the provider contract to establish original
+calibration SHA-256, definition identity, provider identity and version,
+companion artifact integrity, and extraction method/verification scope;
+distinguish unverified provenance from verified compatibility; matching
+firmware identifiers must not be represented as proof of original
+calibration identity.
+
+**Added**: five new OPTIONAL fields on `map_entries`
+(`source_calibration_sha256`, `provider_id`, `provider_version`,
+`extraction_method`, `verification_scope`) and three on `schema_metadata`
+(`provider_id`, `provider_version`, `extraction_method`), all free-text/
+hash, never interpreted as authorization. Every run now carries a
+`verification.provenance` block (previously only built when a
+`validation_manifest` cross-check also ran) stating plainly: whether
+`source_hdef_md5` cross-checked as matched/mismatched/not-possible; every
+new field's value, verbatim, or explicit absence; and a `legacyCompatible`
+flag (`true` when none of these fields nor `source_hdef_md5` are present on
+either file — the exact pre-R002-C contract shape). The block's own `note`
+states, literally, that a matched `source_hdef_md5` proves only that the
+two **supplied files** claim the same firmware as each other, never that
+either is the genuine original calibration — this module has no
+independent copy of the original encrypted file to check a SHA-256 against,
+and says so rather than implying otherwise.
+
+**Regression evidence**: existing N14 (mismatch refusal) continues to pass
+unchanged; the provenance block's presence and `legacyCompatible: true` on
+both real cars' current (field-less) evidence was confirmed by inspection of
+their envelopes during this round's testing.
+
+### 31.4 F04 — Conditional evaluator correctness
+
+**Finding**: unknown group operators, malformed expressions, missing
+operands, missing type annotations, and missing ternary conditions must not
+silently produce definite results; preserve explicit unknown states; add
+independently constructed synthetic regression cases.
+
+**Investigated and confirmed real** (three distinct latent gaps, none
+exercised by either real schema — confirmed by re-running T26/T27 unchanged
+after each fix, see §31.9):
+1. A `group` node whose own `op` was anything other than exactly `"and"` or
+   `"or"` (unrecognized, or the key missing entirely) silently fell through
+   to the `and` branch's logic.
+2. A `ternary` node whose own `cond` key was missing was passed through
+   `_eval_enable_on_tree(None, ...)`, which returns `True` for the
+   **unrelated** top-level convention "no `enable_on` at all means
+   unconditionally active" — reusing that convention for a malformed
+   ternary silently chose its `then` branch every time.
+3. An `elem` ValueNode with no `type` annotation silently **guessed** a
+   width from the referenced DataId's raw byte length (1 byte → assume
+   8-bit, 2 → 16-bit, else → 32-bit signed) — a guess, in direct
+   contradiction of this module's own "never guess" discipline stated
+   everywhere else.
+
+**Fixed**: all three now propagate `None` (undetermined) explicitly. Also
+closed as part of the same pass (§31.1): `_read_scalar` previously computed
+`t = int(type_str)` with no exception guard (a malformed `type_str` crashed
+the whole extraction) and sliced a too-short `bytes` object without error,
+silently returning a **wrong value** rather than `None`.
+
+**Regression evidence**: new **N18** calls `_eval_enable_on_tree`/
+`_eval_value_node` directly with a hand-built unknown-group-op node and a
+missing-cond ternary, asserting both resolve to `None`. T26/T27 (31/303/0,
+58/200/0) and T28 (all 16 synthetic v3 cases) re-run unchanged after every
+fix in this section — confirming none of these three gaps was silently
+masking a real-data difference.
+
+### 31.5 F05 — Validation accuracy
+
+**Finding**: compare axis-channel identifiers, TableUnits, dimensions, and
+raw values wherever evidence supports them; distinguish value matching from
+independently established parameter identity; ensure the validation path
+operates on the actual canonical values the adapter emits, not a separate
+extraction implementation with different fallback behavior.
+
+**Done, with one investigated-and-reverted sub-finding** (reported in full,
+not quietly dropped, per this project's standing discipline of disclosing a
+negative result rather than silently abandoning a line of investigation):
+
+- **Shared canonical values**: `_run_validation` now calls the same
+  per-table builder (`_build_table_record`) `extract()` itself uses to
+  build each table's canonical `value`, instead of a separately maintained
+  second extraction pass with its own, slightly different axis/count
+  fallback logic (which had already drifted once before, for the FixedValue
+  axis convention — caught during this adapter's own earlier testing). There
+  is now exactly one place this logic lives.
+- **Axis-channel comparison, added**: the candidate filter now also
+  requires the capture's own `AxisChannel1`/`AxisChannel2` to agree with the
+  extracted table's own row/column channel — but **only when both sides
+  determine a channel** (an undetermined channel on this adapter's own side
+  must not be treated as a mismatch against a capture that does carry one).
+  **Measured effect on real evidence**: FP Miata's unique/ambiguous split
+  moved from 38/14/0 to **39/13/0** (one capture newly, correctly,
+  disambiguated); Maserati's 49/19/0 was unaffected. Zero regressions on
+  either car (`noMatch` stayed 0 on both).
+- **TableUnits comparison, investigated and REJECTED**: a capture's own
+  `TableUnits:` line was added as a candidate filter first, exactly as the
+  finding suggested, and immediately broke 4 of FP Miata's 52 previously-
+  exact captures (new `noMatch`). Diagnosis against the real evidence showed
+  why: a capture's `TableUnits` code and the schema's own `unit_type` code
+  are **not the same numbering scheme** — a verified genuine match (same
+  channels, same cells, same table identity by name: "Base Fuel") pairs
+  capture `TableUnits: 92` with schema `unit_type: 2`; another pairs `18`
+  with `2`; another `4` with `1`. Treating these as directly comparable
+  would have produced false non-matches, not a genuine accuracy
+  improvement. **Disposition: not applied.** `TableUnits` is still parsed
+  by `_parse_copytable` (the evidence itself, unused for filtering) and the
+  module docstring records this investigation and its outcome, so it is not
+  silently re-attempted later without this context.
+- **Value vs. identity distinction**: already stated in the cross-check's
+  own `"note"` field (R002-C); unchanged in substance, reworded only to
+  drop the now-removed TableUnits reference.
+
+**Regression evidence**: T24 (Maserati, re-asserts 49/19/0 exactly) and T25
+(FP Miata, re-asserts `exactMatches=52`/`noMatch=0`, which does not pin the
+specific 39/13 split) both pass; the 39/13/0 figure is recorded here and in
+the module docstring as the measured, disclosed result of this specific
+change.
+
+### 31.6 F06 — Regression test strength
+
+- **T24 strengthened** to assert `extracted`/`unknown`, not merely
+  `expected`, for both tables and functions (258/258/0 and 142/142/0) — see
+  §31.1 for why this specifically matters now that `extracted` means
+  byte-complete, not merely present.
+- **T26/T27 strengthened** with a genuine **per-DataId** comparison against
+  external reference evidence, not merely the aggregate True/False/Unknown
+  counts. The original R002-C cross-validation (`local/haltech-nsp/r002c-
+  equ-crossvalidation.json`) only recorded aggregate agreement counts
+  (334/334, 258/258), not a per-table breakdown. This round re-ran the SAME
+  external evaluator — a **read-only** call into the Antigravity research
+  workspace's own, unmodified `scripts/extract_calibration.mjs`
+  (`extractCalibration()`), importing it from a script kept entirely outside
+  that workspace; nothing inside it was created or changed — to capture its
+  `enable_on_active` verdict for every one of the 334 (FP Miata) and 258
+  (Maserati) tables individually, saved as `local/haltech-nsp/r002c-equ-
+  per-dataid-reference.json` (git-ignored, same discipline as every other
+  local evidence file). The re-run's own aggregate (31/303/0, 58/200/0)
+  matched the original cross-validation exactly, confirming it is evidence
+  about the same evaluator and the same cars. T26/T27 now diff ADEF's own
+  per-table result against this file DataId-by-DataId: **all 334 and all
+  258 agree**, individually, not merely in total — a defect that flips two
+  tables' results while preserving the same aggregate split would now be
+  caught, where it previously would not have been.
+- **New negative tests** (N16-N20, detailed in §31.1-§31.4, §31.7-§31.8):
+  truncated-but-valid hexadecimal data and an unsupported data type (N16);
+  missing/undetermined axes and an out-of-range axis count (N17); unknown
+  operators (N18); incomplete provider metadata — unsupported
+  `schema_version`, missing/non-boolean `is_protected` (N19); and the
+  direct-vs-orchestrated identity consistency check (N20). All 43 existing
+  tests retained unchanged in behavior (several strengthened in place, none
+  removed or weakened).
+
+### 31.7 F07 — Privacy and identity
+
+- **Capture filenames removed from canonical output**: `_run_validation`'s
+  `ambiguousDetails` previously included `entry["file"]`, the capture's own
+  on-disk filename. This project's own corpus has real, prior examples of a
+  captured file's **name** (distinct from its contents) carrying a person's
+  name (T10) — a capture filename has no legitimate reason to appear in
+  canonical, shareable output. Removed; only the project-internal
+  `capturedAs` label (an NSP UI table name a person chose when capturing it,
+  not a filesystem path) remains.
+- **Direct vs. orchestrated identity inconsistency, found and fixed**:
+  `run()` computed its envelope's `sourceSha256` from the manifest file's
+  own bytes alone (`sha256_hex(data)`), **never** calling this adapter's own
+  `identity()` — the companion-aware hash covering the schema, unit-type,
+  map, and validation-capture files it actually reads. run_slice.py's
+  orchestration (and this test suite's own `_load_envelope_for`) always
+  calls `identity()` for any adapter that supplies one. The result: calling
+  this adapter directly (never exercised by this project's own test suite
+  before this round) produced a `sourceSha256` that did **not** change when
+  the externally-supplied schema or map_entries changed, while the SAME
+  manifest run through the orchestrator produced a different, correctly
+  companion-aware hash — exactly the inconsistency named. Fixed: `run()` now
+  calls `identity(path)`.
+- **Schema text PII scan, added**: `_load_schema`'s caller now scans every
+  table's own `long_name`/`path` text (and the schema's own
+  `source_description`) for an email-address-shaped or VIN-shaped pattern —
+  the two identifier shapes this project already treats as sensitive
+  elsewhere — and warns (never silently drops anything) if either is found.
+  Disclosed explicitly as a narrow pattern scan, not a general PII detector
+  or a guarantee nothing else sensitive could ever appear in factory-
+  authored schema text. No match was found in either real car's schema
+  during this round's testing.
+
+**Regression evidence**: new **N20** asserts `run(path)`'s `sourceSha256`
+equals `identity(path)` directly. T23/T24/T25 (which read `ambiguousDetails`)
+continue to pass with the `file` key removed, since none of their own
+assertions depended on it.
+
+### 31.8 F08 — Provider contract validation
+
+- **`schema_version` validated**: `_load_schema` now refuses (`ValueError`)
+  any `schema_version` outside `{1, 2, 3}` — the only shapes this module's
+  evaluator actually understands — rather than best-effort-parsing a shape
+  it has never seen against assumptions that may no longer hold.
+- **`is_protected` type validated — the central finding here**: before this
+  round, `d.get("is_protected")` treated an **absent** key the same as
+  `false` (Python's `if d.get("is_protected"):` is falsy for a missing key),
+  so a provider that simply forgot to set the field would have been
+  extracted from as if **confirmed unprotected**. `_load_map_entries_json`
+  now requires `is_protected` to be an explicit JSON boolean; anything else
+  — missing, a string, a number, `null` — is refused exactly like a
+  confirmed-protected file, because missing protection evidence must not be
+  represented as confirmed-unprotected status. (Both real local map_entries
+  files already carry an explicit `is_protected: false` — this finding was
+  real but latent, not yet triggered by this project's own evidence.)
+- **Scalar widths validated**: `_read_scalar`/`_read_int_array` both now
+  reject any `type_str` outside the six Haltech-documented widths
+  (`-32`/`32`/`-16`/`16`/`-8`/`8`) — see §31.1/§31.4 for the full strict-read
+  rewrite this shares with F01/F04.
+- **Malformed table entries**: a schema table entry missing a valid
+  `data_id` is now skipped with a warning (and counted `unknown`, §31.1)
+  instead of raising an unhandled `KeyError`/`TypeError` that would have
+  crashed extraction of every other table in the same schema.
+
+**Regression evidence**: new **N19** covers all four sub-findings directly:
+an unsupported `schema_version` (99) is refused; a `map_entries` file with
+NO `is_protected` key at all is refused; one with `is_protected: "false"`
+(a string, not JSON `false`) is refused; a schema with one malformed table
+entry (no `data_id`) still extracts the other five tables in a synthetic
+fixture copy, with a warning, not a crash.
+
+### 31.9 Preservation and full-suite result
+
+Every existing adapter not explicitly touched above — the three other
+Haltech adapters (table, scalar, listbox), MOTEC/MaxxECU/HP Tuners/PDM — is
+byte-for-byte unchanged. Garage, DSSS, AEL, and the Antigravity research
+workspace were not modified; the one script that reads from the research
+workspace this round (the per-DataId reference dump, §31.6) was written and
+run entirely outside it, importing its unmodified `extract_calibration.mjs`
+module read-only and writing its own output to this project's `local/`
+directory. All 43 pre-existing tests pass unchanged in outcome (several
+strengthened in place per §31.6); **5 new tests (N16-N20)** bring the full
+suite to **48/48 passing, 0 skipped**. Both real cars' headline EnableOn
+figures are unchanged and re-confirmed after every fix in this round: FP
+Miata 31 true / 303 false / 0 unknown (334 tables), Maserati 58 true / 200
+false / 0 unknown (258 tables); both cars' table/function completeness is
+now explicitly 334/334/161/161 and 258/258/142/142 under the stricter F01
+accounting, not merely "present in the map." E2 is **not** tagged complete;
+per the reviewing instruction, the next step is an independent review of
+these corrections before that status changes.
