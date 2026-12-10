@@ -263,6 +263,139 @@ Validation and closeout only; no code changed.
   commit and push are authorized. Nothing in E3.3 is open. The
   documented limitations remain (REPORT.md §42.4).
 
+## E3.4 — AiM telemetry integration (ACCEPTED WITH DOCUMENTED LIMITATIONS 2026-12-10; E3.4-A and E3.4-B accepted 2026-12-09; E3.4-C, including F02 and the H4–H7 final holdout evaluation, accepted 2026-12-10; REPORT.md §54)
+
+- **Closeout (REPORT.md §54):** ChatGPT and Grok accepted E3.4-C with
+  documented limitations. E3.4 is accepted. The closeout is prepared;
+  commit and push await the owner's authorization. No tag, no adapter
+  registration. Nothing below is open for engineering under E3.4: the
+  "open" items are retained limitations (§52.7, §53.13, §54.5), and any
+  further AiM decoding coverage would need a new, separately authorized
+  milestone.
+- **Pending owner decisions:** commit authorization. The §25.9
+  personal-name redaction was authorized and applied (REPORT.md §54.9;
+  no history rewrite).
+
+### E3.4-C round 2 — corrective engineering F01–F12 (2026-12-10; accepted with E3.4-C, REPORT.md §49, §54)
+
+- Done: F01 evidence classes and per-rule re-assessment; F03 T-02
+  safeguards and negative tests; F04 D-01 kept open; F05 completeness
+  wording; F06 Garage summary; F07/F08 stored units only from
+  discriminating agreement, with method and coverage in `unitBasis`
+  (81 stored units withdrawn across the 14 sources, metadata only);
+  F09 holdout status and proposed replacements; F10 tests (A14, A15,
+  S26, S27); F11 coverage categories; F12 privacy re-check.
+- **F02 / E3-S06 sample validity: implemented and accepted**
+  (REPORT.md §51, §52). Proposal v2 accepted for
+  implementation 2026-12-10 (V-A01–V-A08 binding, S01–S05). Core
+  validity companions (V-01–V-12, measurement mask, census) in
+  `adef/core/timeseries.py`; `aim-xrk-shim` 0.5.0 and tool 0.7.0 bind
+  suspected codes by source sha256, record offset and ordinal.
+  Implementation review: AMEND (a declared but failed validity
+  assessment was reported as assessed). Corrected in REPORT.md §52
+  (`validityAssessment` notDeclared/completed/failed/auxiliary; a failed
+  assessment fails the parent; A-9b tests the vendor-interpretation
+  guard itself); 306/306. **F02 ACCEPTED WITH DOCUMENTED LIMITATIONS**
+  (2026-12-10, ChatGPT and Grok; Grok reproduced the eight
+  counterexamples and the core and AiM adapter suites).
+- **Final independent holdout evaluation H4–H7: ACCEPTED WITH
+  DOCUMENTED LIMITATIONS** (2026-12-10; REPORT.md §53, §54; package
+  `reviews/E3.4-C-final-holdout/`). Original frozen run plus an
+  independent audit and reproducibility run (content-identical
+  publications). No defect. No rule, provenance or test change.
+  Validity stays unassessed. `(G` 20/2, `(G` 4/2 and `(M` 6/4 not
+  present; `(M` 6/4 remains provisional. Discrepancies X-1–X-6
+  explained (§53.8). 306/306. Accepted by ChatGPT and Grok; the
+  overwritten A-12 regression log is a disclosed limitation (§54.4).
+  The §25.9 personal-name redaction was later authorized (§54.9).
+
+### E3.4-C — expanded validation and final engineering (2026-12-09; ACCEPTED WITH DOCUMENTED LIMITATIONS 2026-12-10; REPORT.md §48, §54)
+
+- Corpus frozen by sha256 in git-ignored
+  `local/aim-xrk/e3.4c/CORPUS-MANIFEST.json`: V01–V12 working, H1–H3
+  reserved holdouts (their logger units, identified in the manifest, excluded from
+  development). Selection: the archive inventory in the owner's Drive
+  (`inventories/AiM-archive-2026-12-09/`, private).
+- Baseline: adapter 0.2.0, tool 0.4.0, 214/214; file hashes in
+  `local/aim-xrk/e3.4c/baseline/`.
+- Phases: C1 unmodified baseline on V01–V12; C2 targeted engineering
+  (six unsupported dtype/width combinations, D-01 compact-set timing,
+  repeated-tail check on the 914 logger's other recording, units and
+  semantics, logger metadata); C3 frozen holdout evaluation.
+- Out of scope: XRZ, DRK, GPK, RRK, MoTeC, VBOX, MATLAB; registration;
+  core redesign.
+- Done (§48):
+  - C1 baseline retained;
+  - C2: rules `(G` 20/2, `(G` 4/2, `(M` 6/4; tool 0.5.0 (T-01 GPS
+    re-read, T-02 lap-consensus origin, T-03 gear-label view); D-01
+    tested on V03; no repeated tail on V03; provenance for 14 sources;
+    adapter 0.3.0;
+  - C3: the holdouts showed no defect;
+  - 219/219; acceptance recordings byte-identical.
+- Retained limitations after E3.4-C (not open for engineering):
+  - undecoded `(S` 1/2, `(S` 3/4, `(S` 0/4, `(G` 1/2, `(G` 13/1, `(G`
+    11/2;
+  - D-02 sentinel meaning; D-03; D-04 and the unknown-span classes;
+  - firmware identification;
+  - GPS-derived track identification (future);
+  - registration (needs separate authorization).
+
+### E3.4-B — production adapter (2026-12-09; ACCEPTED WITH DOCUMENTED LIMITATIONS; REPORT.md §46, §47)
+
+- `adef/adapters/aim_xrk_adapter.py` (`aim-xrk-shim` 0.2.0), unregistered;
+  shared reader `adef/adapters/aim_xrk_reader.py`; sha256-bound
+  provenance `adef/adapters/aim_xrk_validated_sources.json`.
+- Core: optional `rowAlignedWith` channel metadata, verified by
+  `verify_dataset()` (REPORT.md §46.4).
+- Tool `tools/aim_xrk_validation.py` 0.4.0 imports the shared reader;
+  `provenance` and `reconcile` subcommands.
+- Evidence: `local/aim-xrk/<car>/e3.4b-evidence/` (§46),
+  `local/aim-xrk/<car>/e3.4b-r2-evidence/` (§47) and
+  `local/aim-xrk/<car>/e3.4b-dataset/` (git-ignored).
+- Amendments (§47): F01 stored vs vendor units; F02 undecoded-channel
+  metadata and unverifiable group widths; F03 compact-set integrity;
+  F04 approved source refused when no run is detected; F05 re-read
+  scope (uniqueness, order, record completeness, label re-encoding).
+- Finding B-01 (compact-set continuation timestamps) found by the
+  reconciliation and corrected (REPORT.md §46.6).
+- Open, carried to E3.4-C or later: D-01 (vendor timing of irregular
+  compact sets), D-02 (sentinel status), D-03 (width-38 records), D-04
+  (4-byte unknown span, accepted as a limitation); holdout recordings;
+  G-01 to G-06 referred to Garage's owner.
+
+### E3.4-A — investigation, independent validation and adapter design (2026-12-09; ACCEPTED WITH DOCUMENTED LIMITATIONS; REPORT.md §44, §45, §46.1)
+
+- Instructions: revision 3, git-ignored
+  `local/aim-xrk/E3.4-A-instructions-rev3.md`.
+- Tools: `tools/aim_xrk_validation.py` (raw reader, Garage and DLL
+  comparison, verdicts) and `tools/aim_xrk_dll_reference.py` (controlled,
+  offline DLL harness). Both are standalone, and neither is used by
+  `adef/`.
+- Evidence: `local/aim-xrk/<car>/e3.4a-evidence/` (git-ignored).
+- Open items carried into E3.4-B design (REPORT.md §44.9):
+  - the format grammar is not known for width-38 CAN-diagnostic records
+    (914, 3 channels);
+  - Drop Link Force has irregular compact sets;
+  - Predictive Time and Best Run Diff contain a sentinel value;
+  - one 4-byte unknown span exists on the 914;
+  - companion-channel row alignment: decided in round 2 (core
+    `rowAlignedWith`, implemented in E3.4-B);
+  - Garage discrepancies need to be referred to Garage's owner.
+
+## Next — owner-directed, not started (recorded 2026-12-10, confirmed at E3.4 closeout)
+
+ECU engineering is the priority following AiM XRK closeout. These are
+recorded only. No implementation has begun, and none is authorized until
+a later instruction says so. The next milestone begins only after the
+owner approves the AiM XRK closeout (REPORT.md §54).
+
+1. MoTeC M1 ECU configuration and calibration extraction.
+2. Legacy MoTeC ECU Manager configuration and calibration extraction.
+3. Additional data-logging formats afterward.
+
+Both MoTeC ECU families are to be developed toward reliable,
+independently validated extraction.
+
 # Deferred — E2/Haltech research and backlog
 
 Genuinely unresolved engineering work, not currently being worked because

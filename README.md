@@ -14,7 +14,7 @@ seventh adapter (E2.3 continuation) reads scalar/enum/checkbox settings
 fields off the same live NSP session via Windows UI Automation, no
 clipboard step at all.
 
-**Current status (2026-12-09):** E1/E1.1 implemented and measured; E2
+**Current status (2026-12-10):** E1/E1.1 implemented and measured; E2
 (Haltech NSP, cross-model to FP Miata) closed as a validated engineering
 research milestone with documented limitations, tagged `v0.2.1-e2`; E3.1's
 canonical-core correction and time-series architecture (Part B) are
@@ -35,7 +35,35 @@ DOCUMENTED LIMITATIONS and closed (`maxxecu-log-shim` 0.1.2; REPORT.md
 §38–§43). Validation covers one verified recording; there is no claim
 of universal MaxxECU compatibility. The combined suite is 152/152 (52 + 66 + 34
 MaxxECU tests).
-No AiM adapter exists. This is not a finished framework.
+**E3.4-A** (AiM investigation, independent validation and adapter
+design) is ACCEPTED WITH DOCUMENTED LIMITATIONS (REPORT.md §44–§46).
+**E3.4-B** is ACCEPTED WITH DOCUMENTED LIMITATIONS (REPORT.md §46,
+§47): the AiM adapter `aim-xrk-shim` 0.2.0
+(`adef/adapters/aim_xrk_adapter.py`, unregistered) and a minimal core
+`rowAlignedWith` verification. The combined suite is 214/214 (52 + 79
+time-series + 34 MaxxECU + 12 AiM validation + 37 AiM adapter).
+**E3.4-C** (expanded validation on twelve further recordings plus three
+reserved holdouts, and final engineering; REPORT.md §48) brought
+`aim-xrk-shim` 0.3.0 and three evidence-backed decoding rules. The
+review returned it AMEND BEFORE ACCEPTANCE, and **round 2** (REPORT.md
+§49) brought `aim-xrk-shim` 0.4.0 (stored units only from discriminating
+agreement). Sample validity (F02: per-sample validity companions in the
+core, `aim-xrk-shim` 0.5.0; REPORT.md §51, corrected §52) was accepted
+with documented limitations. The final independent holdout evaluation of
+H4–H7 on that frozen tree (REPORT.md §53) exposed no implementation
+defect, and an independent reproducibility run matched the original run.
+The holdouts stay validity-unassessed, and `(M` 6/4 remains provisional
+because those recordings do not contain it.
+**E3.4 is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-10, ChatGPT and
+Grok; final acceptance record REPORT.md §54): `aim-xrk-shim` 0.5.0,
+unregistered, with a combined suite of 306/306 (52 + 148 time-series +
+34 MaxxECU + 16 AiM validation + 56 AiM adapter). The closeout is
+prepared, but the E3.4 work is not yet committed, pushed or tagged; that
+awaits the owner's authorization. Compatibility is claimed only for the
+recordings this work has tested. There is no claim of general XRK
+compatibility. This is not a finished framework. The next priorities,
+not started, are MoTeC M1, then legacy MoTeC ECU Manager configuration
+and calibration extraction, then further data-logging formats.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For

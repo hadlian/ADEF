@@ -52,6 +52,17 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 41. E3.3-B review round 2 — final B-F01 correction at the integer publication boundary (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
 - 42. E3.3-C — final production accuracy validation and E3.3 closeout (2026-12-09, SUBMITTED FOR FINAL INDEPENDENT REVIEW, not accepted; records E3.3-B's acceptance with documented limitations)
 - 43. E3.3 final acceptance record — E3.3-A, B and C ACCEPTED WITH DOCUMENTED LIMITATIONS and closed; commit and push authorized (2026-12-09)
+- 44. E3.4-A — AiM investigation, independent validation and adapter design (2026-12-09, submitted for independent review)
+- 45. E3.4-A amendments F01–F06 — reviewer disposition AMEND answered (2026-12-09, submitted for independent review)
+- 46. E3.4-A acceptance; E3.4-B production adapter `aim-xrk-shim` and core `rowAlignedWith` (2026-12-09, submitted for independent review)
+- 47. E3.4-B amendments F01–F05 — reviewer disposition AMEND answered (2026-12-09, submitted for independent review)
+- 48. E3.4-C — expanded validation (V01–V12, holdouts H1–H3) and final engineering (2026-12-09, submitted for independent review)
+- 49. E3.4-C round 2 — corrective engineering F01–F12; F02 sample-validity core design proposal (2026-12-10, submitted for independent review; F02 at the core design gate)
+- 50. E3.4-C round 2 — F02 sample-validity design amendments V-A01–V-A08 (2026-12-10, awaiting final architecture approval)
+- 51. E3.4-C F02 — per-sample validity implementation (2026-12-10, submitted for independent implementation review)
+- 52. E3.4-C F02 — final corrective engineering: validity-assessment reporting (2026-12-10, submitted for independent review)
+- 53. E3.4-C final independent holdout validation, H4–H7; F02 accepted (2026-12-10, submitted for independent review)
+- 54. E3.4 final acceptance record — E3.4-A, B and C ACCEPTED WITH DOCUMENTED LIMITATIONS; closeout prepared, commit not yet authorized (2026-12-10)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -2187,7 +2198,7 @@ is not being tagged complete by this section.
 ### 25.9 Privacy note
 
 While reading `vendor/garage-snapshot/cars/fp-miata/car.json` for this
-car's device manifest, found a real owner name ("Tom Campbell") under a
+car's device manifest, found a real owner name (withheld) under a
 separate AiM Solo 2 DL logger device's `display_names` field — a different
 device from the Haltech ECU this project captures, already partially
 withheld by Garage itself. Not touched, not captured, and not repeated
@@ -6630,5 +6641,3619 @@ delivered E3.3-C checksum manifest and all four matched.
 without force, using the commit message approved in §42 and the E3.3-C
 package. Still **not** authorized: a new release tag (`v0.2.1-e2`
 stays unchanged) and AiM integration.
+
+Earlier sections are unchanged.
+
+## 44. E3.4-A — AiM investigation, independent validation and adapter design (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+### 44.1 Authority, scope and inputs
+
+- **Authority:** the reviewer's E3.4-A Engineering Authorization
+  (2026-12-09), which accepted revision 2 of the engineering instructions
+  with clarifications C01–C06 and reviewer decisions 1–4.
+  - Revision 3 records them. It is git-ignored
+    (`local/aim-xrk/E3.4-A-instructions-rev3.md`), with a copy in the
+    review package.
+  - GOVERNANCE.md §A.9 (GPS preservation and disclosure) and §B are
+    updated.
+  - E3.4-B and E3.4-C are not authorized.
+- **Baseline:** `d5d62eb81d21572336c2f29208307aece5176856`.
+  - Garage snapshot `c10fcb13…`, unmodified (`git status` clean).
+  - `adef/` is unchanged.
+- **Corpus (D5):** exactly two recordings, both hash-verified before and
+  after every run.
+  - e46-canada `…_0265.xrk`: `c0522211…7b51777`.
+  - porsche-914 `…_0154.xrk`: `b50764ff…5b446b5f`.
+  - The third e46-canada recording (`…_0261.xrk`, `3364107a…`) is
+    excluded. Nothing is claimed about it.
+- **Method:** three sources per recording, with the comparisons made
+  automatically:
+  - an independent raw reader;
+  - Garage's unmodified parser;
+  - the vendor DLL.
+
+  No RaceStudio 3 manual export was requested (D3), because the DLL gave
+  every native reference the requirements needed. RaceStudio's automated
+  export paths were not exercised. That is a limitation (§44.12).
+- **Evidence:** git-ignored, under `local/aim-xrk/<car>/e3.4a-evidence/`:
+  - `account.json`, `garage.json`, `dll-inspect.json`, `dll-run.json`;
+  - `dll/`, the DLL dump. It is local only, and its GPS arrays hold
+    coordinates;
+  - `dll-compare.json`, `verdicts.json`.
+
+### 44.2 Tools
+
+Neither tool is imported by `adef/`. Both are standard library only.
+
+- **`tools/aim_xrk_validation.py`**, run with `python -I -B`:
+  - `account`: walks every byte, decodes, and computes per-channel time
+    statistics.
+  - `garage`: Garage vs raw. Garage is loaded read-only with bytecode
+    writing disabled.
+  - `dll`: DLL dump vs raw, under the C02 checks.
+  - `verdicts`: five verdicts per channel, plus comparison coverage.
+- **`tools/aim_xrk_dll_reference.py`**:
+  - `inspect`: hashes, Authenticode and PE import/delay-import parsing.
+  - `run`: the controlled execution in §44.3.
+  - It contains no vendor code or header text. Function signatures are
+    restated from `MatLabXRK.h`, recorded by sha256 `6f78e844…`.
+
+### 44.3 C06 — DLL execution controls (disposition: all established)
+
+| Control | Result (both recordings) |
+|---|---|
+| Approved hash and provenance | DLL `b1556147…` matches. The four dependencies (`64/` libiconv-2, libxml2-2, libz, pthreadVC2_x64) are hashed. All five files are **NotSigned** (Authenticode), and the DLL has no PE version resource. |
+| Interface and dependencies | Header sha256 recorded. Static imports were parsed. libxml2-2 and pthreadVC2_x64 import `ws2_32.dll`, which is why OS-level network denial is required. |
+| Hash-verified working copies | The DLL, its dependencies, a runtime copy and the recording were copied as plain bytes into a temporary directory and re-hashed before the run (`workingCopyHashVerified: true`). The copy was unchanged after the run. |
+| Trusted-location loading | `SetDefaultDllDirectories(SYSTEM32 \| USER_DIRS)` plus `AddDllDirectory(copy dir)`; `LoadLibraryExW` with an absolute path. Modules loaded: 5 from the copy directory, 11 from System32, 0 from elsewhere. |
+| Separate, non-elevated process | Windows AppContainer child with **0 capabilities**, not elevated, in a job object (kill on close, one process). The child verifies its own token before loading. |
+| Offline, OS-enforced | Inside the child, before loading, a TCP connect to 192.0.2.1:9 (RFC 5737) fails with **WSAEACCES 10013**: denied by the OS, not unreachable. |
+| Bounded timeout | 300 s (e46) and 900 s (914). Actual: 1.3 s and 3.3 s, exit code 0, not timed out. |
+| Originals reconfirmed | Recording hashes match after the run. The DLL and dependency originals were never loaded. |
+| Cleanup | The AppContainer profile was deleted and the work directory removed. |
+| Containment | The vendor binary and header are not in the repository or the review package. Evidence carries results, hashes and paths only. |
+
+- Process separation and AppContainer isolation are **not** represented
+  as a security sandbox. They establish the specific controls above and
+  nothing more.
+- One blocker arose and was resolved:
+  - Launching the child from a packaged (Store) Python added a package
+    capability SID to the child's token.
+  - The parent now runs from a non-packaged interpreter, and the child
+    runtime is copied from the Store install. The child's token then
+    shows 0 capabilities.
+
+### 44.4 C01 — Byte accounting
+
+The container grammar was established by this work:
+- **Container:** a 12-byte opener `<h` + 4-character tag + u32 size + flag
+  + `>`, then the payload, then an 8-byte closer `<` + tag + u16 + `>`.
+- **Checksum:** the closer's u16 is the 16-bit byte sum of the payload.
+- **Sample records** are framed by `(` … `)`:
+  - `(S`: timestamp, channel and one value;
+  - `(M`: timestamp, channel, count and that many values;
+  - `(G`: timestamp, group and each member's value at its own declared
+    width;
+  - `(c`: compact; flag 0 opens a set with a timestamp, flag 1 continues
+    it.
+
+| | e46-canada | porsche-914 |
+|---|---|---|
+| File bytes | 4,145,574 | 134,352,252 |
+| Sum of spans = file size; overlaps; gaps | yes; 0; 0 | yes; 0; 0 |
+| Container checksums verified | 16,033 / 16,033 | 34,078 / 34,078 |
+| Recognized and decoded records | `(S` 55,818; `(G` 66,848; `(M` 19,020; GPS 15,850; LAP 6 | `(c` 773,664; `(M` 556,104; `(S` 278,945 of 282,893; `(G` 111,059; GPS 32,906; LAP 4 |
+| Recognized, not decoded | containers CDE ×73, ENF, ODO ×2, iSLV | `(S` 3,948 (3 width-38 CAN-diagnostic channels × 1,316); containers CDE ×183, FT1 ×154, GSAT ×585, ODO ×7, iSLV ×14, BUCN ×3, CAL, ENF, GPSR, HWNF, PDLT |
+| Repeated copy | none | 105,840,640 bytes: 1,615 byte-identical copies of the final 64 KiB, from offset 28,511,478 |
+| Unknown spans | 0 | 1 span of 4 bytes at offset 48,461, after an ODO closer |
+| Unaccounted bytes | 0 | 0 |
+
+- Accounting is complete and non-overlapping on both recordings.
+- No semantics are inferred from byte accounting.
+- The 914's repeated tail is recorded as such. Its records are not counted
+  as samples.
+
+### 44.5 C03 — Native time
+
+- **Native timestamps:** each sample record carries a u32 integer in
+  milliseconds on the logger clock. GPS fixes and LAP ends use the same
+  clock, shown by the lap and DLL agreement below.
+  - Timestamps are preserved as exact integers.
+  - Duplicates, irregular intervals and gaps are kept as found.
+- **Per-channel time structure** (from `account.json`):
+
+  | | e46-canada | porsche-914 |
+  |---|---|---|
+  | Channels with samples | 62 of 72 | 127 of 181 |
+  | Samples | 513,410 | 2,958,971 |
+  | With duplicate timestamps | 6 | 14 |
+  | Non-monotonic | 0 | 1 |
+  | More than one distinct interval | 49 | 116 |
+  | With gaps over 2× median | 2 | 20 |
+  | Median interval equals declared period | 4 | 59 |
+  | Constant all session | 30 | 52 |
+
+  The declared period and the observed interval are reported separately.
+  No rate is invented.
+- **Batch records (`(M`)** carry one timestamp for *n* values:
+  - e46: 6 IMU channels, 3,170 batches each;
+  - 914: 4 shock channels (131,622 batches each) and 6 IMU channels.
+
+  The raw reader keeps the batch timestamp for every value. It does not
+  synthesize in-batch times.
+- **Compact sets (`(c`)** carry one timestamp for 1 to 8 values.
+- **GPS:** 15,850 and 32,906 fixes. Median interval 40 ms; range 30–48
+  and 31–49 ms; no duplicates and no gaps over 2× the median.
+- **DLL time basis:** for every DLL channel,
+  `dll_t × 1000 + origin == native timestamp`, as an integer within
+  1×10⁻⁶ ms of the float64 value.
+  - The origin is the lap-1 start (raw LAP end − duration): 43,499 ms
+    (e46) and 38,655 ms (914).
+  - For batch and compact-set channels, the DLL places in-record values at
+    record timestamp + position × declared period. These times are
+    **synthesized by the DLL**. The file holds no native per-value time
+    for them.
+
+### 44.6 C02 — Native reference comparison (raw reader vs DLL)
+
+The following are established per channel before any agreement is
+claimed:
+- **Identity:** exact name, or with `_` read as a space.
+  - Where a name occurs more than once, the candidate is chosen whose
+    native timestamps reproduce every DLL time. This applied to three e46
+    channels: Fuel/Water/Oil Pressure-Temp, indices 14–16 vs 66–68.
+- **Time basis:** §44.5.
+- **Sample origin:** native, or DLL-synthesized in-record times.
+- **Precision:** float64 bit equality after a stated conversion. There is
+  no tolerance on values.
+- **Alignment:**
+  - one-to-one when counts are equal and every DLL time maps to its native
+    record;
+  - otherwise only at exact native timestamps, with the rest reported as
+    unmatched.
+  - Nothing is interpolated.
+
+**Comparison coverage** (`verdicts.json` → `comparisonCoverage`):
+
+| | e46-canada | porsche-914 |
+|---|---|---|
+| DLL channels; with no samples | 53; 0 | 150; 38 (each also has 0 raw samples) |
+| DLL samples | 498,801 | 2,911,742 |
+| Native comparison: compared / exact / disagree | 498,801 / **498,801** / 0 | 2,651,306 / **2,651,302** / 4 |
+| …of which values native, times DLL-synthesized | 190,200 | 1,553,151 |
+| Secondary (DLL times not all native): compared / exact / disagree | — | 260,122 / 258,598 / 1,524 (Drop Link Force) |
+| DLL samples unmatched | 0 | 314 |
+| Raw samples unmatched (in matched channels) | 0 | 1,774 |
+| Raw samples in channels the DLL does not expose | 14,609 | 45,769 |
+| Raw samples total | 513,410 | 2,958,971 |
+
+Both recordings reconcile exactly:
+- e46: 498,801 + 14,609 = 513,410.
+- 914: 2,651,306 + 261,896 (Drop Link Force raw) + 45,769 = 2,958,971.
+- DLL side: 2,651,306 + 260,122 + 314 = 2,911,742.
+
+**Rules demonstrated by exact agreement.** Each rule holds on every
+compared sample of the channels it applies to.
+
+| Rule | Channels | Evidence |
+|---|---|---|
+| width 2: binary16 when dtype 20, otherwise int16 | all width-2 channels | exact |
+| width 4: float32, or int32 when dtype 12 or 24 | Predictive Time and Best Run Diff are int32 | 177/179 exact. The other 2 per channel are a raw int32 −12,290 that the DLL returns as 0 (§44.9). |
+| width 1: u8 | 0E08 SafeIgnition (914) | 1,311/1,311 |
+| width 8: u16 state + ASCII label. The DLL value is the label read as a number, empty = 0. | Calculated Gear (914) | 861/861 |
+| VBatt, External Voltage: DLL V = f32(f32(raw mV) × f32(0.001)) | 2 per recording | all samples |
+| Compact sets: DLL order is the set's values rotated left by one | 0Lambda, 0AFR, 0LmdTmp (914) | 13,162/13,162 each |
+| Batch (`(M`): values in record order | 6 (e46) and 10 (914) channels | exact |
+
+**GPS raw** (`get_GPS_raw_*`, 9 channels, every fix on both recordings):
+- ECEF position and velocity: DLL = raw int32 × 0.01 exactly (stored cm
+  and cm/s).
+- ITOW and Week: identity.
+- N Satellites: byte 51 of the fix. This is not Garage's "probable" field
+  +28.
+- Times map to native fix timestamps.
+
+**GPS derived** (`get_GPS_*`, 13 channels; 6,350 and 13,200 samples at a
+uniform 100 ms step): resampled. Secondary only (decision 3), and not
+used for agreement.
+
+**Laps:**
+- e46: 6/6 LAP records, start and duration exact.
+- 914: 4/4 exact. The DLL also reports a fifth "lap" (2.129 s, from the
+  last LAP end to the end of the session) that has no LAP record.
+
+**Session time:**
+- The DLL's `get_date_and_time` equals the file's TMD/TMT text on both
+  recordings: local logger time, with no time zone stored.
+- Garage's GPS-derived UTC differs from local + 4 h by 0.96 s (e46) and
+  7.84 s (914). This is not reconciled.
+- No absolute start time is claimed (E3.3 MX-04 lesson).
+
+### 44.7 C04 — Units and scale; C05 — GPS privacy
+
+- **C04:** per channel, `verdicts.json` keeps these separate:
+  - stored representation;
+  - decoding rule (dtype);
+  - vendor display unit (the DLL's unit string);
+  - the conversion demonstrated;
+  - `physicalSensorAccuracy: "not claimed"`.
+
+  The log stores no unit strings. A vendor unit agreeing with the raw value
+  under identity shows only that the DLL applies no conversion. That is
+  why units are **probable**, never verified. The one demonstrated scale
+  is the mV → V conversion for VBatt and External Voltage.
+- **C05:**
+  - The raw reader and the DLL dump preserve every fix at full precision,
+    locally. This includes the 51 914 fixes outside lap windows. Nothing is
+    filtered or truncated.
+  - Shared outputs carry only aggregates: counts, interval statistics,
+    satellite min/max, maximum speed, path length (25,615.0 m and
+    22,406.8 m), in- and out-of-lap-window tallies, and a sha256 of the
+    raw fields.
+  - Driver, vehicle, racer and championship strings are reported by length
+    only. Track and vehicle type are reported as text: the circuit is
+    already public in the file names.
+
+### 44.8 Five verdicts per channel (D7; `verdicts.json`)
+
+There is one row per channel-table index. The 914 table lists index 180
+three times, with identical entries.
+
+| Verdict | e46-canada (72 channels) | porsche-914 (181 channels) |
+|---|---|---|
+| Byte accounting | accounted 72 | accounted 181 |
+| Decoding | decoded 62; no records 10 | decoded 127; no records 51; **no rule 3** (width-38 CAN diagnostics) |
+| Numerical accuracy | exact 51; exact under conversion 2; no independent reference 19 | exact 103; exact under conversion 2; exact under stated rule 4; **partial 1**; **disagree 2**; not comparable (no samples on either side) 38; no independent reference 31 |
+| Engineering units | probable 47; unknown or dimensionless 25 | probable 93; unknown or dimensionless 88 |
+| Channel semantics | probable 28; candidate (constant) 25; unknown 19 | probable 73; candidate (constant) 39; unknown 69 |
+
+- "No independent reference" means channels the DLL does not expose. For
+  example: Master Clk, StartRec/StrtRec, GPS Status, the 0K8 button and
+  LED channels, the e46 duplicate-name entries 66–68, and the e46
+  Predictive Time and Best Run Diff.
+- No verdict is inferred from another.
+- Garage's stream naming status is an input only.
+
+### 44.9 Discrepancies
+
+| # | Recording | Finding | Status |
+|---|---|---|---|
+| D-01 | 914 | Drop Link Force (compact sets of 2, 4, 6 or 8 values at a 5 ms declared period). The rotate-left rule agrees on 258,598 of 260,122 timestamp-matched samples. The disagreements and the 314 DLL-only and 1,774 raw-only samples lie at or near the 666 sets that do not hold exactly 4 values. | open: DLL timing for irregular sets not determined. Secondary evidence only. |
+| D-02 | 914 | Predictive Time and Best Run Diff: the first 2 samples are int32 −12,290 in the file and 0 from the DLL. | open: probably a vendor sentinel; not established |
+| D-03 | 914 | 3 width-38 CAN-diagnostic channels, 1,316 records each: framed, with no decoding rule. The DLL does not expose them. | open: no reference |
+| D-04 | 914 | One 4-byte unknown span at offset 48,461 | open |
+| D-05 | both | In-record times for batch and compact-set values are synthesized by the DLL, not native | design decision (§44.11) |
+| D-06 | 914 | The DLL reports a fifth lap with no LAP record | recorded; the DLL derives it |
+
+**R13 — Garage discrepancies.** These are to be referred to Garage's owner
+and are not patched:
+- G-01: Garage's walker only finds `(S`, `(M` and `(G` records that follow
+  a `)`. It misses records after a container. Example: e46 Fuel Pressure
+  has 3,245 samples in Garage vs 6,340 raw and 6,340 in the DLL.
+- G-02: Garage assumes a fixed 25-byte `(G` record. In e46 group 101, Gear
+  is an 8-byte state, so the following members are mis-read. VBatt there
+  is live, at about 13.7 V stored as mV. This explains Garage's "group 101
+  permutation".
+- G-03: Garage synthesizes in-batch `(M` times.
+- G-04: Garage decodes width-38 records as float32.
+- G-05: Garage misses TPMS_ALM_LF.
+- G-06: Garage's "probable" GPS satellites field (+28) is not the DLL's
+  satellite count (byte 51).
+
+The net effect, from `garage.json`: values and timestamps are identical to
+the raw reader for **18 of 72** e46 channels and **126 of 181** 914
+channels. Garage is short by 25,406 and 42,706 samples respectively. GPS
+raw fields are identical on both recordings.
+
+### 44.10 Requirement accounting (R1–R13, both recordings)
+
+| Req | Status |
+|---|---|
+| R1 integrity | done; the third recording is excluded (D5) |
+| R2 byte accounting | done (§44.4) |
+| R3 channel inventory | done: channel table, observed records, GRP map, DLL list (§44.6, §44.8). No RaceStudio export. |
+| R4 native time | done (§44.5) |
+| R5 rates and sample meaning | declared vs observed reported per channel. DLL native vs synthesized established. Whether samples are change-driven or held is **not determined**: the file cannot show it. |
+| R6 decoding and accuracy | done (§44.6); D-01 to D-03 open |
+| R7 units | probable or unknown only (§44.7) |
+| R8 GPS | done (§44.6, §44.7) |
+| R9 laps | done; no RaceStudio lap table |
+| R10 session time | done; absolute start not claimed |
+| R11 status and constants | constants counted. One sentinel candidate (D-02). No other invalid-value encoding was identified. |
+| R12 privacy | done |
+| R13 Garage | G-01 to G-06, for referral |
+
+### 44.11 Proposed adapter design (E3.4-B; design only)
+
+- **Shape:**
+  - a standalone `build_dataset(path, dataset_root)` over
+    `adef/core/timeseries.py`, unregistered, following the E3.3 pattern;
+  - its own byte walker, the one validated here, moved into
+    `adef/adapters/`;
+  - **no use of Garage**, because G-01 and G-02 make it inaccurate on most
+    e46 channels.
+- **One artifact per native channel:**
+  - Exact integer-ms native timestamps, with duplicates kept.
+  - Batch and compact-set values carry the record timestamp plus an
+    in-record index. The declared period is recorded as metadata.
+  - Synthesized times may be published only as a separately labeled
+    derived channel, never as native (D6, decision 3).
+- **Decoding:** only the rules demonstrated in §44.6.
+  - Records with no rule (D-03) are counted as framed-but-undecoded in
+    coverage, never published as values.
+  - Disputed samples (D-01, D-02) are published as recorded. Their
+    verdicts travel in the provenance.
+- **Provenance per channel:**
+  - record kind;
+  - dtype and width;
+  - clock identity, `logger-ms` (one shared clock, shown in §44.5);
+  - declared period;
+  - the five verdicts.
+
+  Units are carried as "vendor display unit (probable)" only.
+- **GPS:** raw int32 fields at native fix timestamps. ECEF ×0.01 is a
+  stated, demonstrated conversion. No geodetic conversion in the source
+  level.
+- **The repeated 914 tail** is excluded from samples and reported in
+  coverage.
+
+**E3-S01–S08 mapping:**
+- S01 and S03: atomic generation through the existing finalize path.
+- S02: the existing verifier, plus byte accounting.
+- S04: clock identity per channel.
+- S05: GPS kept at full precision; GOVERNANCE A.9 applies to shared
+  evidence.
+- S06: status and sentinel kept as recorded, with derived handling only if
+  established.
+- S07: source, derived and total coverage, with no denominator where
+  declarations conflict (914 index 180).
+- S08: integrated tests.
+
+**Test plan:**
+- Synthetic fixtures for each record kind, including the checksum,
+  repeated tail, unknown span, `(G` mixed widths, `(c` sets and 8-byte
+  states.
+- Both real recordings, reproducing this section's counts and agreement.
+- Negative tests:
+  - no common grid or synthesized native times (D6);
+  - GPS present in the dataset but absent from shared outputs (A.9);
+  - a lossy numeric conversion is refused;
+  - a checksum mismatch is detected.
+- No adapter test depends on the DLL.
+
+### 44.12 Limitations
+
+- Two recordings from two cars; the third is excluded (D5). There is no
+  claim of general XRK compatibility.
+- The DLL is unsigned, with no version resource. It is a vendor reference,
+  not ground truth. It does not expose 19 (e46) and 31 (914) channels.
+- No RaceStudio 3 export, automated or manual, was used.
+- Units are probable at best. Calibrated sensor accuracy is not claimed.
+- Change-driven vs held sampling is not determined.
+- D-01 to D-04 are open.
+- The decoding rules for dtype 12/24 (int32) and width 1 (u8) rest on a
+  few channels each.
+
+### 44.13 Recommendation: **AMEND**, then proceed to E3.4-B
+
+The raw reader is exact against the vendor reference:
+- e46: 498,801 of 498,801 native samples;
+- 914: 2,651,302 of 2,651,306 native samples;
+- GPS raw and laps: exact on both.
+
+Byte accounting is complete on both recordings. This supports
+implementation. However, the E3.4-B instructions should first fix these
+points:
+1. The adapter uses its own walker, not Garage (G-01, G-02).
+2. Batch and compact-set times are represented as record timestamp plus
+   in-record index (D-05).
+3. D-01 to D-04 are treated as published-undecoded or partial, rather
+   than blocking.
+4. Units are carried as probable vendor display units.
+5. G-01 to G-06 are referred to Garage's owner.
+
+Stopped at the independent review gate. There is no adapter, no change to
+`adef/`, and no commit, push or tag.
+
+## 45. E3.4-A amendments F01–F06 (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+§44 is unchanged. Where this section revises a number in §44, the
+number given here supersedes it.
+
+### 45.1 Authority and scope
+
+- **Disposition being answered:** the reviewer's E3.4-A independent
+  review returned **AMEND before E3.4-B authorization**.
+  - It accepted the independent byte-reader architecture in principle.
+  - It required corrections F01–F06 and set the binding design decisions
+    recorded in §45.7.
+- **Changed:**
+  - `tools/aim_xrk_validation.py`, now version 0.2.0;
+  - the new synthetic test runner `tests/run_aim_xrk_validation_tests.py`;
+  - the regenerated git-ignored evidence;
+  - status lines in GOVERNANCE.md §B, README.md and ENGINEERING_BACKLOG.md.
+- **Not changed or repeated:**
+  - `adef/`, Garage, E3.3, and the DLL harness;
+  - the vendor DLL was not rerun: the existing dumps were reused;
+  - no RaceStudio export was obtained;
+  - no commit, push or tag.
+
+### 45.2 Finding dispositions
+
+| Finding | Disposition | Change |
+|---|---|---|
+| F01 batch classification | **Corrected** | Three correspondence classes replace "native sample agreement":<br>• **native timestamp and value** — every DLL time maps, in order, to its record's native timestamp;<br>• **record order with DLL-synthesized in-record times** — accepted only if *every* DLL time equals record timestamp + in-record ordinal × declared period;<br>• **unresolved** — equal counts that fail that test. These give no value agreement; record-order values are kept only as a labeled diagnostic.<br>On the real recordings, every batch and compact-set channel passes the timing test sample by sample, so no real channel is unresolved. |
+| F02 compact-set accounting | **Corrected** | The rotation test is now one-to-one:<br>• each hypothesized timestamp takes the first *unused* DLL sample at exactly that time;<br>• duplicate DLL timestamps are kept apart;<br>• hypothesized timestamp collisions between overlapping sets are counted.<br>Drop Link Force and the aggregates are regenerated (§45.4). No further investigation of the vendor's timing was made. |
+| F03 definitions and decoding | **Corrected** | Definitions come only from structurally valid containers (matching closer, verified checksum).<br>• Repeated definitions are labeled *identical duplicates* or *conflicting*, with the differing fields named.<br>• A conflicting channel is never decoded. It is framed only if every variant declares the same width. A conflicting group is not used.<br>• Decoding is limited to an explicit table of (record kind, dtype, width) combinations, each backed by exact DLL agreement on at least one channel.<br>• Every other combination is framed and accounted for, but not decoded. |
+| F04 repeated tail | **Evidence provided; rule made source-bound** | §45.6 |
+| F05 numeric terminology | **Corrected** | Agreement is *numerical equality* (`float ==` after the stated conversion), not bit equality. Bit-identical pairs are counted separately.<br>Pairs with a non-finite value on either side are accounted apart (both NaN / same infinity / mismatch) and never counted as measurement agreement. §44's phrase "float64 bit equality" is superseded. |
+| F06 recorded vs vendor representations | **Corrected** | For every sample the reader keeps:<br>• its stored value in stored order;<br>• its source-record identity (byte offset of the record, or of the set-opening record for a compact set);<br>• its in-record ordinal;<br>• for 8-byte states, the u16 state and the ASCII label.<br>The DLL's label-as-number reading and its compact-set rotation are reported only as **vendor interpretations**. They never replace the recorded values, and they are never counted as recorded-value agreement. |
+
+On the real recordings, F03 found:
+- **Definitions:** no conflicting definitions on either recording. The
+  only repeats are identical duplicates: e46 index 71 (2 containers) and
+  914 index 180 (3 containers).
+- **Groups:** every group definition is single.
+- **Combinations without DLL evidence** (`(S` record kind), now not
+  decoded:
+
+  | dtype / width | e46 | 914 |
+  |---|---|---|
+  | 1 / 2 | StrtRec and entries 66–70 | StartRec |
+  | 3 / 4 | Master Clk | Master Clk |
+  | 43 / 4 | — | GPS Status |
+  | 42 / 38 (as before) | — | 3 CAN-diagnostic channels |
+
+**Supported decoding combinations** (`DECODE_SUPPORT`):
+
+| Rule | Record kind, dtype, width |
+|---|---|
+| float32 | `(G` 6/4, `(S` 6/4, `(c` 6/4 |
+| state (u16 + ASCII label) | `(G` 15/8, `(S` 15/8, `(c` 15/8 |
+| binary16 | `(S` 20/2, `(M` 20/2, `(c` 20/2 |
+| int32 | `(S` 12/4, `(S` 24/4 |
+| int16 | `(c` 4/2 |
+| uint8 | `(c` 5/1 |
+
+### 45.3 Focused synthetic tests
+
+`python -I -B tests/run_aim_xrk_validation_tests.py` gives **10/10 PASS**.
+Every input is invented in the file. There is no real log, vendor
+binary or GPS value.
+
+| Test | Finding | What is demonstrated |
+|---|---|---|
+| A01 | F01 | Equal counts with incompatible timing → *unresolved*, with 0 values compared. The same data with compatible timing → *record order*, 6/6. |
+| A02 | F02 | Overlapping 4-value sets → 6 pairs, 2 raw samples unmatched, 2 collisions, and no DLL sample reused. Before the correction, this case reused DLL samples. |
+| A03 | F02 | Duplicate DLL timestamps are consumed one to one. With one DLL sample removed, exactly one raw sample stays unmatched. |
+| A04 | F03 | Identical duplicates still decode. A dtype conflict is framed but not decoded. A width conflict is not framed, and its bytes stay unknown. The conflicting fields are named. |
+| A05 | F03 | A channel definition with a bad checksum is not a definition. |
+| A06 | F03 | `(S` dtype 1 / width 2 and dtype 3 / width 4 are framed but not decoded. dtype 20 / width 2 decodes. |
+| A07 | F04 | A run that meets every criterion is excluded and disclosed. |
+| A08 | F04 | Repeated records are preserved when any criterion fails:<br>(a) a new sample record follows the run, so all 4 instances are walked;<br>(b) only one full copy, so the run is not excluded;<br>(c) a run that cannot be detected, so every record is walked. |
+| A09 | F05 | Numerical equality is used. +0.0 vs −0.0 is equal but not bit-identical. NaN/NaN, ∞/∞ and a NaN mismatch are all non-finite, not agreement. |
+| A10 | F06 | The recorded state (u16 0, label "4"), record identity and ordinals are kept. The DLL's 4.0 agrees only as the vendor label-as-number interpretation. |
+
+The existing suites are unaffected: `run_tests.py` 52/52,
+`run_timeseries_tests.py` 66/66 and `run_maxxecu_log_tests.py` 34/34.
+
+### 45.4 Revised comparison counts (`verdicts.json` → `comparisonCoverage`)
+
+| | e46-canada | porsche-914 |
+|---|---|---|
+| Raw decoded samples (§44 value) | **498,915** (513,410) | **2,918,857** (2,958,971) |
+| Framed records now not decoded (F03) | 14,495 | 44,062 (40,114 newly; 3,948 as before) |
+| DLL samples | 498,801 | 2,911,742 |
+| Native timestamp and value correspondence: compared / recorded equal / recorded differ | 308,601 / 308,601 / 0 | 1,098,155 / 1,097,636 / 519 |
+| Record-order correspondence, DLL-synthesized times: compared / recorded equal / recorded differ | 190,200 / 190,200 / 0 | 1,553,151 / 1,527,331 / 25,820 |
+| Recorded differences matched in full by a vendor interpretation | 0 | 26,335 (Calculated Gear 515; 0Lambda, 0AFR, 0LmdTmp 25,820) |
+| Recorded differences unexplained | 0 | 4 (Predictive Time, Best Run Diff: D-02) |
+| Unresolved correspondence | 0 | 0 |
+| Secondary (Drop Link Force): one-to-one pairs / equal | — | 260,108 / 258,598 (§44: 260,122 / 258,598) |
+| DLL samples unmatched / raw samples unmatched | 0 / 0 | 328 / 1,788 (§44: 314 / 1,774) |
+| Hypothesized timestamp collisions (Drop Link Force) | — | 14 |
+| Non-finite pairs | 0 | 0 |
+| Raw samples in channels the DLL does not expose | 114 | 5,655 |
+
+**DLL-side reconciliation:** `check_dllSide` is true on both recordings.
+- e46: 308,601 + 190,200 = 498,801.
+- 914: 1,098,155 + 1,553,151 + 260,108 + 328 = 2,911,742.
+
+**Raw-side reconciliation:**
+- e46: 498,801 + 114 = 498,915.
+- 914: 2,651,306 + 260,108 + 1,788 + 5,655 = 2,918,857.
+
+**Supersedes §44.6:**
+- **e46:** recorded-representation equality is 498,801 of 498,801,
+  unchanged.
+- **914:** recorded-representation equality is **2,624,967 of 2,651,306**
+  correspondence-established samples.
+  - 26,335 agree only under a vendor interpretation.
+  - 4 disagree.
+- §44's "2,651,302 exact" counted the vendor interpretations as
+  agreement. Under F06 they are not.
+
+### 45.5 Revised per-channel verdicts (`verdicts.json`)
+
+Only these verdicts changed. Byte accounting, units and semantics are
+unchanged.
+
+| Recording | Channel | Verdict | §44 | Now |
+|---|---|---|---|---|
+| e46 | Master Clk, StrtRec, entries 66–70 (7) | decoding | decoded | **not decoded** (unsupported combination) |
+| 914 | Master Clk, GPS Status, StartRec (3) | decoding | decoded | **not decoded** (unsupported combination) |
+| 914 | Calculated Gear | numerical accuracy | exact under stated rule | **recorded values differ; agreement only under vendor interpretation** (label as number) |
+| 914 | 0Lambda, 0AFR, 0LmdTmp | numerical accuracy | exact under stated rule | **recorded values differ; agreement only under vendor interpretation** (compact-set rotation) |
+| 914 | Drop Link Force | numerical accuracy | partial 258,598 / 260,122 | **partial, secondary only:** 258,598 / 260,108; 1,788 raw and 328 DLL unmatched |
+| both | 6 (e46) and 13 (914) batch or compact channels | class | "native sample agreement (values)" | **record-order correspondence; DLL-synthesized in-record times** (values exact) |
+
+**Summary of the numerical-accuracy verdicts:**
+- **e46:** exact 51; exact under conversion 2; no independent reference 19.
+- **914:**
+  - exact 103;
+  - exact under conversion 2;
+  - recorded values differ, vendor interpretation only, 4;
+  - partial (secondary) 1;
+  - disagree 2;
+  - not comparable 38;
+  - no independent reference 31.
+
+**Summary of the decoding verdicts:**
+- **e46:** decoded 55, not decoded 7, no records 10.
+- **914:** decoded 124, not decoded 6, no records 51.
+
+### 45.6 F04 — the 914 repeated run
+
+**File structure:** header and definitions, then data records, then a
+byte-periodic run (64 KiB period), then a 134-byte closing trailer of
+metadata containers to the end of the file.
+
+**Evidence that the run holds no legitimate new samples:**
+1. **No new samples.** A two-period window of the run decodes 13,442
+   samples. Every one of them, as a (channel, timestamp, value) triple,
+   duplicates a sample already decoded before the run (0 new).
+   - Each copy replays timestamps 1,355,055–1,358,366 ms: the final 3.3 s
+     of the session.
+   - 1,358,366 ms is the latest timestamp in the recording. It equals the
+     DLL's session end (origin 38,655 ms + 1,319.711 s).
+2. **The vendor inventory excludes it.** The run has 1,615 full copies.
+   Of the 112 DLL-exposed channels with samples in the run:
+   - for 111, the DLL's sample count equals the raw count **with the run
+     excluded**;
+   - for none does it equal the count with the run included;
+   - the remaining one is Drop Link Force, whose counts differ either way
+     (D-01).
+3. **Structure.**
+   - The excluded region starts at a record boundary (offset 28,511,478).
+   - Only valid metadata containers follow it, to the end of the file.
+
+**Source-bound rule (`repeat_decision`).** A byte-periodic run is
+excluded only if all four criteria hold:
+- at least 2 full copies;
+- only structurally valid containers follow the run, to the end of the
+  file;
+- the excluded region starts directly after a record or container;
+- the run adds no new (channel, timestamp, value) sample.
+
+Otherwise it is walked as ordinary records. Repetition alone never
+excludes data, and the rule needs no vendor reference at run time.
+
+**Disclosure.** `account.json` → `accounting.repeatedRun` records each
+criterion, the decision, and the samples per copy by channel.
+
+**Tests:** A07 shows the rule excluding a qualifying run. A08 shows it
+preserving the run in three failing cases.
+
+### 45.7 Final proposed adapter representation and coverage contract (E3.4-B; design only)
+
+**Binding decisions (reviewer, 2026-12-09):**
+- a standalone, unregistered `build_dataset()` using its own validated
+  byte reader;
+- no Garage changes;
+- native record timestamps, with source-record identity and in-record
+  ordinal;
+- no synthesized timestamps presented as native;
+- all recorded GPS positions preserved locally (A.9);
+- raw disputed values preserved, with no unproven sentinel substitution;
+- framed-but-undecoded records retained in coverage;
+- the 4-byte unknown span accepted as a documented limitation;
+- the DLL-derived extra lap kept distinguishable from recorded LAP
+  events;
+- vendor display units probable, not verified;
+- G-01 to G-06 referred to Garage's owner.
+
+**Representation per native channel, using the existing contract**
+(`adef/core/timeseries.py`):
+- **Value channel:** the samples TSV (timestamp, value) in stored order.
+  - Timestamps are exact `int` milliseconds on the logger clock.
+  - Duplicate timestamps are written as found. The writer never sorts or
+    deduplicates.
+  - Values use the recorded representation: binary16 and float32 as
+    `float`; int16, int32, uint8 and the u16 state as `int`.
+  - Metadata: `timestampUnit "ms"`, `timestampBasis "relative"`,
+    `derivation "recorded"`, `clockIdentity` from `clock_identity()`, and
+    `unit` only as the probable vendor display unit.
+- **Recorded companions,** written only where the information is not
+  already implied:
+  - `<channel>#record`: `int` source-record byte offset;
+  - `<channel>#ordinal`: `int` in-record ordinal;
+  - `<channel>#label`: `string` ASCII label, for 8-byte states.
+
+  Each companion has exactly the parent's rows and timestamps, in the
+  same order. All three are `derivation "recorded"`.
+- **Vendor interpretations** are not published as recorded data:
+  - the DLL's label-as-number reading;
+  - its compact-set rotation;
+  - its synthesized in-record times;
+  - its resampled GPS channels.
+
+  If ever wanted, they may be published only as separately named
+  `derivation "calculated"` channels.
+- **GPS:** raw int32 fields at native fix timestamps. ECEF ×0.01 is a
+  stated, demonstrated conversion carried in metadata. No geodetic
+  conversion at source level.
+- **Laps:** recorded LAP events only. The DLL's extra lap is not
+  recorded, so it is not published as recorded.
+- **Disputed values** (D-02) are published as recorded (int32 −12,290).
+  No sentinel substitution.
+
+**Coverage contract,** with levels in the envelope and no core change:
+
+| Level | Declared | Read | Result |
+|---|---|---|---|
+| `bytes` | file bytes | bytes in recognized spans plus the excluded run (disclosed) | `unknown` = unknown-span bytes (914: 4) |
+| `records` (per channel) | framed records | decoded records | framed-but-undecoded records appear as `unknown`, never dropped |
+| `samples` (source) | none | samples written | `expected` is None, because the channel table's declared-sample field is not established as a denominator; `coverage_warnings()` discloses this |
+| derived | — | — | a separate level; empty unless calculated channels are added |
+
+Excluded-run bytes and samples per copy are recorded in the envelope's
+limitations.
+
+**Contract gap.** The samples file is a strict two-column (timestamp,
+value) TSV.
+- **What is lossless today:** record identity, ordinal and label can be
+  carried losslessly as row-aligned companion channels.
+- **What is missing:** `verify_dataset()` does not verify that a
+  companion's rows align with its parent's. The alignment would rest on
+  adapter tests alone. This is the only part of E3-S02 (integrity
+  verification) not met by the existing core.
+- **Smallest extension** (proposed, not implemented):
+  - an optional channel-metadata key `rowAlignedWith: <channel id>`;
+  - a matching `verify_dataset()` check that the two channels have equal
+    line counts and an identical timestamp column.
+
+  There would be no format-version change and no new value type.
+
+**E3-S01–S08:** as in §44.11, plus:
+- S02 is met fully only with the extension above.
+- S06: disputed values are kept as recorded.
+- S07: the `records` level carries framed-but-undecoded records.
+
+**Test plan additions (§44.11 still applies):**
+- companion row-alignment: positive and negative tests;
+- vendor interpretations are never published as recorded;
+- the `records` coverage level counts undecoded records;
+- `repeat_decision` with positive and negative cases, as A07 and A08.
+
+### 45.8 C01–C06 and R1–R13
+
+**C01–C06:**
+- **C01:** complete and non-overlapping on both recordings.
+  - Records are counted as recognized, decoded or framed-but-not-decoded,
+    with unknown spans kept apart.
+  - The repeated run's exclusion is criterion-bound and disclosed (F04).
+- **C02:** identity, time basis, sample origin and correspondence class
+  are established before agreement (F01).
+  - Comparison is one-to-one (F02).
+  - Agreement means numerical equality, with non-finite values apart
+    (F05).
+  - Vendor interpretations are kept apart from recorded values (F06).
+- **C03:** native integer timestamps are kept with record identity and
+  ordinal. No common grid, and no synthesized time presented as native.
+- **C04:** unchanged. Units are probable; sensor accuracy is not claimed.
+  - The decoding rule is now explicit per (kind, dtype, width).
+- **C05:** unchanged.
+  - The evidence was rescanned. No coordinate value appears in the shared
+    files: §45.9.
+  - §45.6 shows the 914 trailer only as counts and offsets.
+- **C06:** unchanged. The DLL was not rerun.
+
+**R1–R13:** as §44.10, except:
+- R2: amended per C01.
+- R6: amended per F01–F03 and F05–F06.
+- R11: D-02 values are kept as recorded.
+- D-04 (the unknown span) is accepted as a limitation.
+- Everything else is unchanged.
+
+### 45.9 Evidence, limitations and recommendation
+
+**Evidence:**
+- **Regenerated** (git-ignored, under
+  `local/aim-xrk/<car>/e3.4a-evidence/`): `account.json`, `garage.json`,
+  `dll-compare.json`, `verdicts.json`.
+- **Unchanged:** `dll-run.json`, `dll-inspect.json`, `dll/`.
+- **Coordinate scan:** the shared JSON was rescanned against the
+  recordings' full-precision ECEF, latitude, longitude and altitude
+  values. No coordinate value appears.
+
+**Limitations:**
+- §44.12 still applies.
+- Seven (e46) and six (914) channels remain undecoded for lack of
+  independent evidence. They are listed in §45.2.
+- The decoding table rests on the two verified recordings only.
+
+**Recommendation: ready for E3.4-B authorization**, once the reviewer
+decides one thing:
+- **Option (a):** accept row-aligned companion channels under the
+  existing contract, with alignment verified by adapter tests only; or
+- **Option (b):** authorize the small `rowAlignedWith` verification
+  extension in §45.7 as part of E3.4-B.
+
+All other F01–F06 items are closed in the tool and tests.
+
+Stopped at the independent review gate. There is no adapter, no change
+to `adef/`, and no commit, push or tag.
+
+## 46. E3.4-A acceptance; E3.4-B production adapter (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+§44 and §45 are unchanged. This section records the E3.4-A acceptance
+and the E3.4-B authorization, corrects §45's description of the
+repeated-run rule (§46.2), and reports the E3.4-B engineering results.
+Where it revises a number in §44 or §45, the number here supersedes it.
+
+### 46.1 Acceptance and authorization
+
+- **E3.4-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (independent review,
+  2026-12-09).
+  - The reviewer retrieved §45, inspected the updated validation tool,
+    verified both Python file hashes and ran the ten focused synthetic
+    tests independently: 10/10 passed.
+  - F01–F06 are accepted. F04 is subject to the binding source-specific
+    restriction in §46.2.
+- **Round-2 decision on row alignment:**
+  - The companion-channel architecture is accepted in principle.
+  - E3.4-B includes a minimal, manufacturer-independent `rowAlignedWith`
+    verification, rather than relying on adapter tests alone.
+  - The check covers:
+    - the referenced channel exists;
+    - identical sample counts;
+    - exact row-by-row timestamp agreement;
+    - identical clock identity;
+    - rejection of invalid, self- and circular references;
+    - backward compatibility.
+  - The two-column TSV format is kept.
+  - The documentation must state that structural alignment cannot detect
+    a permutation of values among rows that share a timestamp.
+- **E3.4-B production implementation is AUTHORIZED**, from baseline
+  `d5d62eb81d21572336c2f29208307aece5176856`. E3.4-C is not authorized.
+  The binding instructions are:
+  - a standalone, unregistered `build_dataset(path, dataset_root)` in
+    `adef/adapters/aim_xrk_adapter.py`;
+  - reuse of the validated byte reader and the existing time-series
+    infrastructure, without needless duplication between tool and
+    adapter;
+  - no AiM DLL, RaceStudio 3 or third-party dependency;
+  - the source-specific repeated-run restriction (§46.2);
+  - native-sample preservation with row-aligned companions;
+  - the minimal core extension (§46.4);
+  - full regression and real-data reconciliation;
+  - the two existing recordings remain the acceptance corpus. Additional
+    recordings, including holdouts, may be collected for E3.4-C, but no
+    new decoding rules are developed in this phase.
+
+### 46.2 Correction to §45.6: the repeated-run rule is source-specific
+
+§45.6 called the four-criterion rule "source-bound" and said it "needs no
+vendor reference at run time". As implemented in tool 0.2.0, though, the
+rule applied to **any** recording in which a byte-periodic run was
+detected. In another recording, identical records that a logger
+legitimately wrote twice could meet all four criteria and be dropped.
+§45.6's description over-generalized the rule; §45 itself is not
+rewritten.
+
+**Corrected rule** (`aim_xrk_reader.read()`, used by both the tool and the
+adapter):
+
+- **The approved source.** Exclusion applies only to source sha256
+  `b50764ff2dd5fc7fbc4fe0766cc6acfdad4572e1bd33f413dc5a33dc5b446b5f` (the
+  914 recording). Before excluding anything, the reader checks two things:
+  - that the run it locates reproduces every established boundary:
+
+    | Boundary | Established value |
+    |---|---|
+    | periodic from | 28,445,942 |
+    | end | 134,352,118 |
+    | excluded start | 28,511,478 |
+    | full copies | 1,615 |
+    | trailer | 134 bytes |
+
+  - that all four structural criteria of §45.6 hold.
+- **If the approved source does not reproduce.** The run is not excluded
+  and the report says so. The adapter then **refuses** the source rather
+  than publish records it knows to be duplicated (fail closed).
+- **Every other source.** A detected run is preserved: all of its records
+  are walked and published. The run is reported as an observation, with
+  the former criteria evaluated for disclosure only
+  (`criteriaWouldHaveHeld`). Nothing is excluded automatically.
+- **Tests:**
+  - A07: an approved source whose boundaries reproduce is excluded.
+  - A07b: an approved source whose boundaries do not reproduce is
+    preserved and flagged.
+  - A11: a run that meets every criterion, in an unapproved source, is
+    preserved. This is the required negative test.
+  - S09: the same three cases through the adapter. The non-reproducing
+    approved source is refused, and nothing is staged.
+
+On the 914 recording, the established boundaries and all criteria are
+reproduced, so the exclusion is unchanged from §45.6.
+
+### 46.3 What was built
+
+| File | Status | Content |
+|---|---|---|
+| `adef/adapters/aim_xrk_reader.py` | new | The shared byte reader. Code is moved verbatim from tool 0.2.0 and changed only where marked E3.4-B: `read()` with the source restriction; the lossless guard (§46.7); GPS and LAP record offsets; B-01 (§46.6). |
+| `adef/adapters/aim_xrk_adapter.py` | new | `aim-xrk-shim` 0.1.0: `extract()` and `build_dataset()`. Unregistered. |
+| `adef/adapters/aim_xrk_validated_sources.json` | new | The sha256-bound provenance of the two verified recordings: per-channel verdicts, probable vendor display units, and GPS field and lap agreement counts. Generated by `tools/aim_xrk_validation.py provenance` from the accepted evidence. |
+| `adef/core/timeseries.py` | changed (+122 lines) | Optional `rowAlignedWith` (§46.4). |
+| `tools/aim_xrk_validation.py` | 0.3.0 | Imports the reader instead of holding its own copy. New `provenance` and `reconcile` subcommands. `compare_dll()` accepts a pre-built walk. |
+| `tests/run_timeseries_tests.py` | +13 tests | RA-01 to RA-12, including RA-09b. |
+| `tests/run_aim_xrk_validation_tests.py` | +2 tests | A07 revised for the restriction; A07b and A11 added. |
+| `tests/run_aim_xrk_adapter_tests.py` | new | 17 synthetic tests (S01–S17) and 11 real-data tests (R01–R06, per recording). |
+
+Unchanged: Garage (clean at pin `c10fcb1`), AEL, DSSS, the registry,
+`adef/adapters/__init__.py`, every other adapter, E3.3 and the DLL harness.
+
+**Duplication and independence.** There is now one decoding
+implementation. Agreement between the tool and the adapter is therefore
+not independent evidence, and none is claimed. Independent validation
+comes from three references that do not share the reader's code:
+- **The vendor DLL dumps.** They are reused, not rerun.
+- **The pinned Garage parser.**
+- **`reconcile`'s byte re-read.** It reads every published sample again,
+  straight from the source bytes at its published record offset and
+  ordinal. It uses its own minimal decoder and its own GRP parser; it
+  does not walk the file.
+
+### 46.4 Core extension: `rowAlignedWith`
+
+**Optional metadata.** A channel's envelope metadata may carry
+`rowAlignedWith: <channel id>`.
+- `validate_channel_metadata()` checks the shape: a non-empty string, an
+  int, or None.
+- `verify_dataset()` then fails the **child** channel with one of these
+  codes:
+  - `rowAlignmentInvalidReference`;
+  - `rowAlignmentSelfReference`;
+  - `rowAlignmentUnknownParent`;
+  - `rowAlignmentCycle` (chains such as A→B→C are allowed);
+  - `rowAlignmentClockMismatch`;
+  - `rowAlignmentCountMismatch`;
+  - `rowAlignmentTimestampMismatch`: the timestamp type differs, or any
+    record's serialized timestamp field differs, compared row by row;
+  - `rowAlignmentNotVerifiable`: either file failed its structural scan.
+    Alignment is then never assumed.
+- A failed channel makes `allOk` false. The existing finalization path
+  therefore refuses publication, and the previous generation stays
+  current (S05).
+
+**Compatibility:**
+- A channel without the key is not checked.
+- The TSV format and its format version are unchanged.
+- Manifest-only verification is unchanged (RA-12).
+- All 66 earlier time-series tests and 34 MaxxECU tests pass unmodified.
+- Both E3.3 datasets already published under `local/` verify `allOk`
+  under the extended verifier (61 channels each).
+- The core contains no format or manufacturer vocabulary (T3; S16).
+
+**Documented limitation** (docstring, and pinned by RA-11): matching
+counts and timestamps cannot detect a permutation of values among rows
+that share one timestamp. That remains the writing adapter's
+responsibility. For AiM it is covered by R02's per-sample byte re-read.
+
+### 46.5 Adapter representation (as built)
+
+| Channel id | Type | Content |
+|---|---|---|
+| `<index>` | int or float | Each source channel's stored values, in stored order, at native u32-ms record timestamps. Duplicates and backward steps are kept. |
+| `<index>#record` | int | The source-record byte offset. For a compact set, the offset of its set-opening record. |
+| `<index>#ordinal` | int | The in-record or in-set ordinal. Only for channels with `(M` or `(c` records. |
+| `<index>#label` | string | The ASCII label of an 8-byte state. |
+| `gps/f01` … `gps/f13` | int | Raw int32 fix fields at the fix's field-0 time. `f02`–`f13` are row-aligned with `f01`. |
+| `gps#record` | int | The byte offset of the fix container. |
+| `lap/number`, `lap/durationMs`, `lap/field0`, `lap/field8`, `lap/field12`, `lap#record` | int | Recorded LAP records only, at the lap-end time. |
+
+**All channels:**
+- `derivation "recorded"`;
+- one clock, `clockIdentity` `<sha256>:logger-ms`, in ms, relative;
+- int timestamps;
+- every companion has `rowAlignedWith` its parent.
+
+**Per value channel, the metadata adds:**
+- record kinds, dtype and width;
+- the decoding rule and definition status;
+- the declared period and declared-sample fields, stated as metadata only;
+- batch records, framed-not-decoded records and lossy values refused;
+- the probable vendor display unit;
+- the five accepted verdicts for the two verified sources, or "not
+  independently validated" for any other source.
+
+**Envelope items:**
+- `undecoded/<index>` items (provenance `unknown`) list channels that
+  have framed records but no publishable value.
+- `metadata/<TAG>@<offset>` items carry session text. Circuit, session
+  type, date and time are kept as text. Person-identifying tags are given
+  as length only.
+- The envelope content also carries the byte accounting (including the
+  repeated-run report) and the definitions report.
+- A channel that has a definition but no records is published as an
+  empty channel:
+  - e46: 55 decoded + 10 empty = 65 published;
+  - 914: 124 decoded + 51 empty = 175 published.
+
+**Not published:**
+- the vendor's label-as-number reading;
+- compact-set rotation;
+- synthesized in-record times;
+- resampled GPS;
+- the session-end lap.
+
+### 46.6 Finding B-01 (found by the E3.4-B reconciliation; corrected)
+
+**Defect.** The reader kept a single compact-set timestamp shared by all
+channels. When another channel opened a set between a channel's opening
+record and its continuation record, the continuation values took the
+other channel's set timestamp. Each value's record offset and ordinal
+were per channel and correct. Its timestamp therefore disagreed with the
+record its own `#record` points to.
+
+**Found by** R02's byte re-read. On the 914, channel 123 (Drop Link
+Force): 20,450 of 261,896 published timestamps differed from their
+set-opening record's timestamp, while every value was equal. No other
+channel was affected: e46 has no compact records, and every other 914
+compact channel re-read exactly before the fix.
+
+**Fix.** The set timestamp is kept per channel, like the set identity and
+ordinal. No new combination is decoded and no rule is added. Test S04.
+
+**Effect on channel 123:**
+
+| Measure | Before | After |
+|---|---|---|
+| Backward steps | 4,546 | 0 |
+| Duplicate timestamps | 186,373 | 196,598 |
+| Distinct intervals | 79 | 29 |
+| Most common positive interval | 20 ms | 20 ms (63,984 occurrences) |
+| Gaps over twice the median | 381 | 21 |
+
+- **Unchanged:** sample count, values, record offsets and ordinals.
+- **The rotation interpretation is unchanged**, because it takes each set's
+  time from its first value: 258,598 of 260,108; 1,788 raw and 328 DLL
+  samples unmatched; 14 collisions.
+- **Comparison coverage and every verdict are unchanged.**
+- **Only the secondary timestamp-aligned row moves:**
+
+  | Measure | Before | After |
+  |---|---|---|
+  | Compared | 65,868 | 65,052 |
+  | Exact | 10,942 | 10,794 |
+  | DLL unmatched | 194,568 | 195,384 |
+  | Raw unmatched | 196,028 | 196,844 |
+
+**Superseded:** §44's and §45's interval statistics for channel 123. D-01
+remains open as a vendor-timing question.
+
+### 46.7 Lossless guard
+
+A value is decoded only if the published value, after the same
+serialization round trip, re-encodes to exactly the stored bytes.
+- A float NaN whose payload would be lost is refused (S07).
+- A state label is refused unless it is printable ASCII that re-encodes,
+  NUL-padded, to the stored six bytes (S07).
+- A refused value leaves its record framed-not-decoded, and it is
+  counted.
+
+On both real recordings, no value is refused (`lossyValuesRefused` = 0 on
+every channel).
+
+### 46.8 Validation results
+
+**Regression: 205/205** (the baseline of 162 plus 43 new tests).
+
+| Suite | Result |
+|---|---|
+| `run_tests.py` | 52/52 |
+| `run_timeseries_tests.py` | 79/79 (66 + 13 RA) |
+| `run_maxxecu_log_tests.py` | 34/34 |
+| `run_aim_xrk_validation_tests.py` | 12/12 (10 + 2) |
+| `run_aim_xrk_adapter_tests.py` | 28/28 (17 synthetic + 11 real; 0 skipped) |
+
+**Published datasets** (git-ignored `local/aim-xrk/<car>/e3.4b-dataset/`):
+
+| | e46-canada | porsche-914 |
+|---|---|---|
+| Generation | `7b64225e81b22582` | `dad7046af24dc820` |
+| Verification `allOk`; published | yes; yes | yes; yes |
+| Channels (source / companion) | 157 (83 / 74) | 475 (193 / 282) |
+| Companions: record / ordinal / label | 67 / 6 / 1 | 177 / 56 / 49 |
+| Channels with `rowAlignedWith` | 90 | 298 |
+| Source samples (= values + GPS fields + LAP fields) | 704,995 (= 498,915 + 206,050 + 30) | 3,346,655 (= 2,918,857 + 427,778 + 20) |
+| Companion samples | 711,657 | 5,395,564 |
+| Coverage `bytes` (expected / extracted / unknown) | 4,145,574 / 4,145,574 / 0 | 134,352,252 / 134,352,248 / 4 |
+| Coverage `containers` | 16,035 / 15,958 / 77 | 34,080 / 33,129 / 951 |
+| Coverage `records` | 141,686 / 127,191 / 14,495 | 1,723,720 / 1,679,658 / 44,062 |
+| Coverage `sourceChannels` | 72 / 65 / 7 | 181 / 175 / 6 |
+| Extraction status | partial | partial |
+| Build time | 4 s | 26 s |
+
+The `bytes` level counts the excluded run's verified copies as accounted
+for (914: 105,840,640 bytes). This is disclosed in the warnings and in
+`byteAccounting.repeatedRun`. Excluded records are not counted in the
+`records` level.
+
+**Reconciliation** (`tools/aim_xrk_validation.py reconcile`, evidence
+`reconcile.json`):
+
+| Check | e46-canada | porsche-914 |
+|---|---|---|
+| Value samples re-read from source bytes: timestamp, value, re-encoding to stored bytes | 498,915 / 498,915, all three | 2,918,857 / 2,918,857, all three |
+| Labels re-read | 6,686 / 6,686 | 105,354 / 105,354 |
+| Channels exact | 65 / 65 | 175 / 175 |
+| GPS fixes (all 13 fields + time) / LAP records exact | 15,850 / 6 | 32,906 / 4 |
+| Per-channel count and sequence sha256 = current tool evidence | 72 / 72 | 181 / 181 |
+| Same, against the accepted E3.4-A evidence | 72 / 72 | 180 / 181 (channel 123: B-01, timestamps only) |
+| Accepted DLL comparison re-run on published values: rows identical to accepted | 53 / 53 | 149 / 150 (channel 123's secondary row, B-01) |
+| Comparison coverage and all channel verdicts identical to accepted | yes; 72 / 72 | yes; 181 / 181 |
+| Source unchanged | yes | yes |
+
+**Comparison classes on the published data.** These are the accepted
+§45.4 values, reproduced unchanged from the published values:
+
+| Class | e46-canada | porsche-914 |
+|---|---|---|
+| Native timestamp and value: compared / recorded equal / differ | 308,601 / 308,601 / 0 | 1,098,155 / 1,097,636 / 519 |
+| Record order with DLL-synthesized times: compared / equal / differ | 190,200 / 190,200 / 0 | 1,553,151 / 1,527,331 / 25,820 |
+| Recorded differences matched in full by a vendor interpretation | 0 | 26,335 |
+| Disagreements not explained | 0 | 4 (D-02) |
+| Secondary (Drop Link Force): pairs / equal | — | 260,108 / 258,598 |
+| Unmatched: DLL / raw | 0 / 0 | 328 / 1,788 |
+| Raw samples in channels the DLL does not expose | 114 | 5,655 |
+| Framed records not decoded | 14,495 | 44,062 |
+
+**Other checks:**
+- **Deterministic publication:** S12 (synthetic) and R06 (e46) give
+  byte-identical channel files and manifest, and the same content hash.
+- **Source integrity:** sha256 is unchanged before and after every build
+  and tool run.
+- **Privacy:**
+  - S11 and R05 find no source filename or path in any generation file.
+  - Person-identifying session text is given as length only.
+  - The coordinate scan finds no GPS coordinate value in any shareable
+    file: the tool evidence, `reconcile*.json`, both envelopes and
+    manifests, and the provenance table. The scan matched full-precision
+    ECEF, latitude, longitude and altitude, and raw centimetres.
+
+### 46.9 E3-S01–S08
+
+| Safeguard | Verification |
+|---|---|
+| S01 dataset generation integrity | A generation is staged complete, then the pointer moves through `finalize_generation()` only. Refused sources stage nothing (S09c, S15). |
+| S02 comprehensive integrity verification | `verify_dataset()` with `rowAlignedWith` (RA-01–RA-12). `allOk` on both recordings. Byte accounting is complete on both. |
+| S03 publication safety | A failed alignment keeps the previous generation current (S05). |
+| S04 clock identity | One `logger-ms` clock identity per source. Alignment requires equal clock identity (RA-08). |
+| S05 GPS preservation | Every fix, all 13 raw fields, full precision, local only (R02, R04, S13). No geodetic conversion. Absent from shared outputs (S13; scan in §46.8). |
+| S06 sample validity | Values are exact and re-encode to the stored bytes (R02). No sentinel substitution (S10). Lossy values are refused (S07). Order and duplicates are kept (S02). |
+| S07 coverage correctness | Levels: bytes, containers, records, sourceChannels, channels, sourceSamples, companionSamples, samples. Framed-but-undecoded records are `unknown` (S06, S17). There is no sample denominator. |
+| S08 integrated testing | The adapter tests publish through the real core path, and the real-data tests reconcile against source bytes and accepted evidence. |
+
+### 46.10 Disposition of the binding review decisions
+
+| Decision | Disposition |
+|---|---|
+| Standalone, unregistered `build_dataset()` with its own validated reader | Done (S16). |
+| No Garage modification | Done. Garage is not used by the adapter and is clean at its pin. |
+| Native record timestamps, record identity, in-record ordinal | Done: `#record`, `#ordinal` (R02). |
+| No synthesized timestamp presented as native | Done (S03). None is published at all. |
+| Recorded GPS preserved locally (A.9) | Done (S13, R02). |
+| Raw disputed values; no unproven sentinel | Done (S10). D-02 values are published as −12,290. |
+| Framed-but-undecoded records retained in coverage | Done (`records` level; `undecoded/<index>` items). |
+| 4-byte unknown span accepted as a limitation | Done. Reported in the `bytes` level and in the warnings. |
+| DLL-derived lap kept apart from recorded LAP events | Done. Only recorded LAP records are published. |
+| Vendor units probable, not verified | Done (`unitStatus`). |
+| G-01 to G-06 referred to Garage's owner | Unchanged; still referred. |
+| Recorded vs vendor representations (F06) | Done. Vendor interpretations are not published (S14). |
+| Companion row alignment via minimal core `rowAlignedWith` | Done (§46.4). |
+| Permutation limitation documented | Done: core docstring and RA-11. |
+| F04 restricted to the verified source, in tool and adapter | Done (§46.2). |
+| No core manufacturer logic; TSV unchanged | Done. |
+| Two recordings remain the corpus; no new decoding rules | Done. B-01 corrects a timestamp-attribution defect; it decodes nothing new. |
+
+### 46.11 Coverage and limitations
+
+- The limitations of §44.12 and §45.9 still apply. The acceptance corpus
+  is two recordings from two cars. There is no claim of general XRK
+  compatibility.
+- **Undecoded channels.** Seven (e46) and six (914) source channels have
+  framed records but no evidence-backed rule. They are counted and not
+  published:
+  - e46: indices 0, 65–70;
+  - 914: indices 0, 16–19, 179.
+- **Unknown bytes.** 914: one 4-byte span (D-04).
+- **Units.** Units exist only for the two verified sources and are
+  probable. Any other source carries no unit and no validation claim.
+- **One reader.** The tool and the adapter share one reader, so their
+  agreement is not independent. Independence rests on the DLL dumps,
+  Garage and the byte re-read (§46.3).
+- **Alignment check.** Row alignment cannot detect a permutation of
+  values among rows that share a timestamp (§46.4).
+- **Open items.** D-01 (vendor timing for irregular compact sets), D-02
+  (sentinel status) and D-03 (width-38 records) remain open.
+- **Provenance table.** It is static data bound to two sha256 values. A
+  change to the accepted evidence would need it regenerated with the
+  `provenance` subcommand.
+
+### 46.12 Review package and recommendation
+
+**Review package.** Drive `reviews/E3.4-B/` holds:
+- the implementation files;
+- the core and test diffs;
+- the five suites' output;
+- the evidence (tool evidence, `reconcile.json`,
+  `reconcile-vs-e3.4a.json`, both envelopes and manifests);
+- this section and the status-document diff;
+- a SHA-256 manifest.
+
+It contains no recording, channel sample file, GPS value, vendor binary or
+DLL dump.
+
+**Recommendation:** E3.4-B is ready for independent review. It is
+submitted for independent review, not accepted. E3.4-C has not begun.
+Nothing is committed, pushed or tagged.
+
+## 47. E3.4-B amendments F01–F05 — reviewer disposition AMEND answered (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+§44–§46 are unchanged. Where this section revises a number or a
+statement in §46, this section supersedes it.
+
+### 47.1 Review disposition
+
+The independent review of E3.4-B (§46) returned **AMEND before E3.4-C
+authorization**.
+- The reviewer inspected §46, the adapter, the shared reader, the tool,
+  the adapter tests and the core diff.
+- Five independently calculated file hashes matched the package
+  manifest.
+- **Accepted in principle:** the production architecture, the
+  `rowAlignedWith` design, the B-01 correction and the source-specific
+  repeated-run policy. They are not redesigned here.
+- **Required:** five targeted corrections, F01–F05, then republication,
+  regenerated evidence and §47.
+
+### 47.2 Corrections
+
+| Finding | Defect | Correction | Tests |
+|---|---|---|---|
+| **F01** Published values and units | The vendor display unit was assigned to every recorded value, even where the vendor display value is a scaled form of the stored number. For example, stored millivolts were labelled `V`. | The canonical `unit` is now the unit of the **published (stored) number** (§47.3). The vendor display unit, the demonstrated conversion, the confidence and the basis are separate fields: `vendorDisplayUnit`, `vendorConversion`, `unitConfidence`, `unitBasis`, and `storedUnit` (= `unit`). Where the stored unit is not established, `unit` is null. Recorded values are unchanged. | S18, R07 |
+| **F02** Undecoded channel metadata | `undecoded/<index>` items carried only the index, a count and a reason. The tool's byte re-read substituted width 0 for an unknown group-member width (`widths.get(q) or 0`). | The items now keep the name (sanitized), dtype, width (null, with a note, when conflicting definitions declare different widths), definition status, definition offsets, stream group, framed-not-decoded records by kind, their total, and decoded samples (0). The re-read reads a group member only when every preceding member's width is known. Otherwise it reports the member `unverifiable` (`unverifiableMemberWidthUnknown`) and reads nothing at a guessed offset. | S19 (mixed-width group: float32, undecodable 2-byte, float32; and the same with the width withheld) |
+| **F03** Compact-set integrity | Any flag other than 0 was treated as a continuation. An opening too short for its timestamp left the channel's previous set open, so a following continuation reused a stale timestamp. The first half of an 8-byte state was counted as decoded before its second half existed. A state never completed was not accounted for. | Only flags 0 (open) and 1 (continue) are accepted. A record with any other flag, or a malformed opening, **closes** the channel's set. A continuation is decoded only if its channel has an open set whose every record so far decoded. An 8-byte state is decoded, and both its records counted, only when both halves are present. Each rejection is counted by reason in `byteAccounting.compactSetIntegrity`: `unestablishedFlag`, `malformedOpening`, `orphanedContinuation`, `continuationOfUndecodedSet`, `valueNotDecodable`, `bodyNotWholeValues`, `interruptedState`, `stateOpeningNotHalfState`, `stateContinuationWithoutOpening`, `stateContinuationNotHalfState`, `stateNotDecodable`, `incompleteStateAtEnd`, `noChannelDefinition`. Each rejected record stays framed-not-decoded in coverage. B-01's per-channel timestamp is preserved (S04). The re-read's own continuation scan also accepts flag 1 only. | S20 (all cases in one recording, exact counts), S04 |
+| **F04** Approved-source refusal | When no periodic run was detected at all, `read()` reported nothing, so the approved 914 recording would have been published with no exclusion. | `read()` now reports a source approved for exclusion with **no** detected run as `approved`, not excluded, with `establishedBoundariesReproduced` false. The adapter refuses it, as it already refused a located run whose boundaries differ. Unapproved sources are unchanged: repeated records are preserved. | S21 (synthetic, refused, nothing staged; the same bytes unapproved publish); R08 (the real 914 with run detection disabled: refused, nothing staged) |
+| **F05** Reconciliation scope | The re-read checked values at the published offsets only. It did not check that references were unique, in source order, or complete within their records, and §46 did not separate what it proves from what rests on the shared reader. | New checks, per channel: source references (record offset, ordinal) unique; every offset a record of one of the channel's published kinds; ordinals non-negative; published order equal to source byte order; every referenced record complete, meaning its ordinals are exactly 0..n−1 with n counted from the record itself; and full re-encoding of every label to the stored six bytes. A channel is `exact`, `unverifiable` or `mismatch`. The scope is stated in §47.4 and travels in every reconciliation output (`completeness`). | S22 (duplicated reference, a value omitted from a batch, an invalid offset, a negative ordinal); R02 |
+
+### 47.3 The unit rule (F01)
+
+`_units()` in the adapter uses provenance facts that the tool now records
+per channel (`recordedValueComparison` and `compactSetRotationComparison`:
+compared, exact, conversion; schema `aim-xrk-validated-sources/2`).
+
+| Condition | Canonical `unit` |
+|---|---|
+| Source not verified | unknown |
+| Vendor unit missing, blank or `#` | unknown |
+| No recorded value compared | unknown |
+| Recorded values equal the vendor display on **every** compared pair under identity, at their recorded pairing or under the vendor's compact-set rotation (a re-pairing that changes no value) | the vendor unit, *probable* |
+| Every compared pair equals the vendor display under an exact ×0.001 scaling, and the vendor unit is one of V, A, W, s, m, g | the milli-unit (e.g. `mV`), *probable*, basis stated as derived |
+| Any other scaling, or agreement on fewer than all pairs | unknown; vendor unit and conversion kept |
+
+Effect on the published datasets. Values are unchanged in every case.
+
+| | e46-canada | porsche-914 |
+|---|---|---|
+| Channels with a canonical unit | 47 | 82 |
+| `V` → `mV` | 2 (External Voltage, VBatt) | 2 (External Voltage, VBatt) |
+| Vendor `#` → unknown | 6 | 46 |
+| Vendor blank → unknown | 0 | 11 |
+| Real vendor unit → unknown | 0 | 11 |
+
+On the 914, the 11 real vendor units that became unknown are:
+- Drop Link Force (`kgf`): recorded values equal the vendor display on
+  only 10,794 of 65,052 compared pairs, and on 258,598 of 260,108 under
+  the rotation interpretation (D-01). That is not all pairs.
+- 10 channels with no samples, so no value was ever compared.
+
+### 47.4 What the reconciliation establishes, and what it does not (F05)
+
+| Established independently (own decoder, own GRP parser, no use of the shared walker) | Rests on the shared reader | Corroborated by the vendor reference |
+|---|---|---|
+| Every published value, native timestamp and label, re-read from the source bytes and re-encoded to the stored bytes | Which records exist: that no record of a channel was missed altogether rests on the reader's complete byte accounting and record framing, not on the re-read | Per-channel sample counts against the DLL's own inventory, where the DLL exposes the channel |
+| Source references unique, valid and in source order | The count of framed-but-undecoded records | |
+| Every referenced record complete | The repeated-run exclusion boundaries (checked against the established ones) | |
+| GPS fixes and LAP records field by field | | |
+
+Agreement at the published offsets is therefore **not** presented as
+independent proof of complete extraction. It proves the published
+samples, and the completeness of every record they reference.
+
+### 47.5 Validation
+
+**Regression: 214/214** (the 205 baseline plus 9 new tests).
+
+| Suite | Result |
+|---|---|
+| `run_tests.py` | 52/52 |
+| `run_timeseries_tests.py` | 79/79 |
+| `run_maxxecu_log_tests.py` | 34/34 |
+| `run_aim_xrk_validation_tests.py` | 12/12 (unchanged; the amended reader passes the accepted tool tests unmodified) |
+| `run_aim_xrk_adapter_tests.py` | 37/37 (S01–S22; real-data R01–R05 and R07 per recording, R06 now on both recordings, R08; 0 skipped) |
+
+**Republished datasets** (`aim-xrk-shim` 0.2.0; the previous generations
+are kept beside them):
+
+| | e46-canada | porsche-914 |
+|---|---|---|
+| Generation | `d813c26c7dff6125` | `8c3e4dfd3126550d` |
+| Content hash | `fcc190de5aeac4ab` (identical across two republications) | `3b61f64d242ff525` |
+| Verification `allOk`; published | yes; yes | yes; yes |
+| Channel sample files byte-identical to §46 | 157 / 157 | 475 / 475 |
+| Coverage identical to §46 | yes | yes |
+| `compactSetIntegrity` | empty: no record rejected | empty: no record rejected |
+| Undecoded items now carry width / dtype | 7 (indices 0, 65–70) | 6 (0, 16–19, 179; widths 4, 38, 38, 38, 4, 2) |
+
+Because no compact record in either recording hits an F03 rule, the
+recorded values, native timestamps, source identities, ordinals, labels
+and GPS fields are exactly as accepted. No reproduced defect required a
+data correction in this round.
+
+**Tool evidence** regenerated with tool 0.4.0
+(`local/aim-xrk/<car>/e3.4b-r2-evidence/`). It reuses the existing DLL
+dumps: no DLL execution and no RaceStudio export. Against §46's evidence,
+`garage`, `dll-compare` and `verdicts` are identical. `account` differs
+only in its tool version and the new, empty `compactSetIntegrity`.
+
+**Reconciliation:**
+
+| Check | e46-canada | porsche-914 |
+|---|---|---|
+| Channels exact / unverifiable / mismatch | 65 / 0 / 0 | 175 / 0 / 0 |
+| Samples re-read = values in referenced records | 498,915 = 498,915 | 2,918,857 = 2,918,857 |
+| Labels fully re-encoded | 6,686 | 105,354 |
+| GPS fixes / LAP records exact | 15,850 / 6 | 32,906 / 4 |
+| Duplicate references, out-of-order rows, invalid offsets, negative ordinals, broken ordinal sequences, omissions | 0 | 0 |
+| Equal to current evidence: channels; DLL rows | 72 / 72; 53 / 53 | 181 / 181; 150 / 150 |
+| Equal to accepted E3.4-A evidence: channels; DLL rows | 72 / 72; 53 / 53 | 180 / 181; 149 / 150 (channel 123: B-01, timestamps only) |
+| Comparison coverage and all verdicts identical to accepted | yes | yes |
+| Source unchanged | yes | yes |
+
+**B-01** remains corrected:
+- 914 channel 123 has 0 backward timestamp steps.
+- Its sample file is byte-identical to §46.
+- S04 passes.
+
+**Other checks:**
+- **Deterministic publication** on both recordings: R06 checks the
+  channel files, manifest and content hash.
+- **Backward compatibility:** unchanged core and TSV format; all
+  time-series and MaxxECU tests pass.
+- **Garage** is clean at its pin `c10fcb1`.
+- **Privacy:** the coordinate scan of every shareable file (tool evidence,
+  reconciliations, both envelopes and manifests, provenance) finds no
+  GPS coordinate value.
+- **E3-S01–S08:** as §46.9. In addition:
+  - S01/S03 cover F04 refusal staging nothing (S21, R08);
+  - S06 covers F03, where incomplete values are not decoded;
+  - S07 covers F02 and F03 coverage accounting.
+
+### 47.6 Changes
+
+| File | Change |
+|---|---|
+| `adef/adapters/aim_xrk_reader.py` | F03 compact-set integrity; F04 approved source with no run |
+| `adef/adapters/aim_xrk_adapter.py` | Version 0.2.0. F01 `_units()` and separate unit fields; F02 undecoded-item metadata; units disclosure |
+| `adef/adapters/aim_xrk_validated_sources.json` | Schema /2, with per-channel comparison facts. Regenerated from the r2 evidence. |
+| `tools/aim_xrk_validation.py` | Version 0.4.0. F05 re-read with the `COMPLETENESS` statement; F02 width handling; F03 continuation scan; provenance comparison facts; F04 guard |
+| `tests/run_aim_xrk_adapter_tests.py` | Adds S18–S22, R07 and R08; extends R02 and R06 |
+
+Unchanged: the core, the other suites, Garage, AEL, DSSS, and the
+registry. No decoding rule is added: DECODE_SUPPORT is unchanged.
+
+### 47.7 Remaining limitations
+
+- §46.11 still applies: two recordings; undecoded channels; the 4-byte
+  unknown span; one shared reader; the permutation limitation; D-01,
+  D-02 and D-03 open.
+- **Units** are probable at best, and only for the two verified
+  recordings.
+- **The milli-prefix rule** covers six base units and exact ×0.001
+  scalings only. No other prefix is inferred.
+- **Record-level completeness** rests on the shared reader's byte
+  accounting (§47.4).
+- **The F03 rules** are exercised only synthetically: neither recording
+  contains a rejected compact record.
+
+### 47.8 Recommendation
+
+F01–F05 are corrected and tested. Both datasets are republished and
+reconciled. E3.4-B is ready for independent re-review. It is submitted
+for independent review, not accepted. Nothing is committed, pushed or
+tagged. E3.4-C has not begun.
+
+## 48. E3.4-C — expanded validation and final engineering (2026-12-09, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+§44–§47 are unchanged. This section records the E3.4-A and E3.4-B
+acceptance and the E3.4-C authorization, then reports phases C1 (baseline),
+C2 (engineering) and C3 (holdouts) and the final regression.
+
+### 48.1 Acceptance and authorization
+
+- **E3.4-A and E3.4-B are ACCEPTED WITH DOCUMENTED LIMITATIONS**
+  (independent review, 2026-12-09).
+- **E3.4-C is AUTHORIZED** (2026-12-09), with its binding conditions
+  recorded in GOVERNANCE.md §B.
+- **Baseline**, hashed before any change (14 files, local
+  `local/aim-xrk/e3.4c/baseline/BASELINE-SHA256.txt`, with copies):
+  - adapter 0.2.0 `69f386be…`; reader `3119a52e…`; provenance
+    `51012790…`;
+  - core `timeseries.py` `6dde9208…`; tool 0.4.0 `07daeecd…`;
+  - **214/214** tests (52 + 79 + 34 + 12 + 37); git HEAD `d5d62eb`.
+
+### 48.2 Corpus
+
+- **Frozen by SHA-256** before engineering
+  (`local/aim-xrk/e3.4c/CORPUS-MANIFEST.json`, schema
+  `adef-e3.4c-corpus/1`).
+- **Roles:** V01–V12 working; H1–H3 holdouts.
+- **Holdout isolation:**
+  - other recordings from the holdout logger units are excluded from
+    development use;
+  - holdout bytes were first read after the freeze (§48.6).
+- **No substitution** was made. V02 is classified as real-world track data
+  from its native metadata (RaceStudio "Generic testing" at Mosport), not
+  from its folder name.
+- **Copies:** each recording was copied into the git-ignored corpus folder
+  and verified by SHA-256. The originals were not modified. Integrity was
+  checked before and after every pipeline run (`frozenMatchBefore`,
+  `unchangedAfterAllSteps`), and holds for all 15 recordings in every
+  phase.
+
+| ID | SHA-256 | ID | SHA-256 |
+|---|---|---|---|
+| V01 | `962652511cb4ed2b…` | V09 | `f924d8ec9b3e0335…` |
+| V02 | `6cbed3c9920bc1b8…` | V10 | `e4fa3e29ef2d7ad0…` |
+| V03 | `12bc821778a8b5f1…` | V11 | `9dfd89d5513a8ad5…` |
+| V04 | `966367dd944bde77…` | V12 | `1966648d0940cf05…` |
+| V05 | `fdf97de9026b9d5a…` | H1 | `7035d2504b2da9e6…` |
+| V06 | `a38c41a5793d8b6e…` | H2 | `7b9809fa83a3ea85…` |
+| V07 | `f28d1e45edb517f7…` | H3 | `b2196d8e70c0d047…` |
+| V08 | `50aed913903628c9…` | | |
+
+The full hashes are in the manifest and the review package.
+
+### 48.3 Method
+
+- **Driver:** a standalone pipeline per recording,
+  `tools/aim_xrk_corpus_eval.py` 0.1.0 (new; not part of `adef/`).
+- **Steps,** each with source integrity before and after:
+  1. byte accounting (`account`);
+  2. the pinned Garage parser (`c10fcb1`, read-only);
+  3. the vendor DLL under the accepted controls (§44.3): offline,
+     AppContainer, child with 0 capabilities, non-packaged parent;
+  4. the DLL comparison;
+  5. the five verdicts;
+  6. adapter publication with wall time and peak working set;
+  7. reconciliation of every published sample against the source bytes.
+- **DLL reuse:** for working recordings in C2, the C1 DLL dumps of the same
+  frozen bytes are reused rather than re-executed. The holdouts got fresh
+  DLL runs in C3.
+- **Tool:** `tools/aim_xrk_dll_reference.py` 0.2.0 only adds the corpus
+  identities to its sha allow-list.
+- **Logger identity:**
+  - the logger serial (SRC u32) is pseudonymized in shared output, with
+    one map across phases (working `WL01–WL12`, holdout `HL01–HL03`);
+  - the map is local only;
+  - firmware is not reliably identifiable from the recordings and is not
+    claimed;
+  - header ECU strings are preserved as recorded. One is a user-entered
+    label containing a personal name (V05): it is withheld from shared
+    output, and the adapter does not publish it.
+- **Labels:** native recorded values are kept apart from vendor
+  interpretations throughout. A channel with no independent reference is
+  labelled so and never counted as validated.
+
+### 48.4 C1 — baseline (adapter 0.2.0, unmodified)
+
+The results are retained in `local/aim-xrk/e3.4c/C1/`
+(`C1-RETAINED-SHA256.txt`, 1,884 files).
+
+**Common to all twelve recordings:**
+- published with `allOk`;
+- source unchanged;
+- byte accounting complete;
+- 0 container checksum failures;
+- no repeated tail;
+- empty `compactSetIntegrity`;
+- laps reproduced exactly where the DLL reports them.
+
+| Finding | Recording(s) | Disposition |
+|---|---|---|
+| **T-01** reconcile crashed: 4 GPS fix time fields have the top bit set. The adapter publishes them as u32 (its stated type), but the tool's re-read repacked them as int32. | V03 | Tool defect, corrected in C2. The recorded fields are preserved; they are an observation (non-monotonic fix times), not a reader defect. |
+| **T-02** the DLL reports lap 1 at 0 s while laps 2..n start 1 ms before the raw start, so the lap-1 origin rule left every channel unresolved. | V11 | Tool correction in C2 (consensus origin, disclosed). |
+| **T-03** the DLL shows ASCII gear states as digit → number, R → −1, N → 0, other → stored code. Label-as-number explained only part of it. | V01, V02 | Tool correction in C2 (separate vendor key; disclosure only). |
+| Unknown spans of two classes: a leading fragment ending `)` after a header closer (24 / 6 / 7 B), and a truncated final record before the trailer (9 / 38 B). | V01, V02, V03; V04, V11 | Preserved as unknown bytes; no rule. This is the same class as the 914's D-04. |
+| Six varying unsupported combinations, plus kind-specific gaps `(G` 20/2, `(G` 4/2, `(M` 6/4, `(G` 1/2. | various | C2 rule study (§48.5). |
+| The DLL reports one lap more than the LAP blocks: the final partial lap has no `<hLAP`. | V04, V11 | Reported; recorded laps are exact. |
+
+### 48.5 C2 — engineering
+
+**Decoding rules.** `DECODE_SUPPORT` in the shared reader gained three
+(kind, dtype, width) entries. Each one reuses an encoding already
+established for the same dtype and width in another record kind. Each is
+supported by the DLL on every compared pair of every channel it decodes in
+the working corpus. Evidence is in
+`local/aim-xrk/e3.4c/C2/rules/Vxx.json`, produced by
+`tools/aim_xrk_rule_evidence.py`, which patches the rule table only in its
+own process.
+
+| Rule | Encoding | Evidence (working corpus) |
+|---|---|---|
+| `(G` 20/2 | binary16 | V07 8/8, V10 11/11, V08 15/17, V11 9/11 channels exact on every pair. The other 4 are exact on every finite pair. They differ only where the stored half is −inf (`0xFC00`), which the DLL shows as 0. |
+| `(G` 4/2 | int16 | V07 1/1, V10 3/3, V11 5/5, V08 3/4 exposed channels exact. V08 BRAKE_SWITCH stores the constant `0xCFFF` (−12,289), which the DLL shows as 0. |
+| `(M` 6/4 | float32 | V03 2/2 and V11 4/4 channels exact on 176,240 + 123,712 samples. |
+
+**Not adopted** (the evidence is insufficient or contradicts a rule):
+
+| Combination | Reason |
+|---|---|
+| `(S` 1/2 | 940,968 records over 15 recordings. Exposed by the DLL once (V03 backup camera), 0/21 exact. |
+| `(G` 1/2 | One channel on one working recording (V11 STEER_ANG2, exact incl. negatives) is not enough. |
+| `(G` 11/2 | Stored `0xCFFE` shown as −10; signedness not established. |
+| `(G` 13/1 | V02 only; not exposed by the DLL. |
+| `(S` 3/4 and `(S` 0/4 (Master Clk) | Not exposed by the DLL. |
+| 26/12, 27/12 | Definitions only, no records. |
+
+No rule is inferred from width. Rules are kind-specific: `(S` 4/2 and
+`(M` 4/2 stay undecoded.
+
+**Sentinel codes (D-02, extended).** The stored codes are:
+- binary16 −inf;
+- int16 `0xCFFF` and `0xCFFE`;
+- int32 −12,290 (914).
+
+They recur on several loggers, and the DLL substitutes 0 or −10 for them.
+They are published **as recorded**: no status flag is synthesized and no
+substitution is made. Their meaning (no data, or ECU not responding) is not
+established.
+
+**Tool `aim_xrk_validation.py` 0.5.0:**
+- **T-01:** `published_walk` restores the u32-published GPS time to the
+  recorded int32.
+- **T-02:** if the DLL starts of laps 2..n all give one origin that differs
+  from the lap-1 start, that origin is used and disclosed (`originRule`,
+  `lap1StartMs`, `lapsInConsensus`). Otherwise the output is unchanged.
+- **T-03:** adds `vendorInterpretationGearLabel`. It is produced only when
+  label-as-number is not exact.
+- **Provenance:** `provenance` labels E3.4-C sources with their corpus
+  ID, corpus and evidence section.
+- **Unchanged outputs:** the dll-compare output on e46 and the 914 is
+  identical to the accepted r2 evidence.
+
+**D-01 (compact-set timing),** tested on V03, which comes from the same
+logger family as the 914:
+- **Single-value sets** (17 binary16 + 1 int16 channels):
+  - every DLL sample sits at the native record timestamp, values exact;
+  - 34 raw samples of FLRotor have no DLL sample. 19 of them are the
+    second of two records sharing a timestamp (the DLL keeps one).
+- **Two-value sets** (Right_Lambda / AFR / LmdTmp, period field 100 ms,
+  sets about every 200 ms):
+  - the DLL places half its samples at the record time and half at record
+    time + 100 ms (the period field);
+  - values are exact on all 16,466 pairs under the accepted rotate-left
+    interpretation.
+- **Disposition:** consistent with the 914. The adapter keeps every value
+  at its record's native timestamp with its `#ordinal`. No in-set time
+  is synthesized and nothing is reordered. The vendor's +period placement
+  stays a disclosed interpretation.
+
+**Repeated tail.** V03 shows no repeated run. The 914's exclusion stays
+bound to its SHA-256, and no generalized rule is introduced.
+
+**Units and semantics:**
+- `adef/adapters/aim_xrk_validated_sources.json` now holds 14
+  sha-bound sources, regenerated with `provenance` from the C2 evidence.
+  The two acceptance entries are byte-identical to E3.4-B's.
+- Every other source still carries no unit and no validation claim.
+- Stored units, vendor display units and conversions stay separate.
+- **Configuration files:** the five RaceStudio `.zconfig` archives
+  (zip) were read read-only. Their channel tables do not match V05's
+  channel set (they are 2021 Solo 2 DL configurations; V05 is 2023), so
+  they give no unit evidence for any corpus recording.
+- **Track headers** are preserved as recorded, even where they are
+  imprecise.
+
+**Adapter `aim-xrk-shim` 0.3.0:**
+- the version is bumped;
+- the provenance wording is generalized beyond the "acceptance corpus";
+- there is no change to publication logic.
+
+**C1 → C2 on V01–V12:**
+- every channel published in C1 is byte-identical in C2:
+  1,726 channel and companion files, 0 changed, 0 removed;
+- decoded records rose on 5 recordings (+129,260): V03 +88,120, V07
+  +5,570, V08 +1,140, V10 +3,502, V11 +30,928;
+- every verdict change has an identified cause: the new rules, T-02 or
+  T-03.
+
+**Tests:** 5 new (219 total).
+
+| Test | Case |
+|---|---|
+| S23 | positive: three rules exact; −inf and `0xCFFF` published as recorded |
+| S24 | negative: `(G` 11/2, `(G` 1/2, `(G` 13/1, `(S` 4/2, `(M` 4/2, `(S` 1/2, `(S` 3/4, `(S` 0/4 stay undecoded; a following group member is still exact |
+| S25 | T-01 GPS top-bit time |
+| A12 | T-02 consensus and no-consensus |
+| A13 | T-03 view, plus its absence when label-as-number is exact |
+
+**No core change** was needed: `adef/core/` is byte-identical to the
+baseline.
+
+### 48.6 C3 — holdouts
+
+**Freeze:** 16 implementation and test files frozen and hashed at
+2026-12-10T01:46:18Z (`local/aim-xrk/e3.4c/C3/FROZEN-IMPLEMENTATION-SHA256.txt`,
+with copies). The hashes were re-verified before the holdouts and again at
+the end, with 0 mismatches. H1–H3 were then copied and verified for the
+first time and evaluated once with the same pipeline.
+
+| | H1 | H2 | H3 |
+|---|---|---|---|
+| Byte accounting | complete, 0 unknown | complete, 0 unknown | complete, 0 unknown |
+| Records decoded / discovered | 370,330 / 401,530 | 163,135 / 185,763 | 77,403 / 184,391 |
+| Re-read exact | 33/33 ch., 1,541,278 samples | 20/20, 610,660 | 33/33, 415,291 |
+| DLL native compared / disagree | 702,232 / 679 (all label-as-number) | 2,210 / 0 | 170,151 / 171 |
+| DLL record-order compared / disagree | 685,710 / 0 | 331,500 / 0 | 35,090 / 0 |
+| Laps raw / DLL, exact | 15/15, yes | 11/11, yes | 5/5, yes |
+| DLL run | ok, 0 capabilities | ok, 0 capabilities | ok, 0 capabilities |
+
+**H3 discrepancies,** all of classes already established in C2:
+- **int16 sentinel:** H_RPM, H_REV_LIMITER and H_LIMP_MODE store
+  `0xCFFF` in 64, 64 and 43 samples (171 in total), which the DLL shows
+  as 0. Every other pair is exact.
+- **binary16 sentinel:** five `(G` 20/2 channels store −inf in 64 rows
+  each (320 non-finite pairs), which the DLL shows as 0.
+- **H_BATT_VOLT:** exact under the ×0.001 display conversion on every
+  finite pair.
+- **IMU batches:** 194,004 raw and 208,004 DLL unmatched samples, all in
+  the six IMU `(M` batch channels (the DLL spreads in-batch times:
+  "secondary") and in the undecoded `(G` 1/2 channel.
+- **Undecoded records:** `(S` 1/2 (78,911), `(S` 0/4 (14,038) and
+  `(G` 1/2 (14,039).
+
+**Outcome:** no holdout exposed a defect requiring an implementation
+change, and nothing was tuned. On H3, a logger family absent from
+development, the C2 rules `(G` 20/2 and `(G` 4/2 were exact on every
+finite, non-sentinel pair. H3's DLL exposure of `(G` 1/2 was not used to
+adopt that rule.
+
+### 48.7 Per-recording validation matrix (final implementation)
+
+"Explained" counts the disagreements fully accounted for by an accepted
+vendor interpretation (label-as-number, gear label or compact-set
+rotation). The remaining disagreements are the sentinel substitutions:
+- V08: 1,140 `0xCFFF`;
+- H3: 171 `0xCFFF`.
+
+Non-finite (−inf) pairs are counted apart: V03 28,260, V08 2,280, V11
+30,927, H3 320.
+
+| ID | Logger | ECU | Bytes acct. (unknown B) | Records decoded / discovered (C1→final) | Ch. decoded / not decoded | Re-read exact (samples) | GPS exact | DLL native compared / disagree (explained) | Laps raw/DLL, exact | Build s / peak MB |
+|---|---|---|---|---|---|---|---|---|---|---|
+| V01 | WL01 | BMW CLARE_009 | complete (24) | 1447767→1,447,767 / 1,513,898 | 145 / 38 | 166/166 (3,067,051) | 43572/43572 | 3,065,441 / 18,221 (18,221) | 12/12, yes | 21.7 / 975 |
+| V02 | WL02 | BMW M4_GT4_V2 | complete (6) | 2698548→2,698,548 / 2,849,887 | 154 / 38 | 165/165 (6,127,698) | 36037/36037 | 6,125,558 / 21,844 (21,844) | 21/21, yes | 39.1 / 1,807 |
+| V03 | WL03 | YELLOWCOG PilotMux CAN IR | complete (7) | 2225971→2,314,091 / 3,019,013 | 78 / 20 | 90/90 (5,853,477) | 14100/14100 | 830,257 / 32,192 (32,192) | 14/14, yes | 42.8 / 2,067 |
+| V04 | WL04 | MAZDA CAN_J68C | complete (9) | 323887→323,887 / 347,906 | 41 / 2 | 59/59 (927,432) | 11637/11637 | 363,444 / 0 (0) | 6/7, yes | 6.9 / 330 |
+| V05 | WL05 | user-entered label (withheld: contains a personal name) | complete (0) | 241649→241,649 / 257,266 | 44 / 2 | 48/48 (712,199) | 19056/19056 | 292,288 / 372 (372) | 8/8, yes | 5.8 / 274 |
+| V06 | WL06 | — | complete (0) | 136626→136,626 / 155,579 | 15 / 2 | 20/20 (511,494) | 9255/9255 | 1,850 / 0 (0) | 9/9, yes | 3.9 / 215 |
+| V07 | WL07 | — | complete (0) | 172673→178,243 / 245,085 | 18 / 2 | 26/26 (634,983) | 11140/11140 | 189,383 / 0 (0) | 16/16, yes | 4.7 / 249 |
+| V08 | WL08 | — | complete (0) | 4371→5,511 / 12,128 | 35 / 10 | 46/46 (44,100) | 570/570 | 24,750 / 1,749 (609) | 2/2, yes | 1.1 / 50 |
+| V09 | WL09 | GM C7_STINGRAY | complete (0) | 430174→430,174 / 465,726 | 33 / 2 | 46/46 (686,081) | 43403/43403 | 511,419 / 17,359 (17,359) | 9/9, yes | 5.9 / 325 |
+| V10 | WL10 | SUBARU SSM 1999-2007 | complete (0) | 135897→139,399 / 157,909 | 31 / 2 | 37/37 (570,366) | 22598/22598 | 50,836 / 0 (0) | 7/7, yes | 4.7 / 239 |
+| V11 | WL11 | — | complete (38) | 55845→86,773 / 215,434 | 30 / 7 | 41/41 (1,102,637) | 15403/15403 | 485,058 / 15,713 (15,713) | 11/12, no | 7.6 / 354 |
+| V12 | WL12 | — | complete (0) | 7180→7,180 / 11,456 | 2 / 2 | 10/10 (7,180) | 716/716 | 7,180 / 0 (0) | 1/1, yes | 0.2 / 34 |
+| H1 | HL01 | PORSCHE 991_981_OBDII | complete (0) | —→370,330 / 401,530 | 28 / 2 | 33/33 (1,541,278) | 38092/38092 | 702,232 / 679 (679) | 15/15, yes | 10.7 / 517 |
+| H2 | HL02 | — | complete (0) | —→163,135 / 185,763 | 15 / 2 | 20/20 (610,660) | 27626/27626 | 2,210 / 0 (0) | 11/11, yes | 5.0 / 266 |
+| H3 | HL03 | — | complete (0) | —→77,403 / 184,391 | 22 / 9 | 33/33 (415,291) | 2752/2752 | 170,151 / 171 (0) | 5/5, yes | 3.2 / 175 |
+
+**Common to all 15 recordings:** published with `allOk`; source
+unchanged; 0 checksum failures; no repeated tail; no compact-set record
+rejected; 0 record-order disagreements.
+
+**Remaining undecoded records** (all 15 recordings):
+
+| Rule | Records |
+|---|---|
+| `(S` 1/2 | 940,968 |
+| `(S` 3/4 | 352,179 |
+| `(S` 0/4 | 46,122 |
+| `(G` 1/2 | 44,968 |
+| `(G` 13/1 | 36,036 |
+| `(G` 11/2 | 30,929 |
+
+**Performance** (this machine, single process): the build takes 0.2–43 s,
+and peak working set is 34 MB – 2.0 GB. The largest is V03, 47.6 MB of
+source.
+
+### 48.8 Final regression and revalidation
+
+**Suites: 219/219.**
+
+| Suite | Result |
+|---|---|
+| `run_tests.py` | 52/52 |
+| `run_timeseries_tests.py` | 79/79 |
+| `run_maxxecu_log_tests.py` | 34/34 |
+| `run_aim_xrk_validation_tests.py` | 14/14 |
+| `run_aim_xrk_adapter_tests.py` | 40/40, 0 skipped |
+
+**Acceptance recordings,** republished twice with 0.3.0 into a separate
+root (`local/aim-xrk/e3.4c/acceptance/`):
+
+| | e46-canada | porsche-914 |
+|---|---|---|
+| Channel files byte-identical to accepted r2 | 157/157 | 475/475 |
+| Envelope content vs r2 | only `adapterVersion` differs | only `adapterVersion` differs |
+| Content hash, two republications | identical (`eabfb461…`) | identical (`ac465564…`) |
+| Re-read exact | 65/65 ch., 498,915 samples | 175/175, 2,918,857 |
+| vs accepted E3.4-A evidence | 72/72 | 180/181 (ch. 123: B-01, as accepted) |
+| DLL rows, verdicts, coverage vs accepted | identical | identical |
+
+**Checklist:**
+- **No unexplained change** to accepted values or timestamps.
+- **Source integrity** holds on every run.
+- **Deterministic publication** holds.
+- **Honest coverage:** undecoded records stay `unknown`.
+- **Source references:** uniqueness, order and record completeness hold
+  (0 duplicate references, out-of-order rows or omissions on all 17
+  recordings).
+- **Companion integrity:** row-aligned companions are verified, and
+  `allOk` holds everywhere.
+- **Malformed and unsupported records:** treated as before; new negative
+  tests cover them.
+- **Backward compatibility:** the core, time-series and MaxxECU suites are
+  unchanged and pass.
+- **E3-S01–S08:** as in §46.9. In addition, S06 and S07 cover the new
+  rules (S23, S24), and sentinels are published as recorded (S06).
+- **Boundaries:**
+  - the core remains manufacturer-independent;
+  - the adapter and reader are standard-library-only;
+  - there is no production dependency on Garage, MATLAB, the DLL or
+    RaceStudio;
+  - the adapter is unregistered;
+  - Garage is clean at `c10fcb1`.
+- **Privacy:**
+  - no raw recording, archive path, GPS value, DLL binary or logger serial
+    is in the repository or the review package;
+  - the coordinate and name scan of the package and of the provenance file
+    is clean (§48.10).
+
+**Independence:**
+- The **DLL comparison, Garage and the per-sample byte re-read** are the
+  independent references.
+- **Adapter–tool agreement** rests on the shared reader and is not
+  counted as independent.
+- **Compatibility is claimed only** for the 17 recordings tested, the
+  logger families they represent, and the record kinds they contain.
+
+### 48.9 Limitations
+
+- **Undecoded records:** 1,451,202 across the corpus (§48.7). The largest
+  class is `(S` 1/2, with no reference evidence.
+- **Sentinel meaning** (D-02) is not established; values are published as
+  recorded.
+- **D-03** (width-38 records) remains open; it occurs only in the 914.
+- **Unknown spans:** D-04 and the two span classes in §48.4 are preserved
+  as unknown.
+- **Lap tables:**
+  - the DLL's extra final lap (V04, V11) has no recorded LAP block;
+  - V11's lap-1 start differs from the DLL's origin, which is reported
+    and not adjusted.
+- **IMU batches:** batch-record channels compared only as "secondary"
+  where the DLL spreads in-batch times (V03, V08, V11, H3).
+- **Units** are probable at best, and only for the 14 sha-bound sources.
+- **Firmware** is not identified.
+- **Configuration files** gave no unit evidence (§48.5).
+- **`(G` 1/2:** a single-channel rule was declined. Supporting
+  evidence exists on V11 and on H3, but holdouts are not used for tuning.
+- **The shared reader** is not independent of the tool (§48.8).
+- **Coverage scope:** no claim for XRZ, DRK, GPK, RRK, other loggers or
+  firmware.
+
+### 48.10 Review package and recommendation
+
+**Review package:** `reviews/E3.4-C/` in the owner's Drive, with
+`00_INDEX.md` and `SHA256SUMS.txt`. It contains:
+- this section;
+- the frozen baseline and implementation identities;
+- the corpus identities (no paths);
+- the C1, C2 and C3 summaries (sanitized);
+- the validation matrix;
+- the rule-study and D-01 evidence;
+- the holdout discrepancy tables;
+- the suite logs;
+- the implementation diffs against the baseline.
+
+**Recommendation:** E3.4-C is complete and ready for independent review:
+ChatGPT review, then the Grok audit, then owner authorization. It is
+submitted for independent review, not accepted. Nothing is committed,
+pushed or tagged. The adapter is not registered. The next manufacturer
+milestone has not begun.
+
+## 49. E3.4-C round 2: corrective engineering F01–F12 (2026-12-10, SUBMITTED FOR INDEPENDENT REVIEW, not accepted; F02 at the core design gate)
+
+§48 and earlier sections are unchanged. Where this section corrects a
+statement in §48, the correction is listed in §49.11 and supersedes it.
+
+### 49.1 Disposition received
+
+- **Disposition:** E3.4-C was returned **AMEND BEFORE ACCEPTANCE**. The
+  ChatGPT preliminary review and the Grok audit raised GRO-01 to GRO-12,
+  restated as F01–F12.
+- **Retained:** the three adopted rules (`(G` 20/2 binary16, `(G` 4/2
+  int16, `(M` 6/4 float32).
+- **Out of scope for this round:** unrelated engineering, the six remaining
+  unsupported combinations, REA and Ghidra.
+- **Preserved before any change**
+  (`local/aim-xrk/e3.4c/r2/preserved/`):
+  - the complete round-1 review package (52 files, checksums verified);
+  - the round-1 frozen implementation copies and their hash list;
+  - hashes of 296 round-1 evidence files;
+  - the round-1 provenance file.
+
+### 49.2 Approach and evidence reuse
+
+- **Reused, not re-run:**
+  - every DLL dump (C1 dumps for V01–V12, C3 dumps for H1–H3, E3.4-A dumps
+    for the acceptance recordings);
+  - every Garage result;
+  - byte accounting. The reader is unchanged since the round-1 freeze.
+- **Re-run:** only the comparison, verdicts, publication and
+  reconciliation, with tool 0.6.0 and adapter 0.4.0
+  (`local/aim-xrk/e3.4c/r2/run-r2.sh`, `republish-r2.sh`).
+- **No DLL execution.**
+- **Sources unchanged:** every source was hashed before and after each
+  run, and is unchanged on all 17 recordings.
+
+### 49.3 F02: sample validity, stopped at the core design gate
+
+**Assessment.** The core preserves recorded values, tallies non-finite
+values apart, and verifies row-aligned companions. It has no per-sample
+category for a present, decoded, finite value whose validity is suspected
+or not established. Any present, finite value is tallied `valid` by
+`verify_dataset()`. Mapping a suspected code to `MISSING`, `INVALID` or
+`None` would mislabel a present value.
+
+**The MaxxECU pattern** (recorded channel plus a derived
+`<id>/measurement` with `MISSING` at codes) is sufficient only for
+vendor-*confirmed* codes:
+- it leaves the codes counted `valid` in the recorded channel's core tally;
+- it has no suspected or unknown category;
+- nothing in the core ties the two channels together.
+
+**Conclusion:** a minimal core change is necessary.
+
+**What was delivered for F02:** the proposal
+`F02-SAMPLE-VALIDITY-DESIGN-PROPOSAL.md` in the review package. It covers:
+- the representation: an optional row-aligned string companion
+  `<id>#validity` with the closed vocabulary `unflagged`, `suspected`,
+  `confirmedInvalid` and `unknown`;
+- preservation: recorded values are untouched;
+- core-enforced exclusion from `valueQuality.valid`;
+- verification rules V-01 to V-07;
+- row alignment;
+- backward compatibility: no stored byte of any existing Haltech, MaxxECU
+  or AiM dataset changes;
+- adapter impact;
+- positive and negative acceptance tests;
+- the alternatives rejected.
+
+**Not implemented.** No core file and no AiM validity rule. Until the
+proposal is authorized:
+- AiM sentinel codes stay published as recorded, and are counted `valid`
+  by the core tally;
+- this is disclosed in ARCHITECTURE.md;
+- **E3-S06 remains open and blocks acceptance.**
+
+### 49.4 F01: decoding-evidence quality
+
+**Tool 0.6.0** classes every value comparison by what it can show:
+- varying finite;
+- constant zero;
+- constant nonzero;
+- all non-finite;
+- no comparable pairs.
+
+It also reports, per comparison:
+- the distinct finite (and nonzero) recorded values;
+- every scale under which the agreement also holds;
+- whether the agreement **discriminates** one conversion: one scale, at
+  least 2 distinct finite values, at least one nonzero.
+
+**Correspondence** stays separate:
+- native timestamp;
+- record order;
+- vendor-transformed: compact-set rotation, label-as-number, gear label.
+
+**Re-assessment of the adopted rules.** "Meaningful" means: varying finite
+values, exact on every finite pair, at native or record-order
+correspondence (`rule-evidence-quality.json`).
+
+| Rule | Working channels | Meaningful | Not meaningful | Meaningful pairs | Recordings with meaningful evidence |
+|---|---|---|---|---|---|
+| `(G` 20/2 binary16 | 47 | 34 | 10 constant zero (all 8 of V07, 1 of V08, 1 of V11), 2 all non-finite (V08), 1 constant nonzero (V10) | 360,268 | V08, V10, V11 |
+| `(G` 4/2 int16 | 14 | 9 | 2 constant zero (V07, V11), 2 constant nonzero (V08: the `0xCFFF` sentinel channel and one exact), 1 not exposed (V10) | 136,502 | V08, V10, V11 |
+| `(M` 6/4 float32 | 6 | **1** | 5 constant zero (V03 FRWheelSpeed, all 4 of V11) | 88,120 | **V03 only** |
+
+**Disposition.** All three rules are retained: meaningful evidence supports
+each, as instructed. `(M` 6/4 rests on **one channel of one recording**
+(V03 FLWheelSpeed: 187 distinct values, exact on 88,120 pairs, in record
+order). It reuses the float32 encoding established for dtype 6 in `(S`,
+`(G` and `(c`, and the `(M` batch framing established for dtype 20. That is
+what separates it from `(G` 1/2, which was declined: dtype 1 has no
+established encoding in any kind. **The reviewers may prefer to withdraw
+`(M` 6/4 on evidential grounds; it is flagged here for that decision.**
+
+**Holdouts,** labelled regression only, never used to adopt or tune:
+- `(G` 20/2: 5 of 5 channels meaningful on H3.
+- `(G` 4/2: the 3 H3 channels agree on every pair except the `0xCFFF`
+  rows. Two of them (REV_LIMITER, LIMP_MODE) vary only through the
+  sentinel, so they are effectively constant.
+
+**0xCFFE correction.** It occurs only in `(G` 11/2 records (V11 GEAR),
+which are not decoded. It is never published (§49.11).
+
+### 49.5 F07 and F08: engineering units and their basis
+
+**Defect.** The adapter's unit rule took the vendor unit as the stored unit
+whenever every compared pair was exact under identity. On constant zeros
+every scale is exact, so a stored unit was "established" without evidence.
+The tool's `conversionDemonstrated` had the same defect.
+
+**Correction:**
+- **Provenance** (`aim-xrk-validated-sources/3`) carries, per comparison:
+  - value evidence;
+  - distinct counts;
+  - the scales also exact;
+  - `discriminatesConversion`;
+  - non-finite pairs;
+  - unmatched samples on both sides;
+  - the correspondence class;
+  - the vendor-clock alignment;
+  - the comparison **method** (recorded pairing, or the vendor's
+    compact-set rotation).
+- **Adapter 0.4.0** sets a stored unit only from discriminating agreement.
+  Its `unitBasis` states:
+  - the method: "at native timestamps", "in record order", or "under the
+    vendor's compact-set rotation ... not native timestamp identity";
+  - any lap-consensus alignment;
+  - unmatched samples and excluded non-finite pairs.
+- **The tool** reports `conversionDemonstrated` as "not demonstrated:
+  values ..., agreement holds under scales [...]" where agreement does not
+  discriminate.
+- **Old provenance:** an entry without the 0.6.0 facts is not trusted. It
+  gives no unit.
+
+**Review of all 14 SHA-256-bound sources** (`unit-provenance-changes.json`):
+
+| | Channels |
+|---|---|
+| Channels in provenance | 1,134 |
+| With a stored unit in round 1 | 468 |
+| With a stored unit in round 2 | 387 |
+| Stored unit **withdrawn** | 81 (43 on constant-zero agreement, 38 on a constant nonzero value) |
+| `display = stored` conversion withdrawn, no stored unit before or after | 180 |
+| Stored unit gained | 0 |
+
+**By recording** (stored units withdrawn / all unit-metadata changes):
+
+| Recording | Withdrawn | All changes |
+|---|---|---|
+| e46-canada | 22 (e.g. VehSpd, OilPr, GLat) | 25 |
+| porsche-914 | 18 (e.g. Oil_temp, TPMS pressures and temperatures) | 38 |
+| V01 | 3 | 74 |
+| V02 | 7 | 75 |
+| V03 | 1 | 9 |
+| V04 | 3 | 6 |
+| V05 | 9 | 9 |
+| V07 | 9 | 10 |
+| V08 | 0 | 2 |
+| V09 | 0 | 3 |
+| V10 | 4 | 4 |
+| V11 | 5 | 6 |
+| V06, V12 | 0 | 0 |
+
+**Every change traces to a constant comparison.** These are **metadata
+changes only**. No sample value, timestamp, companion or coverage changes
+(§49.8).
+
+**Conservative choice.** A constant *nonzero* value does discriminate scale
+in principle. A single repeated value is nonetheless treated as
+insufficient evidence for a unit.
+
+**Tests:** S26 (F07) and S27 (F08, a negative test for misleading basis
+text). S18's synthetic facts now model the varying, discriminating values
+its recording holds.
+
+### 49.6 F03: time origin
+
+**Native timestamps.** They are published unchanged, as before. What T-02
+changes is only how the *vendor* clock is placed on the logger clock for
+comparison.
+
+**Changes in tool 0.6.0:**
+- **Two laps minimum.** A lap 2..n consensus needs at least two agreeing
+  laps. A single-lap "consensus" is reported and not adopted.
+- **Alignment basis.** Every compared row carries `vendorClockAlignment`:
+  - lap-1 start (the E3.4-A hypothesis);
+  - lap 2..n consensus (T-02);
+  - none (no usable lap information).
+- **Verdict suffix.** Verdicts under a consensus alignment carry the
+  suffix "(vendor clock aligned by lap 2..n consensus, not by the lap-1
+  start)".
+- **No lap information** no longer raises an error: no vendor time is
+  placed, and nothing is matched.
+
+**A14 (negative tests) shows:**
+
+| Case | Result |
+|---|---|
+| Extra vendor final lap | Ignored; the alignment is unaffected. |
+| One-lap consensus | Rejected. |
+| Wrong lap pairing (vendor dropped a lap) | It produces a consistent but **false** origin (−999 ms). Every channel's own timestamps refute it, so it ends **unresolved**, never native. |
+| No laps | Unresolved. |
+| A 0.4 ms residual offset | Unresolved. |
+| Duplicate recorded timestamps | Native **partial**, with 1 raw sample unmatched. |
+
+**Effect on the corpus.** Only V11 uses the consensus (10 laps). Its 32 rows
+are unchanged, and its verdicts gain the suffix. No other recording's
+comparison changed.
+
+**A defect introduced and caught in this round.** An intermediate edit
+dropped `lapsInConsensus` from the adopted branch. The round-1/round-2
+evidence diff found it, it was corrected, and A14 now asserts it.
+
+### 49.7 F04, F05, F06 and F11: reporting corrections
+
+**F04, D-01 (narrower finding).** V03 shows only how the *vendor* places
+compact-set values:
+- single-value sets sit at the record timestamp;
+- two-value sets sit at the record time and at the record time + the
+  period field, with values exact under the accepted rotation.
+
+This **does not** resolve the physical acquisition timing of Drop Link
+Force (914) or of any compact-set channel. **D-01 stays open.** No
+timestamp is synthesized and nothing is reordered.
+
+**F05, reconciliation.** The scope, kept separate throughout:
+
+| What | Established by |
+|---|---|
+| Independent value reconstruction | The byte re-read decodes every published value, timestamp and label at its referenced offset and ordinal with its own decoder, and re-encodes it to the stored bytes. |
+| Published reference integrity | References are unique, in source order, with valid offsets and non-negative ordinals. Each referenced record is complete (ordinals 0..n−1). |
+| Record framing and discovery | **The shared reader.** That no record of a channel was missed rests on its framing. |
+| Byte accounting | **The shared reader**: every byte in exactly one span. |
+| Completeness dependent on the shared reader | Channel record counts, the framed-but-undecoded counts, and the repeated-run boundaries. |
+| Independent vendor inventory coverage | Where the DLL exposes a channel, its own sample inventory corroborates the count. Where it does not (§48.7, `rawSamplesInChannelsNotExposedByDll`), nothing independent does. |
+
+The byte re-read establishes **publication fidelity at referenced
+records**. It does not independently establish that every record was
+discovered. No second parser was built.
+
+**F06, Garage.** These are existing results (pin `c10fcb1`), not re-run
+(`garage-summary.json`). Totals over the 17 recordings:
+
+| | Channels |
+|---|---|
+| Compared | 1,233 |
+| Corroborated (values and timestamps identical) | 162 |
+| Timestamps differ, values agree | 89 |
+| Values differ, timestamps agree | 48 |
+| Both differ | 383 |
+| Raw only | 188 |
+| Garage only | 148 |
+| Neither has samples | 215 |
+
+| | Samples |
+|---|---|
+| Pairs in both | 11,492,048 |
+| Raw-only pairs | 12,323,617 |
+| Garage-only pairs | 10,155,863 |
+
+**GPS raw fields** are identical, and lap counts equal, on all 17
+recordings.
+
+Garage is an independent implementation, **not an authority**. Its sample
+disagreements are reported as disagreements. Where §44 attributed them,
+the cause is Garage's own time handling and channel interpretation (G-01
+to G-06, referred to Garage's owner). The others are not attributed here.
+Garage corroborates GPS and laps broadly, and channel samples only for the
+162 channels listed.
+
+**F11, coverage categories.** These are reported separately per recording
+in `coverage-categories-r2.json`.
+
+| Category | 17 recordings |
+|---|---|
+| Discovered records | 12,291,244 |
+| Decoded records | 10,774,124 |
+| Undecoded records (framed, not decoded) | 1,517,120 |
+| Unknown byte spans | 0 bytes on every recording |
+| Published value-channel samples | 42,331,379 |
+| Non-finite samples | 61,787 (V03, V08, V11, H3) |
+| Suspected-sentinel rows (candidates) | 1,315 |
+| Vendor samples unmatched | 707,858 |
+| Recorded samples unmatched | 632,070 |
+
+**Suspected-sentinel candidates** are rows where the vendor disagrees on
+exactly the rows holding the recorded code:
+
+| Recording | Channel | Rows |
+|---|---|---|
+| V08 | BRAKE_SWITCH | 1,140 |
+| H3 | H_RPM | 64 |
+| H3 | H_REV_LIMITER | 64 |
+| H3 | H_LIMP_MODE | 43 |
+| porsche-914 | Predictive Time | 2 |
+| porsche-914 | Best Run Diff | 2 |
+
+The 914 rows are D-02.
+
+"Valid measurements" and "unknown validity" cannot be published as core
+categories until F02 is decided, so the tally gives them as "not yet
+representable". Successful decoding is not reported as validity.
+
+### 49.8 Original versus amended datasets
+
+All 17 recordings were republished twice with adapter 0.4.0 and the
+round-2 provenance (`dataset-original-vs-amended.json`). The originals are:
+- the accepted E3.4-B generations, for e46-canada and porsche-914;
+- the round-1 publications, for V01–V12 and H1–H3.
+
+| Check | Result |
+|---|---|
+| Sample files byte-identical to the original (SHA-256 per file, every value, timestamp and `#record` companion) | **2,756 of 2,756** on all 17 recordings; none added or removed |
+| Deterministic: the two publications have identical content hashes and manifests (generation ids are per publication by design) | 17 of 17 |
+| Byte re-read of every published sample against its referenced record (`final-reconcile.json`) | exact on all 17 |
+| Sources unchanged (SHA-256 before and after every run) | 17 of 17 |
+
+**Metadata changes.** These are reported separately from sample changes.
+
+*Acceptance recordings.* Relative to their accepted datasets:
+- e46-canada: 22 stored units withdrawn;
+- porsche-914: 18 stored units withdrawn;
+- none gained;
+- `unitBasis` restated with method and coverage.
+
+*Working recordings.* The round-1 publications predate their provenance
+entries, so the dataset diff mixes two effects:
+- units gained through SHA-256-bound validation;
+- the F07 withdrawals.
+
+The like-for-like F07 measure for them is therefore the provenance audit
+(§49.5).
+
+*Holdouts.* They have no provenance entry, so only the adapter version and
+the content hash change.
+
+### 49.9 F09: holdout status
+
+**Round-1 record.** The C3 identities and results are preserved. They
+remain the record of the *first* frozen implementation's performance on
+H1–H3.
+
+**H1–H3 are no longer independent holdouts** for the amended
+implementation:
+- they were evaluated with it here only as **labelled regression**
+  (`r2/holdout-regression/`);
+- they were not used to adopt or tune anything.
+
+**Historical order.** Current hashes matching the frozen list show that the
+files are the frozen ones now. They do **not** independently establish
+that the freeze preceded the first holdout read. That order rests on this
+session's own records (the freeze timestamp, the copy step's logs and
+`steps.json`), not on an independent witness.
+
+**Proposed replacement holdouts.** There is one recording each from logger
+units never used in development or as holdouts. The e46 acceptance logger
+is excluded. None has been read beyond the archive inventory.
+
+| Proposed | Unit (pseudonym) | ECU bus | Hardware | Channels / laps / GPS fixes | SHA-256 (prefix) |
+|---|---|---|---|---|---|
+| H4 | NL01 | BMW M235i | (blank) | 55 / 21 / 18,370 | `e988513215f12390` |
+| H5 | NL02 | none | (blank) | 23 / 27 / 19,530 | `c4a3355530c647ed` |
+| H6 | NL03 | OBD-II ISO9141-2 | (blank) | 32 / 13 / 12,402 | `b3351ffad39e7ff3` |
+| H7 (alternative) | NL04 | BMW CLARE_009 | WiFi WF121 Rev 01 | 206 / 15 / 17,299 | `66a9c551e715fc4c` |
+
+The inventory does not show whether they contain records of the three
+adopted rules. Establishing that would mean reading them. **Evaluating any
+of them needs owner authorization.**
+
+### 49.10 Regression
+
+**223/223:**
+
+| Suite | Result |
+|---|---|
+| `run_tests.py` | 52/52 |
+| `run_timeseries_tests.py` | 79/79 |
+| `run_maxxecu_log_tests.py` | 34/34 |
+| `run_aim_xrk_validation_tests.py` | 16/16 (A14, A15 new) |
+| `run_aim_xrk_adapter_tests.py` | 42/42 (S26, S27 new); R07 real-data units pass on both acceptance recordings under the corrected rule |
+
+**F10 test coverage:**
+
+| Requirement | Test |
+|---|---|
+| Constant zeros do not establish units | S26 |
+| All-non-finite and empty comparisons do not establish support | A15 |
+| Rotation-based evidence is described accurately | S27 |
+| Ambiguous alignment gets no exact native verdict | A14 |
+| Recorded sentinels remain recoverable | S23 (existing) |
+
+Three tests belong to the F02 core change and are specified in its proposal:
+- suspected values excluded from valid statistics (P1, P3);
+- sentinel-like legitimate values not rejected (P4);
+- the companion verification negatives (N1–N7).
+
+They cannot exist before it.
+
+**Core unchanged:** `adef/core/` is byte-identical to the round-1 frozen implementation (SHA-256 per file).
+
+### 49.11 Corrections to §48
+
+| §48 statement | Correction |
+|---|---|
+| §48.5: `(G` 20/2 "V07 8/8 ..."; `(G` 4/2 "V07 1/1 ..."; `(M` 6/4 "6 of 6 channels exact" | V07's channels are all constant zero: no evidence. `(M` 6/4 has one meaningful channel (§49.4). |
+| §48.5: "int16 `0xCFFF` and `0xCFFE` ... are published as recorded" | `0xCFFE` occurs only in undecoded `(G` 11/2 records and is not published. |
+| §48.5: D-01 "Disposition: consistent with the 914" | A narrower finding about vendor placement on V03 only. D-01 stays open (§49.7). |
+| §48.5: units "available for V01–V12" | 81 stored units rested on constant agreement and are withdrawn (§49.5). |
+| §48.4/§48.5: T-02 rows counted as native timestamp correspondence | Native timestamps under a derived vendor-clock alignment, now stated per row and in the verdict (§49.6). |
+| §48.3: Garage as an independent reference | An independent implementation with limited channel corroboration (§49.7). |
+| §48.8: "uniqueness, order and record completeness hold" | Record completeness is per referenced record. Discovery depends on the shared reader (§49.7). |
+| §48.6: "the hashes were re-verified before the holdouts" | That shows file identity, not an independently established order (§49.9). |
+| §48.7: "Explained" and exact counts | Included constant-zero agreement. The evidence classes of §49.4 now qualify them. |
+
+### 49.12 Privacy and boundaries
+
+- **Boundaries:**
+  - standard-library only;
+  - no production dependency on Garage, MATLAB, the DLL or RaceStudio;
+  - the adapter is unregistered;
+  - Garage is clean at `c10fcb1`;
+  - AEL and DSSS are untouched.
+- **Privacy scan** of the round-2 package and the tracked changes:
+  no logger serial, personal name, archive path or GPS coordinate in the package or the round-2 changes (`PRIVACY-SCAN.md`). Every scanner hit was reviewed: a lap start time (295.384 s) matching a 3-digit serial pattern; lap times matching the decimal-degree pattern; track names in the corpus identities (unchanged from round 1); the words "production" and "various". Home-directory paths in two regression logs are redacted to `<HOME>`.
+- **Pre-existing personal name** (GRO-12). The name at REPORT.md line 2196
+  (§25, the Haltech work) is in an already-committed historical section. It
+  is unchanged, as instructed, and is **flagged for owner disposition
+  before any push**.
+
+### 49.13 Remaining limitations
+
+- **F02 is unimplemented** pending the core decision. E3-S06 is open.
+- **`(M` 6/4** rests on one channel of one recording.
+- **D-01, D-02, D-03 and D-04 remain open.**
+- **Record discovery** depends on the shared reader.
+- **Units** are probable at best, for 387 channels of 14 sources.
+- **H1–H3** are no longer independent. Any fresh holdout needs
+  authorization.
+- **§48.9** otherwise stands.
+
+### 49.14 Recommendation
+
+**Completed and submitted for independent review, not accepted:**
+- F01, F03 and F04–F12;
+- the F02 design proposal, at the core design gate.
+
+**Decisions requested:**
+1. The F02 core change, and its open options.
+2. Whether to retain `(M` 6/4.
+3. Whether to authorize the replacement holdouts.
+4. The historical personal name.
+
+Nothing is committed, pushed or tagged. The adapter is not registered, and
+no other milestone has begun.
+
+## 50. E3.4-C round 2: F02 sample-validity design amendments (2026-12-10, AMENDED PROPOSAL AWAITING FINAL ARCHITECTURE APPROVAL, not implemented)
+
+§48 and §49 are unchanged.
+
+### 50.1 Review outcome
+
+ChatGPT and Grok independently accepted the direction of the §49.3
+proposal: an optional row-aligned validity companion that preserves
+recorded values, the two-column format, manufacturer independence and
+existing datasets. They bound it to eight amendments, V-A01 to V-A08.
+
+### 50.2 Amended proposal
+
+`F02-SAMPLE-VALIDITY-DESIGN-PROPOSAL-v2.md`, in the F02 amendment package,
+adopts all eight amendments.
+
+| Amendment | Adopted as |
+|---|---|
+| V-A01 | `unflagged` asserts no physical accuracy. `valueQuality.valid` is kept, with `validMeaning` and `validityAssessed`. |
+| V-A02 | Option (a): no companion without applicable evidence; `validityAssessed: false`. |
+| V-A03 | Rules carry an id, basis, evidence and disjoint half-open row ranges. The core reconciles counts and attribution and rejects overlaps. Row correctness is left to independent verification. |
+| V-A04 | `measurement_mask()` raises on any length, timestamp, class or precedence inconsistency. |
+| V-A05 | The core does not claim to detect equal-timestamp swaps. AiM verifies each classified row through its existing `#record`/`#ordinal` identity by re-reading the source. No new row-identity architecture. |
+| V-A06 | `channelRole: "validity"` and `validityOf` are authoritative; the `#validity` suffix is a convention only. Unit metadata on a companion is prohibited. |
+| V-A07 | Vocabulary `unflagged`, `suspected`, `confirmedInvalid`, `unassessed`. Row-level `unassessed` is distinct from a channel-level `validityAssessed: false`. |
+| V-A08 | A census reports validity companions apart from measurement channels and samples. Coverage must be identical with and without companions. |
+
+**Revised verification contract:** V-01 to V-12.
+
+**Acceptance-test matrix:** core P1–P10 and N1–N22; AiM A-1 to A-12.
+
+**AiM rule:** suspected codes are bound to source SHA-256 and channel
+identity, with non-vacuous comparison evidence and its coverage. Rows at
+the code that the vendor does not match are `unassessed`.
+
+**Expected first application:**
+- V08 BRAKE_SWITCH: 1,140 rows;
+- porsche-914 D-02: 2 + 2 rows.
+
+### 50.3 Review decisions recorded
+
+- **`(M` 6/4 float32 is retained provisionally.** Its meaningful evidence is
+  one varying channel (V03 FLWheelSpeed) in record-order correspondence.
+- **H1–H3 remain labelled regression.**
+- **H4–H7 are reserved:** not opened, not evaluated.
+- **Historical personal-name redaction** needs separate authorization and
+  is not part of F02.
+
+### 50.4 Status
+
+**Not implemented.** No core, adapter or test file has changed since §49.
+The round-1 and round-2 packages are preserved unchanged.
+
+Nothing is committed, pushed or tagged. The adapter is not registered, and
+no other milestone has begun.
+
+Awaiting final architecture approval.
+
+## 51. E3.4-C F02: per-sample validity implementation (2026-12-10, SUBMITTED FOR INDEPENDENT IMPLEMENTATION REVIEW, not accepted)
+
+§48, §49 and §50 are unchanged.
+
+### 51.1 Authorization and scope
+
+- **Authorization:** the F02 design proposal v2 (§50) was **accepted for
+  implementation**, with V-A01 to V-A08 binding and safeguards S01 to S05
+  added.
+- **Core changes:** confined to `adef/core/timeseries.py`. The envelope,
+  registry, generation protocol and sample-file format are unchanged.
+- **AiM changes:**
+  - adapter `aim-xrk-shim` 0.5.0 (unregistered);
+  - tool `aim_xrk_validation.py` 0.7.0;
+  - provenance schema `aim-xrk-validated-sources/4`.
+- **Evidence reuse:** no DLL execution, no Garage re-run and no new reverse
+  engineering. The existing C1, C3 and E3.4-A dumps were reused.
+- **Preserved:** the round-1 and round-2 packages and evidence, unchanged.
+
+### 51.2 Core implementation
+
+**Additions to `adef/core/timeseries.py`:**
+
+| Name | What it is |
+|---|---|
+| `VALIDITY_CLASSES` | `unflagged`, `suspected`, `confirmedInvalid`, `unassessed` |
+| `VALIDITY_ROLE` | `"validity"` |
+| `VALIDITY_FORBIDDEN_UNIT_KEYS` | unit keys a validity companion may not carry |
+| `measurement_mask()` | eligibility per row; raises on malformed pairing |
+| `value_quality_counts_with_validity()` | the extended tally |
+| `validity_status()` | assessment status and the meaning of "valid" |
+| `validity_rule_ranges()` | builds half-open row ranges for a rule |
+| `_validity_checks()` and `_check_validity_rules()` | V-01 to V-10, called by `verify_dataset()` |
+
+**Changes to `verify_dataset()`:**
+- **Per channel:** `validityAssessed` and `validMeaning` are reported beside
+  `valueQuality`.
+- **Assessed parents:** `valueQuality` gains `suspected`,
+  `confirmedInvalid` and `unassessed`, and `valid` counts unflagged rows
+  only.
+- **Unassessed channels:** their `valueQuality` is byte-for-byte the old
+  five-key dict. This keeps strict compatibility, so existing tests G11 and
+  FINAL07 pass unchanged.
+- **Census:** a validity-specific `census` block (V-12, S05).
+- **Reconciliation scope:** a `validityReconciliation` text (V-A03).
+- **Counts:** the extracted-sample and channel-count reconciliations
+  exclude channels declaring `channelRole: "validity"` (V-A08).
+
+**Single classification function.** `measurement_mask()`, the in-memory
+tally and the streamed tally all use the same `_row_category()`.
+
+**Unchanged:** value-level precedence. `MISSING`, `INVALID`, `None` and
+non-finite values are classified by the value itself, and a flag at such a
+row fails V-07.
+
+### 51.3 Disposition of V-A01 to V-A08 and S01 to S05
+
+| Item | Implemented as | Tests |
+|---|---|---|
+| V-A01 | `unflagged` makes no accuracy claim. `valid` is kept, and `validMeaning` states its meaning (assessed or not). | VA-P1, VA-P7, VA-S02 |
+| V-A02 | Option (a): no companion without evidence. `validityAssessed: false` is reported on every such channel. | VA-P4, VA-P8, A-6 |
+| V-A03 | Rules need an id, basis, evidence and disjoint half-open ranges. The core rejects overlaps, out-of-range or unsorted ranges, wrong row counts and class mismatches, and states its scope. Row correctness is checked by the tool's row-level reconciliation. | VA-N5, VA-N8–N13, VA-P10, A-4 |
+| V-A04 | `measurement_mask()` and the tally raise on length, timestamp, class and precedence faults. The verifier reports V-05 and V-07. | VA-N3, VA-N4, VA-N14–N17, VA-P3 |
+| V-A05 | The core limitation is stated and tested. AiM checks each classified row by source record offset, ordinal and vendor pairing. | A-4, A-7 |
+| V-A06 | `channelRole: "validity"` plus `validityOf` are authoritative. A `#validity` name without the role is an ordinary channel. Unit keys, or an item unit, on a companion fail. | VA-N18–N21 |
+| V-A07 | The closed vocabulary. Row-level `unassessed` is distinct from channel-level "not assessed". | VA-N3, VA-P8, A-10 |
+| V-A08 | Companions are excluded from the coverage reconciliations; inflated coverage fails. The census separates them. | VA-P9, VA-N22, A-8 |
+| S01 | Every malformed input is a structured issue. A companion may not declare its own companion or act as a parent. Self-references are rejected. | VA-S01a–f, all VA-N |
+| S02 | A True mask means eligible, not calibrated. Unassessed status is explicit. | VA-S02, VA-P3 |
+| S03 | Substituted rows are `suspected`, unpaired code rows `unassessed`, non-finite rows keep their value-level category, everything else `unflagged`. Non-vacuous evidence is required, there is no global rule, and the adapter refuses inconsistent evidence. | A-1, A-3, A-9, A-10, A-S03 |
+| S04 | Classes are tied to source identity and vendor pairing, never to value. Equal values with different evidence are told apart. | A-7 |
+| S05 | The census is validity-specific. Existing `#record`, `#ordinal` and `#label` companions are not reclassified, and stay in coverage as before. | VA-P9 |
+
+### 51.4 Verification contract results
+
+Each check names its test or evidence file.
+
+| Contract item | Result |
+|---|---|
+| Recorded values and timestamps unchanged | **Pass.** All 2,756 round-2 sample files across the 17 recordings are byte-identical (`compatibility-determinism.json`). Every published value re-reads exactly from the source (`source-row-reconciliation.json`). |
+| AiM parent sample files byte-identical (17) | **Pass:** 17/17. The only files added are 3 validity companions. |
+| Haltech and MaxxECU stored datasets unchanged | **Pass.** The two stored MaxxECU datasets keep their bytes. Old and new core verification give identical channel results apart from the two additive keys, and identical dataset issues; `allOk` holds under both. No Haltech time-series dataset exists, and the Haltech adapters do not use the time-series core (`run_tests` 52/52). |
+| Backward compatibility | **Pass.** Unassessed channels keep the old five-key `valueQuality`. G11, FINAL07 and the 79 pre-existing time-series tests are unchanged and pass. |
+| Expected content-hash changes | **Pass.** `contentHash` changes on all 17, because `adapterVersion` 0.4.0 → 0.5.0 is in the envelope content. The only other envelope changes are the companions plus the parent `validityChannel`/`validityRules` keys (V08 and 914). Coverage is identical on all 17. |
+| Determinism | **Pass:** 17/17. Two publications give the same `contentHash` and manifest. |
+| Validity separate from extraction coverage | **Pass.** Coverage is identical with and without companions (A-8, all 17), and inflated coverage fails (VA-N22). The census reports companions separately. |
+| E3-S01–S08 | **Pass** (§51.10). |
+| Manufacturer independence | **Pass.** The core has no AiM-specific code, constant or value rule, and the MaxxECU-shaped tests VA-P1–P10 run without AiM. |
+| Source integrity | **Pass.** Each source's SHA-256 is unchanged before and after every publication and reconcile (17/17) and matches the envelope. |
+| Privacy | **Pass** (`PRIVACY-SCAN.md`). |
+
+### 51.5 AiM source-bound rule
+
+**Derivation.** Tool 0.7.0 derives the codes from each source's own
+vendor comparison, with no global value. A code is accepted only when all
+of these hold:
+- **Correspondence:** native or record-order. Secondary correspondence is
+  refused.
+- **Consistency:** every pair at the code disagrees with one vendor value
+  that is 0 or −10 (the vendor's substitution values, §48), and no pair at
+  the code agrees.
+- **Not a conversion:** no known conversion scale maps the code to that
+  value.
+- **Everything else agrees:** any other disagreement refuses the whole
+  channel.
+- **Non-vacuous:** the channel is constant at the code, or agrees exactly
+  on at least two other distinct values.
+- **No vendor interpretation:** none applies to the channel (label, gear,
+  compact-set rotation).
+- **Identity:** each row is bound to its record offset and ordinal, and
+  identities must be unique.
+
+**Provenance.** Schema `aim-xrk-validated-sources/4`; it differs from
+round 2 only in `suspectedCodes` on three channels
+(`diffs/validated_sources-summary.json`).
+
+**Engineering correction made during implementation.** The first
+derivation run left out the approved 0/−10 limit and the
+vendor-interpretation exclusion. It then accepted:
+- V08 External Voltage, a mV→V float32 channel;
+- the gear-label channels V01 NGearAscii, V05 Calculated_Gear and V09
+  ECU_GEAR, where the vendor remaps stored values.
+
+These were found before any publication was used and corrected. The
+corrected cases are now negative tests in A-9: gear remap, label offset,
+scaled, vacuous, inconsistent and secondary correspondence.
+
+**Adapter.** Adapter 0.5.0 publishes `<id>#validity` for a channel only
+when the source's SHA-256 provenance carries codes:
+- substituted rows are classed `suspected`
+  (rule `aim-sentinel-<code>-substituted`);
+- unpaired rows at the code are classed `unassessed` (`...-unmatched`);
+- all other rows are `unflagged`.
+
+Each rule carries its evidence: comparison coverage, unmatched counts and
+non-finite counts. The adapter refuses evidence naming an absent row, a
+row with another value, or one that leaves a code row unaccounted for
+(A-S03).
+
+### 51.6 Per-recording validity counts and source-row reconciliation
+
+**Per-recording validity counts** (re-derived, not hard-coded;
+`evidence/per-recording-validity-counts.json`):
+
+| Recording | Channel | Code (recorded) | Vendor value | suspected | unassessed | unflagged |
+|---|---|---|---|---|---|---|
+| V08 | 31 BRAKE_SWITCH | int16 −12289 (`0xCFFF`) | 0 | 1,140 | 0 | 0 |
+| porsche-914 | 2 Predictive Time | int32 −12,290 (D-02) | 0 | 2 | 0 | 177 |
+| porsche-914 | 3 Best Run Diff | int32 −12,290 (D-02) | 0 | 2 | 0 | 177 |
+
+**The other 14 recordings.** V01–V07 and V09–V12 (11 recordings), H1–H3
+and e46-canada have no companion. Every channel there reports
+`validityAssessed: false`.
+
+**H3.** Its vendor comparison shows H_RPM int16 −12289 → 0 on 64 rows.
+H3 is labelled regression, so the rows are not in provenance and get no
+companion; the reconcile lists them with `sourceBound: false`.
+
+**914 codes.** They are int32 −12,290 in an int32 channel. They are not
+the int16 `0xCFFE` of the undecoded `(G` 11/2 (§49.11), which stays
+unpublished (A-5).
+
+**Source-row reconciliation**
+(`evidence/source-row-reconciliation.json`). `reconcile` re-reads every
+published value from the source and re-runs the vendor pairing on those
+values. It then recomputes each companion row's class from its source
+identity and compares it with the published class.
+
+| Recording | Rows checked | Agree | Disagree | Aggregate counts reconcile |
+|---|---|---|---|---|
+| V08 | 1,140 | 1,140 | 0 | yes |
+| porsche-914 | 358 | 358 | 0 | yes (both companions) |
+
+A single tampered class is caught per row (A-4). A class swap between two
+rows with equal timestamps and equal values but different evidence passes
+the core and is caught by the re-read (A-7, S04).
+
+### 51.7 Compatibility and determinism
+
+See §51.4.
+
+| Item | Result |
+|---|---|
+| Sample files | 2,756 of 2,756 round-2 files byte-identical |
+| Files added | 3 (`31#validity` V08; `2#validity`, `3#validity` 914) |
+| Files removed | 0 |
+| Coverage | Identical on 17/17 |
+| `allOk` | 17/17 |
+| Deterministic | 17/17 |
+| MaxxECU stored datasets | Unchanged; identical verification apart from the additive keys |
+
+### 51.8 Performance and storage
+
+(`evidence/performance-storage.json`)
+
+**Storage.** The companions are 22,800 bytes on V08 (1.32% of its sample
+bytes) and 7,158 bytes on the 914 (0.006%). Nothing is added elsewhere.
+
+**Build time.** Measured on the same machine, two builds each, against
+the reconstructed round-2 adapter:
+
+| Recording | Round 2 | F02 |
+|---|---|---|
+| V08 | 0.81 / 1.00 s | 0.84 / 0.93 s |
+| V06 | 3.75 / 3.75 s | 3.76 / 3.80 s |
+| porsche-914 | 25.90 / 25.92 s | 26.01 / 26.11 s |
+
+The differences are within noise.
+
+**Verification time** over all 17 F02 datasets is 75.1 s with the round-2
+core and 74.7 s with the F02 core.
+
+### 51.9 Regression
+
+Final run, after the last code and provenance change
+(`regression/`):
+
+| Suite | Result | Baseline 223 | New |
+|---|---|---|---|
+| `run_tests.py` | 52/52 | 52 | 0 |
+| `run_timeseries_tests.py` | 136/136 | 79 | 57 (VA-P1–P10, VA-N1–N22, VA-S01a–f, VA-S02) |
+| `run_maxxecu_log_tests.py` | 34/34 | 34 | 0 |
+| `run_aim_xrk_validation_tests.py` | 16/16 | 16 | 0 (tool 0.7.0) |
+| `run_aim_xrk_adapter_tests.py` | 55/55, 0 skipped | 42 | 13 (A-1–A-12, A-S03) |
+| **Total** | **293/293** | 223 | 70 |
+
+The 223 existing tests are unchanged and pass. The evidence run
+(`run-f02.log`) shows:
+- 17 recordings compared from existing dumps;
+- provenance from the 14 bound sources;
+- 17 recordings published twice and reconciled;
+- 0 failures;
+- every source unchanged.
+
+### 51.10 E3-S01 to E3-S08
+
+| Safeguard | Status after F02 |
+|---|---|
+| S01 generation boundary | Unchanged. Companions are written inside the staged generation and verified before publication. |
+| S02 coverage | Unchanged for every existing channel. Validity companions are excluded (V-A08). |
+| S03 native timestamps | Unchanged. Companion timestamps are the parent's, row for row. |
+| S04 clock identity | The companion carries the parent's clock, and a differing clock fails. |
+| S05 refusal | The adapter refuses inconsistent validity evidence. Nothing is written for a refused source. |
+| S06 sample validity | **Implemented by F02**: recorded values preserved, suspected rows excluded from valid statistics, classes distinct. |
+| S07 unknown/undecoded | Unchanged. Undecoded records produce neither samples nor companion rows (A-5). |
+| S08 verification | V-01 to V-12 are part of mandatory verification, so a failure blocks publication. |
+
+### 51.11 Remaining limitations
+
+- **Equal-timestamp swaps:** a class swapped between rows that share a
+  timestamp is not detectable by the core. The AiM re-read detects it
+  wherever the rows' source identity or evidence differs.
+- **Scope of the rules:** suspected codes exist only where this source's
+  own vendor comparison shows the substitution. A sentinel in an unverified
+  recording stays `valid` with `validityAssessed: false`, as approved under
+  V-A02.
+- **Substitution values:** the vendor values (0, −10) are read on the vendor
+  side only. A substitution to another value would not be recognised.
+- **Vendor interpretations:** channels where the vendor applies one (label,
+  gear, compact-set rotation) get no rule, even if a code occurs there.
+- **H3:** its 64 H_RPM candidate rows are a labelled-regression observation
+  only. No rule is derived from them.
+- **Physical meaning:** `suspected` states evidence of substitution, not the
+  physical meaning of the code (D-02 remains open on meaning).
+- **Other items carried:**
+  - D-01 is open;
+  - `(M` 6/4 is retained provisionally;
+  - H4–H7 are reserved and unopened;
+  - the historical personal name is unchanged.
+
+### 51.12 Gate
+
+**Status:** submitted for **independent F02 implementation review**, not
+accepted.
+
+**Not done:**
+- nothing is committed, pushed or tagged;
+- the adapter is not registered;
+- Garage, AEL and DSSS are untouched;
+- H4–H7 are not evaluated;
+- no other milestone has begun.
+
+## 52. E3.4-C F02: final corrective engineering, validity-assessment reporting (2026-12-10, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+§48–§51 are unchanged.
+
+### 52.1 Audit disposition and scope
+
+**Audit result:** the independent F02 implementation audit returned
+**AMEND**.
+
+**Unchanged:** the approved architecture still stands. The audit found
+these satisfactory:
+- the publication path;
+- the source-bound sentinel rules;
+- preservation of recorded values;
+- the separation of validity from coverage.
+
+**Defect:** one verification-reporting defect, in `_validity_checks()` and
+`verify_dataset()`. A **declared** validity assessment was reported as a
+**completed** one.
+
+**Not changed:** the decoding rules, provenance assignments, the
+validity-companion architecture and recorded sample values. No vendor DLL
+or Garage run; the existing corpus evidence was reused.
+
+### 52.2 The defect (counterexamples)
+
+`counterexamples.json` verifies each case with the submitted §51 core and
+with the corrected core.
+
+**Submitted core.**
+- **All 8 failure cases:** the parent reported `validityAssessed: true` and
+  carried a `valueQuality` tally. Wherever the classification walk had not
+  completed, that tally was the unfiltered pre-validity one.
+- **4 of the 8** (invalid class, flag on a non-finite value, timestamp
+  mismatch, row-count mismatch): the parent also stayed **`ok: true`**,
+  because the issue was recorded on the companion only.
+
+`allOk` was false and publication was refused in every case. The defect
+is in what the parent's result claims.
+
+| Counterexample | Submitted parent | Corrected parent |
+|---|---|---|
+| Invalid companion class | ok **true**, assessed **true**, tally | ok false, `failed`, no tally |
+| Flag on a non-finite value | ok **true**, assessed **true**, tally | ok false, `failed`, no tally |
+| Missing companion file | ok false, assessed **true**, tally | ok false, `failed`, no tally |
+| Unreadable companion file | ok false, assessed **true**, tally | ok false, `failed`, no tally |
+| Companion not in dataset | ok false, assessed **true**, tally | ok false, `failed`, no tally |
+| Timestamp mismatch | ok **true**, assessed **true**, tally | ok false, `failed`, no tally |
+| Row-count mismatch | ok **true**, assessed **true**, tally | ok false, `failed`, no tally |
+| Rule reconciliation failed | ok false, assessed **true**, extended tally as `valueQuality` | ok false, `failed`, tally only as `validityDiagnosticTally` |
+| Successful assessment | ok, assessed, extended tally | unchanged, plus `completed` |
+| No declared companion | ok, not assessed, value-level tally | unchanged, plus `notDeclared` |
+
+### 52.3 Correction (`adef/core/timeseries.py` only)
+
+**`_validity_checks()`** now returns these, beside `issues` and `roles`:
+
+| Key | Contents |
+|---|---|
+| `assessed` | Parents that **declare** a companion |
+| `completed` | Parents whose own and companion checks found no issue, every row classified, and the rules reconciled |
+| `quality` | Completed parents only |
+| `diagnostic` | The tally of a parent whose rows classified but whose rules did not reconcile |
+
+**`verify_dataset()`** handles a parent that is declared but not
+completed as follows:
+- **Status:**
+  - it receives `validityAssessmentFailed`, so it is **not ok**;
+  - every structured issue is kept on the channel where it arose.
+- **Reporting:**
+  - `validityAssessed` is `false`, and `validityAssessment` is `"failed"`;
+  - `validMeaning` is `VALID_MEANING_FAILED`;
+  - `valueQuality` is `null`, so no fallback count is presented as
+    assessed.
+- **Tallies kept:**
+  - the value-level tally is kept separately as `valueLevelQuality`;
+  - a rule-reconciliation failure keeps its computed tally only as
+    `validityDiagnosticTally`.
+
+`allOk` is false and publication is refused, as before.
+
+**Outcome values.** Every channel reports `validityAssessment`:
+- `notDeclared`;
+- `completed`;
+- `failed`;
+- `auxiliary`, for a companion itself.
+
+`validityAssessed` is true only for `completed`.
+
+**Unchanged:**
+- the meaning and tally of `notDeclared` channels;
+- `completed` channels;
+- the census;
+- `measurement_mask()`.
+
+**Consistency with `measurement_mask()`.** Every pairing that the mask
+refuses with `ValueError` (invalid class, a flag at a value-level row,
+row-count or timestamp mismatch) is a `failed` parent in verification.
+The mask's eligible count equals `valueQuality.valid` on a completed
+parent (VC-6) and on an undeclared one (VC-7). Rules are not an input to
+the mask; a rule failure is reported by verification only.
+
+**Documentation** (module docstring, `verify_dataset()` docstring,
+ARCHITECTURE.md):
+- validity companions are auxiliary classification channels;
+- summing `valueQuality.valid` over all channels is **not** an
+  engineering measurement census, because it also counts a companion's
+  rows (VC-8);
+- consumers must use `census` and filter on `channelRole`.
+
+### 52.4 Vendor-interpretation test strengthened
+
+**Weakness in the old test.** A-9's label-offset case was refused by an
+earlier derivation condition (not a substitution value). The guard itself
+was therefore never exercised.
+
+**Change.** The guard moved unchanged into
+`tools/aim_xrk_validation.py::_row_suspected_codes()`, called by
+`compare_dll()`.
+
+**New test A-9b** feeds that function evidence that `_suspected_codes()`
+accepts: a label channel whose code 78 the vendor shows as 0, every other
+pair exact. The result:
+- without an interpretation key, the code is derived (78 → 0);
+- with each of the three `VENDOR_KEYS`, no code is derived, with the
+  guard's note.
+
+**Behaviour preserved.** Re-running `dll` from the existing dumps gives
+byte-identical `dll-compare.json` for V01, V05, V08, V09 (the
+guard-affected channels) and the 914. Provenance and every dataset are
+therefore unaffected. The tool version stays 0.7.0, because its output
+is unchanged.
+
+### 52.5 Tests
+
+**VC tests** (`tests/run_timeseries_tests.py`). Each failure case checks
+all of these on the PARENT entry, not just `allOk`:
+- `ok` is false, and `validityAssessmentFailed` is present;
+- `validityAssessed` is false, `validityAssessment` is `failed`, and
+  `validMeaning` is the failed meaning;
+- `valueQuality` is null, and `valueLevelQuality` equals the value-level
+  tally;
+- the companion's structured code is present;
+- `finalize_generation()` publishes nothing;
+- for pairing faults, `measurement_mask()` raises.
+
+| Test | Case |
+|---|---|
+| VC-1 | Invalid companion class |
+| VC-2 | Flag on a non-finite parent value |
+| VC-3a, VC-3b, VC-3c | Missing companion file, unreadable companion file, companion absent from the dataset |
+| VC-4a, VC-4b | Timestamp mismatch, row-count mismatch |
+| VC-5, VC-5b | Failed rule reconciliation; the diagnostic tally equals `value_quality_counts_with_validity()` |
+| VC-6 | Successful assessment: ok, `completed`, extended tally equal to the core function and the mask; companion `auxiliary`; publishes |
+| VC-7 | No declared companion: ok, `notDeclared`, value-level tally equal to the mask; publishes |
+| VC-8 | The documented census guidance |
+
+**AiM test** (`tests/run_aim_xrk_adapter_tests.py`): A-9b.
+
+**Regression** (`regression/`):
+
+| Suite | Result |
+|---|---|
+| `run_tests.py` | 52/52 |
+| `run_timeseries_tests.py` | 148/148 (136 + 12 VC) |
+| `run_maxxecu_log_tests.py` | 34/34 |
+| `run_aim_xrk_validation_tests.py` | 16/16 |
+| `run_aim_xrk_adapter_tests.py` | 56/56, 0 skipped (55 + A-9b) |
+| **Total** | **306/306** |
+
+All 293 tests of §51 pass unchanged.
+
+### 52.6 Existing datasets
+
+`reverify-datasets.json` covers 19 datasets: the 17 AiM F02 datasets and
+the two stored MaxxECU datasets. Each was verified by the submitted and
+the corrected core.
+- **Bytes and verdict:** bytes unchanged on 19/19, and `allOk` true under
+  both cores.
+- **Identical results:** channel results are identical apart from the new
+  `validityAssessment` key, and dataset issues and the census are
+  identical.
+- **Outcomes:**
+  - V08 channel 31 and the 914 channels 2 and 3 are `completed`, with
+    unchanged extended tallies (1,140 suspected; 2 + 2 suspected);
+  - their companions are `auxiliary`;
+  - every other channel is `notDeclared`.
+- **Unchanged:** recorded samples, coverage and assessment results. No
+  dataset was rebuilt; the adapter is unchanged.
+
+### 52.7 Limitations (all §51.11 limitations retained)
+
+- **Equal-timestamp swaps:** the core verifies aggregates and attribution
+  only. A swap between rows that share a timestamp is detected only by
+  the AiM source-identity re-read.
+- **Rules and the mask:** a rule-reconciliation failure is visible in
+  verification, not in `measurement_mask()`, which has no rules input.
+- **Additive keys:** `validityAssessment`, `valueLevelQuality` and
+  `validityDiagnosticTally` are additive keys. A consumer that reads only
+  `valueQuality` sees `null` for a failed parent, never a count presented
+  as assessed.
+- **Carried forward:**
+  - unverified recordings stay unassessed;
+  - only 0 and −10 are recognised as substitution values;
+  - H3's 64 H_RPM rows are an observation only;
+  - D-02 meaning, D-01 and `(M` 6/4 (provisional) remain open;
+  - H4–H7 are reserved;
+  - the historical personal name is unchanged.
+
+### 52.8 Gate
+
+**Status:** submitted for **independent review** of this correction, not
+accepted.
+
+**Not done:**
+- nothing is committed, pushed or tagged;
+- the adapter is not registered;
+- Garage, AEL and DSSS are untouched;
+- H4–H7 are not evaluated;
+- no other milestone has begun.
+
+**Preserved:** the original F02 implementation review package, unchanged
+and re-verified.
+
+## 53. E3.4-C final independent holdout validation, H4–H7 (2026-12-10, SUBMITTED FOR INDEPENDENT REVIEW, not accepted)
+
+§48–§52 are unchanged. This section replaces an unreviewed first draft of
+§53 written earlier the same day by a second agent (§53.2). That draft is
+preserved verbatim in the review package (`original-run/`), with its
+SHA-256 in §53.2.
+
+### 53.1 F02 acceptance
+
+ChatGPT and Grok independently reviewed the §52 corrective implementation.
+Their verdict is **ACCEPT WITH DOCUMENTED LIMITATIONS**. Grok reproduced
+the eight verification counterexamples, ran 148/148 core and 56/56 AiM
+adapter tests, and confirmed the validity reporting and the
+vendor-interpretation guard test. The approved sample-validity
+architecture and its implementation are accepted. The §52.7 limitations
+stand. This section does not reopen that architecture. The engineering
+baseline is 306/306.
+
+### 53.2 Two agents, two runs
+
+The owner assigned this evaluation to Claude Code. A Cursor agent started
+the same task in the same working tree by unintended duplication. The
+owner then confirmed Claude Code as the owner of the evaluation and of the
+milestone documentation. Both agents' activities are recorded here. Times
+are local, UTC−5.
+
+**Run A, the original frozen holdout evaluation (Cursor agent):**
+
+| Time | Action |
+|---|---|
+| 06:51:11–06:54:04 | Five suites, 306/306, before any holdout byte was read. This is the pre-holdout baseline. |
+| 06:51:12 | Froze 30 implementation, test and provenance files. Combined SHA-256 `1432f64b48a4fdf271d013207b67c3ac7d5be828976e35d0abc1179e751dc0e1`. |
+| 06:51:21 | Checked the holdout identities and their logger-unit disjointness from development. |
+| 06:55:31 | Copied H4–H7 from the archive to `H4.xrk`–`H7.xrk` and verified each reserved SHA-256. |
+| 06:56:20 | Saved the corpus manifest's pre-holdout bytes, then added four H4–H7 entries to `CORPUS-MANIFEST.json` so that the unchanged DLL harness would accept the basenames. |
+| 06:56–07:00:28 | Ran the full pipeline on each holdout: byte accounting, Garage, controlled DLL, DLL comparison, verdicts, publication, source re-read, second publication. |
+| 07:02:11–07:02:30 | Ran four suites, all passing, while the manifest still held the four entries. |
+| 07:05:23 | Restored the manifest to its pre-holdout bytes. |
+| 07:05:27–07:08:01 | Re-ran the adapter suite: 56/56. Run A states that A-12 failed while the four entries were present. That failing log was overwritten and is not preserved. |
+| 07:09:16–07:10:54 | Edited ARCHITECTURE, GOVERNANCE, README and BACKLOG, built a local draft package, and appended a first draft of §53 to REPORT.md. |
+
+Draft SHA-256 values: the §53 draft is
+`c0957061915c790dfca3e9e7760298f30943da4a5ff87290726d23eb7baac548`, and the
+draft package `SHA256SUMS.txt` still verifies.
+
+**Run B, audit and reproducibility (Claude Code):**
+
+| Time | Action |
+|---|---|
+| 07:03:13 | Recorded F02 acceptance in the four governing documents. Run A's 07:09 edits later merged over these edits. |
+| 07:03:23 | Made an independent freeze, combined SHA-256 `0bce1ce0f92568db04a293f518d8fe670cb44cad530cbdb7338adc50eaf488ba`. It is identical per file to run A's freeze and to all 12 accepted §52 identities. The two combined hashes differ only because they are combined differently. |
+| 07:03:39–07:06:34 | Five suites, 306/306. These are not a clean pre-holdout baseline: run A had already opened the holdouts, and the manifest restore fell inside this window. They are recorded as context only. |
+| about 07:10 | Found run A in progress, stopped before reading any holdout byte, and reported the conflict. |
+| 09:08 | After reassignment, confirmed that no other agent was writing: no process, and no file written in the tree since 07:10:54. |
+| 09:08 onward | Audited run A's evidence, completed the logger-unit check, reproduced every DLL-free step on the same sources, ran the final regression and drafted this section. |
+
+Run B did not re-execute the vendor DLL. Doing so would have meant
+editing the corpus manifest again. Run B compared the publications
+against run A's four DLL dumps, which were made under the §44.3 controls
+(§53.6), and did not regenerate those dumps.
+
+Neither run changed the implementation. Both freezes still match every
+file after the evaluation (§53.11).
+
+### 53.3 Pre-read controls
+
+| Check | Result |
+|---|---|
+| Implementation drift | 30 files, 0 mismatches against either freeze, before and after both runs. Git HEAD is `d5d62eb81d21572336c2f29208307aece5176856`, and the accepted work is the uncommitted tree those hashes name. |
+| Provenance | Schema `aim-xrk-validated-sources/4`, 14 sources. No H4–H7 SHA-256 is a key. |
+| Garage | `c10fcb13383a873ff591b8ab302998dc2facc661`, working tree clean. |
+| Corpus manifest | Now `758ffdee…3cfbe8`, byte-identical to the pre-holdout copy. No H4–H7 hash in it. |
+| Pre-holdout baseline | **306/306** (52 + 148 + 34 + 16 + 56), run A, 06:51–06:54. |
+| Prior packages | All review packages in the Drive reviews directory are present and unmodified. |
+
+**Holdout identities.** The archive originals match the reserved SHA-256
+values and sizes, and so do the working copies.
+
+| Id | SHA-256 | Bytes | ECU bus (file header) |
+|---|---|---|---|
+| H4 | `e988513215f123904ec81587673ec0a7c6ac69b890d4a13143197f58fce75f7d` | 7,254,210 | BMW M235i |
+| H5 | `c4a3355530c647eda2e635a8c97b10f81d4c418bd07673ff0dfae5e35791f0a1` | 7,391,697 | none |
+| H6 | `b3351ffad39e7ff347f9868f53f5e73f1170e4cfb27d35b633bf5188fa3ac509` | 4,656,143 | OBD-II ISO 9141-2 |
+| H7 | `66a9c551e715fc4c9decad8b9ade93fb6088538228a7c7a56356d7b4ab5b99c1` | 27,711,947 | BMW CLARE_009 |
+
+**Logger-unit independence.** Run B completed this check. Each file's
+logger unit was read from its own header with the frozen tool's
+container scan, `header_facts`. The check covered:
+
+- the four holdouts;
+- V01–V12 and H1–H3, each also matched against its manifest entry;
+- the two acceptance recordings, `e46-canada` and `porsche-914`.
+
+None of the four holdout units appears among the development,
+prior-holdout or acceptance units. Each holdout's unit matches its
+reserved inventory entry, and all 15 corpus headers match the manifest.
+`allIndependent: true`. Shared output carries pseudonyms only.
+
+The earlier version of this check was incomplete. It reported no
+acceptance units, because it read a wrong key, and it did not compare
+the holdouts with the acceptance recordings at all. That is now fixed.
+
+### 53.4 Method
+
+Run A used the frozen tools in the established order (§53.2). Run B then
+re-ran every DLL-free step on the same verified sources, into a separate
+directory, and compared every output field by field:
+
+- `account`, `garage`, `dll` (comparison against run A's dumps),
+  `verdicts`, `measure` (publication) and `reconcile`;
+- volatile fields (timing, memory, file paths) were left out of the
+  comparison.
+
+No decoding rule, validity rule, provenance entry, implementation file or
+test was changed because of these results. No sentinel code and no stored
+unit was derived from them.
+
+### 53.5 Per-recording results
+
+| | H4 | H5 | H6 | H7 |
+|---|---:|---:|---:|---:|
+| Bytes accounted / unaccounted / overlapping | 7,254,210 / 0 / 0 | 7,391,697 / 0 / 0 | 4,656,143 / 0 / 0 | 27,711,947 / 0 / 0 |
+| Unknown bytes | 0 | 0 | 0 | 1 (one span) |
+| Container checksums verified / failed | 18,543 / 0 | 20,598 / 0 | 12,746 / 0 | 35,092 / 0 |
+| Decoded `(M` / `(S` / `(G` records | 82,665 / 187,376 / 0 | 87,894 / 201,064 / 0 | 55,800 / 126,480 / 0 | 0 / 321,433 / 1,116,972 |
+| Framed, not decoded `(S` records | 37,637 | 39,991 | 25,407 | 65,928 |
+| Channels: total / decoded / not decoded / no records | 54 / 13 / 2 / 39 | 22 / 15 / 2 / 5 | 31 / 13 / 2 / 16 | 205 / 146 / 38 / 21 |
+| Definition conflicts | 0 (1 identical duplicate) | 0 (1) | 0 (1) | 0 (1) |
+| Laps, raw = DLL, start and duration exact | 21 | 27 | 13 | 15 |
+| GPS fixes, all inside lap windows | 18,370 | 19,530 | 12,402 | 17,299 |
+| Raw GPS fields vs DLL, 9 fields | all exact | all exact | 12,400 of 12,402 exact (§53.8, X-2) | all exact |
+| Raw GPS fields vs Garage | identical | identical | identical | identical |
+| DLL samples compared: record-order + native | 1,010,350 + 1,837 | 585,960 + 1,953 | 558,000 + 1,240 | 0 + 3,063,948 |
+| DLL pairs disagreeing | 0 | 0 | 0 | 18,214, all explained (X-1) |
+| DLL unmatched samples (either side) | 0 | 0 | 0 | 0 |
+| Source re-read: channels / samples, all exact | 52 / 1,197,726 | 20 / 1,080,004 | 29 / 684,480 | 167 / 3,065,322 (+93,798 labels) |
+| Publication | `allOk`, partial | `allOk`, partial | `allOk`, partial | `allOk`, partial |
+| `validityAssessment` | 134 notDeclared | 69 notDeclared | 87 notDeclared | 363 notDeclared |
+| Validity companions / validity rows | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Stored units assigned | 0 | 0 | 0 | 0 |
+| Build s / peak working set, run A | 8.79 / 426 MiB | 8.02 / 407 MiB | 5.35 / 262 MiB | 22.17 / 932 MiB |
+| Build s, run B | 8.78 | 7.87 | 5.26 | 21.82 |
+| Published files / bytes (× source) | 136 / 59.0 MB (8.1×) | 71 / 50.6 MB (6.8×) | 89 / 33.2 MB (7.1×) | 365 / 108.1 MB (3.9×) |
+
+The table's terms mean the following:
+
+- **"Partial"** is the extraction status. It is partial on each file
+  because framed `(S` dtype 1 width 2 and dtype 3 width 4 records stay
+  undecoded. These are the existing unsupported combinations, and no
+  new combination appeared.
+- **Native timestamps.** Every source channel uses the native record
+  timestamp or GPS fix field 0 (u32 ms, logger clock). No in-record time
+  is synthesized: batch values carry their record's timestamp plus an
+  ordinal companion. There is no non-monotonic channel.
+- **Units and semantics.** Every published value channel's unit
+  confidence is `unknown`. These sources are not verified recordings, so
+  no vendor display unit is published as a unit and each channel's
+  validation source is null. The verdicts' "probable: vendor display
+  unit" entries are evidence only, not published units. Semantic
+  confidence counts (unknown / probable / candidate):
+
+  | | Unknown | Probable | Candidate |
+  |---|---:|---:|---:|
+  | H4 | 44 | 9 | 1 |
+  | H5 | 15 | 7 | 0 |
+  | H6 | 21 | 10 | 0 |
+  | H7 | 61 | 71 | 73 |
+
+- **Storage.** The figure is the published sample directory. Peak
+  working set is in MiB. Run A's draft gave the same numbers in decimal
+  MB.
+
+### 53.6 Independent DLL comparison and controls
+
+Each of the four DLL runs met every §44.3 control:
+
+- approved DLL and dependency hashes;
+- AppContainer, not elevated, capability count 0;
+- network connect refused by the OS (WinError 10013);
+- source hash equal before and after;
+- no timeout;
+- temporary work directory removed and AppContainer profile deleted;
+- dump file counts on disk equal to those the harness recorded (65, 59,
+  65 and 333).
+
+The DLL ran only in the standalone tool. Nothing under `adef/` imports
+or references it.
+
+Garage is not the authority for value agreement:
+
+| | Garage channels identical | Differ from Garage, DLL exact | Differ from Garage, DLL does not expose |
+|---|---:|---:|---:|
+| H4 | 42 | 9 | 3 |
+| H5 | 6 | 7 | 9 |
+| H6 | 18 | 10 | 3 |
+| H7 | 22 | 142 | 40 |
+
+The DLL-exact figures include the `*0.001` conversion channel where one
+is present. H7 also has one `NGearAscii` channel (X-1) that differs from
+Garage. No channel disagrees with both Garage and the DLL without an
+established explanation.
+
+### 53.7 Reproducibility, run B against run A
+
+On all four recordings:
+
+- `account.json`, `garage.json`, `dll-compare.json` and `verdicts.json`
+  are field-identical, excluding volatile fields;
+- `build.json` and `reconcile.json` differ only in `generationId`;
+- the content hash is equal;
+- every published sample file and `manifest.json` is byte-identical;
+- the envelope `content` is identical, and the envelope differs only in
+  `runMetadata.generatedAtUnix`.
+
+`generationId` is random per publication by design (`secrets.token_hex`
+in `adef/core/timeseries.py`). Run A's own two publications of each
+holdout were also content-identical. Publication is therefore
+deterministic across three independent publications per recording, two
+of them by different agents.
+
+### 53.8 Discrepancies
+
+| Id | Finding | Resolution |
+|---|---|---|
+| X-1 | H7 channel 36 `NGearAscii` (`(G` 15/8 state, native correspondence): 0 of 18,214 recorded pairs equal the DLL's value. | The DLL's gear-label view equals all 18,214 (bit-identical). The label-as-number view equals 17,990. This is the existing vendor-interpretation class: `recordedDisagreeExplainedByVendorInterpretation` = 18,214, and the guard derived no suspected code. The recorded state and label were published unchanged. Not a defect. |
+| X-2 | H6 raw GPS: the DLL exposes 12,400 samples against 12,402 recorded fixes. The frozen tool reports `counts differ` and does not compare those values. | Run B ran a read-only diagnostic, kept local, that aligns the DLL samples to the recorded fixes by native time under the same origin rule. The DLL omits the first two fixes (session offsets 0 and 100 ms). All 12,400 others match on native time, and all nine fields are exact. Garage reads all 12,402, identical to the reader, and every fix lies inside a lap window. This is a vendor-reference omission, not an adapter defect. Run A's draft did not report it. The tool was not changed. |
+| X-3 | H7 has one unknown byte at offset 35,146. | It is a lone `)` byte after an `<ODO` header closer, before a `(G` record. This is the existing unknown-span class: a leading fragment after a header closer (§49; V01–V03; the 914's D-04). It is accounted and left unknown, with no rule. |
+| X-4 | The reserved inventory lists one more channel than the reader on each file (55/54, 23/22, 32/31, 206/205). | The inventory counted channel-definition containers. Each file has exactly one identical duplicate definition, so its definition-container count is one higher than its distinct channel count. There are no conflicts. Run A's draft noted the difference without the cause. |
+| X-5 | Run A's corpus-manifest window. | From 06:56 to 07:05:23 the manifest held four H4–H7 entries, and run A reports an A-12 failure in that window, which is not preserved. The tool source was not edited. Run A's `run_c4.py` comment says the manifest is not modified, which is inaccurate. The manifest is now byte-identical to the pre-holdout copy, and the final regression (§53.11) runs against it. |
+| X-6 | Errors in run A's draft package. | The draft's per-recording summary gives `networkDeniedByOs: null`. The raw evidence shows `true` (WinError 10013) on all four runs. The draft's holdout-independence check did not compare acceptance units. Both are corrected here. The draft is preserved unchanged. |
+
+None of these is an implementation defect, and none required a decision
+under the stop rule.
+
+### 53.9 Decoding-rule support matrix
+
+The status terms mean the following:
+
+- **Independently supported:** at least one varying channel of the rule
+  is exact on every compared pair against the controlled DLL, under
+  native or record-order correspondence, with no unmatched sample, and
+  no channel of the rule disagrees.
+- **Exercised:** the rule decoded samples, but the DLL did not expose
+  them (or only constant values were compared).
+- **Contradicted:** a channel of the rule disagrees with the DLL without
+  an established explanation.
+- **Not evaluated:** the recording has no record of that kind, dtype and
+  width.
+
+Run B checked the presence of each combination twice: from run A's
+account and from its own reproduction.
+
+The three rules this milestone asked about:
+
+| Rule | H4 | H5 | H6 | H7 | Overall |
+|---|---|---|---|---|---|
+| `(G` 20/2 binary16 | not evaluated | not evaluated | not evaluated | not evaluated | **not evaluated** |
+| `(G` 4/2 int16 | not evaluated | not evaluated | not evaluated | not evaluated | **not evaluated** |
+| `(M` 6/4 float32 (provisional) | not evaluated | not evaluated | not evaluated | not evaluated | **not evaluated**; stays provisional |
+
+H7's `(G` records are dtype 6 width 4 and dtype 15 width 8 only. H4–H6
+have no `(G` record and no `(M` record of dtype 6.
+
+The other adopted rules:
+
+| Rule | H4 | H5 | H6 | H7 |
+|---|---|---|---|---|
+| `(G` 6/4 float32 | not evaluated | not evaluated | not evaluated | **supported**: 124 channels native-exact, 52 of them varying |
+| `(G` 15/8 state | not evaluated | not evaluated | not evaluated | **supported**: 7 varying and 1 constant exact; `NGearAscii` is X-1 |
+| `(S` 20/2 binary16 | **supported** | **supported** | **supported** | **supported** |
+| `(M` 20/2 binary16 | **supported** (record-order) | **supported** (record-order) | **supported** (record-order) | not evaluated |
+| `(S` 6/4 float32 | exercised | exercised | exercised | not evaluated |
+| `(S` 12/4 int32, `(S` 24/4 int32 | not evaluated | exercised | not evaluated | exercised |
+| `(c` 6/4, `(c` 20/2, `(c` 4/2, `(c` 5/1, `(c` 15/8, `(S` 15/8 | not evaluated | not evaluated | not evaluated | not evaluated |
+
+No adopted rule was contradicted. Record-order agreement on `(M` 20/2 is
+the established comparison class: the DLL synthesizes in-record times,
+while the adapter publishes the native record timestamp plus an ordinal.
+It adds no evidence for `(M` 6/4.
+
+### 53.10 What was not derived
+
+- No validity companion was published. Every channel is `notDeclared`,
+  and no assessment was claimed. Holdouts stay validity-unassessed.
+- No stored unit was assigned. Provenance is still the same 14 sources.
+- No sentinel classification was made. Predictive Time and Best Run Diff
+  decode under the existing int32 rules. The DLL does not expose them,
+  and no code was assigned.
+- `NGearAscii` produced no suspected code.
+- H1–H3 were not re-opened and remain labelled regression.
+
+### 53.11 Final regression and safeguards
+
+Run B's final regression, 09:15–09:18, ran against the frozen tree and
+the restored manifest:
+
+| Suite | Result |
+|---|---|
+| `run_tests.py` | 52/52, including T3 (manufacturer-independent core) |
+| `run_timeseries_tests.py` | 148/148 |
+| `run_maxxecu_log_tests.py` | 34/34 |
+| `run_aim_xrk_validation_tests.py` | 16/16 |
+| `run_aim_xrk_adapter_tests.py` | 56/56, 0 skipped; A-12 PASS |
+| **Total** | **306/306** |
+
+These checks also hold:
+
+- **No drift.** There is no drift against either freeze. Git HEAD is
+  unchanged, and there is no tag.
+- **Garage.** Clean at `c10fcb1`. AEL and DSSS were not touched.
+- **No vendor dependency.** `adef/core/timeseries.py` contains no
+  manufacturer token. The AiM reader and adapter import only the
+  standard library and `adef`, and name Garage and RaceStudio only in
+  comments. Nothing under `adef/` imports the vendor DLL, MATLAB, a
+  vendor application, `ctypes`, `subprocess` or a network module.
+
+The other adapters' imports of Garage parsers are pre-existing E2/E3.3
+design, outside this milestone.
+
+How E3-S01 through E3-S08 apply here:
+
+- **Generation integrity and publication safety.** Every publication
+  verified (`allOk`). Three publications per holdout are
+  content-identical. A failed verification would not have published.
+- **Clock identity.** Native timestamps only, with duplicate timestamps
+  kept on batch channels. There is no non-monotonic channel and no
+  synthesized sample time.
+- **GPS.** Kept locally at full precision. The shared evidence holds
+  counts, agreement flags and raw-field hashes, and no coordinate.
+- **Recorded-data preservation.** Every published value, timestamp and
+  label re-reads from the source bytes and re-encodes to the stored
+  bytes.
+- **Validity reporting.** `notDeclared` throughout, with no companion.
+  The §52 failure contract is unchanged and covered by the VC tests.
+- **Coverage integrity.** Decoded records, framed-undecoded records and
+  the one unknown byte are reported separately. No sample denominator is
+  claimed.
+- **Determinism.** §53.7.
+
+### 53.12 Privacy
+
+The package was scanned for:
+
+- the logger serials of all 20 corpus, holdout and acceptance units;
+- archive path components and the archive root;
+- the user name;
+- email addresses;
+- holdout session dates and track names;
+- decimal-degree patterns;
+- DSSS and DriverCoach names.
+
+The scan reports counts only. The hits it found are listed in
+`PRIVACY-SCAN.md`, and each is reviewed and benign. The package has no
+logger serial, archive path, personal name, GPS coordinate, session date
+or time, and no DSSS filename. The historical personal name in §25 is
+unchanged; redacting it needs separate authorization.
+
+### 53.13 Limitations retained
+
+- **D-01** remains unresolved, as do D-02's meaning, D-03 and D-04. H7
+  adds one byte to the existing unknown-span class (X-3).
+- **Sentinels.** Their physical meaning is unresolved. Only 0 and −10 are
+  recognised substitution values, and none was assigned here.
+- **`(M` 6/4** stays provisional. H4–H7 contain no such record. Its
+  support is still the single meaningful channel already accepted, V03
+  FLWheelSpeed.
+- **`(G` 20/2 and `(G` 4/2.** H4–H7 add no evidence for either rule. They
+  rest on their §48–§49 development evidence.
+- **Unverified recordings**, H4–H7 included, stay validity-unassessed,
+  and their units stay unknown.
+- **Core equal-timestamp limitation.** A swap of rows with equal
+  timestamps is visible to the AiM re-read but not to the core aggregate
+  check.
+- **Channels the DLL does not expose** (for example Predictive Time, Best
+  Run Diff and External Voltage) are decoded and re-read exactly, but
+  have no independent numerical confirmation.
+- **The frozen tool does not align GPS** when the DLL omits fixes (X-2).
+  The alignment in this section is a separate local diagnostic, not a
+  tool change.
+- **The vendor DLL was executed once per holdout**, in run A. Run B
+  reused those controlled dumps.
+- **H1–H3** remain labelled regression. There is no claim of general XRK
+  compatibility.
+
+### 53.14 Recommendation
+
+**ACCEPT WITH DOCUMENTED LIMITATIONS.**
+
+The four reserved recordings come from four logger units never used in
+development or acceptance. The frozen, accepted F02 implementation
+handles them with no defect:
+
+- complete byte accounting;
+- exact re-read of every published value;
+- exact agreement with the controlled vendor DLL on every exposed pair,
+  apart from one established vendor-interpretation channel;
+- deterministic publication, reproduced independently;
+- validity left unassessed.
+
+No decoding rule, validity rule, provenance entry, implementation file or
+test needed to change. The evaluation neither supports nor contradicts
+`(G` 20/2, `(G` 4/2 or `(M` 6/4.
+
+### 53.15 Gate
+
+- Nothing is committed, pushed or tagged.
+- The adapter is not registered.
+- Garage, AEL and DSSS are untouched.
+- The §25 personal name is unchanged.
+- No other manufacturer milestone has begun. The owner's revised
+  priorities are recorded in ENGINEERING_BACKLOG.md and are not started:
+  1. MoTeC M1 ECU configuration and calibration extraction;
+  2. legacy MoTeC ECU Manager configuration and calibration extraction;
+  3. further data-logging formats.
+- The package goes to independent review (ChatGPT, Grok), then to the
+  owner for E3.4-C closeout authorization.
+
+## 54. E3.4 final acceptance record — E3.4-A, B and C ACCEPTED WITH DOCUMENTED LIMITATIONS; closeout prepared, commit not yet authorized (2026-12-10)
+
+§44–§53 are unchanged. This section records the final decision and the
+pre-commit closeout. It changes no implementation file, test, provenance
+entry, corpus manifest or review package.
+
+### 54.1 Decision
+
+**ChatGPT and Grok independently ACCEPT E3.4-C WITH DOCUMENTED
+LIMITATIONS.** The final H4–H7 holdout evaluation (§53) showed no
+acceptance-blocking defect. With E3.4-A (§46.1) and E3.4-B (§48.1)
+already accepted, **E3.4 "AiM telemetry integration" is accepted with
+documented limitations and closed**, subject to the owner's commit
+authorization (§54.11).
+
+Accepted:
+
+- **AiM XRK investigation and implementation** (§44–§47): the shared
+  byte reader `adef/adapters/aim_xrk_reader.py`, the adapter
+  `aim-xrk-shim` 0.5.0 (`adef/adapters/aim_xrk_adapter.py`, standalone
+  `build_dataset()`, not registered), the SHA-256-bound provenance
+  `adef/adapters/aim_xrk_validated_sources.json`
+  (`aim-xrk-validated-sources/4`, 14 sources), the validation tool
+  `tools/aim_xrk_validation.py` 0.7.0, the controlled offline DLL harness
+  `tools/aim_xrk_dll_reference.py`, and the core `rowAlignedWith`
+  verification.
+- **Expanded corpus validation** (§48–§49): V01–V12 and H1–H3 (H1–H3
+  labelled regression), with `tools/aim_xrk_corpus_eval.py` and
+  `tools/aim_xrk_rule_evidence.py`.
+- **The manufacturer-independent sample-validity architecture** (§50,
+  V-A01–V-A08, S01–S05).
+- **The F02 implementation and its corrective engineering** (§51, §52),
+  in `adef/core/timeseries.py` only.
+- **The final independent holdout evaluation** (§53): run A, the
+  original frozen run, and run B, the audit and reproducibility run.
+
+All findings raised in the E3.4 reviews are closed by this acceptance:
+E3.4-A F01–F06, E3.4-B F01–F05 and B-01, E3.4-C F01–F12 and GRO-01–GRO-12,
+the F02 amendments V-A01–V-A08, and the §51 AMEND finding corrected in
+§52. GRO-12's historical personal name is disposed of by the
+owner-authorized redaction in §54.9.
+
+### 54.2 Reviewer verification
+
+Each reviewer's verification is recorded only as far as its own review
+states it, as supplied by the owner. Nothing is attributed to either
+reviewer beyond that.
+
+**ChatGPT: ACCEPT WITH DOCUMENTED LIMITATIONS.** ChatGPT reviewed the
+final H4–H7 submission (§53) and Grok's detailed independent acceptance
+audit, and located the final Google Drive review package. It concurs
+that:
+
+- the accepted F02 implementation remained unchanged throughout both
+  holdout evaluations;
+- H4–H7 are independent of the development, regression and original
+  acceptance logger units;
+- concurrent agent execution did not invalidate holdout independence;
+- run A is the original frozen holdout evaluation;
+- run B is a reproducibility evaluation using the existing controlled
+  DLL evidence, not a second independent DLL execution;
+- the H6 GPS discrepancy is explained by the vendor DLL omitting the
+  first two recorded fixes;
+- the H7 gear interpretation is consistent with an established
+  vendor-interpretation class;
+- the decoding-rule matrix appropriately distinguishes supported rules
+  from rules not evaluated;
+- no demonstrated implementation defect blocks acceptance;
+- the reported 306/306 regression baseline is accepted;
+- all existing technical limitations remain binding.
+
+ChatGPT states its own review limits: it did not independently rerun the
+complete regression suite, recompute all package checksums, execute the
+DLL or directly reproduce every holdout comparison. Its acceptance does
+not imply universal AiM XRK compatibility, complete decoding coverage,
+verified engineering units for unverified recordings, or established
+physical validity for every recorded sample.
+
+**Grok: ACCEPT WITH DOCUMENTED LIMITATIONS.** Grok's final H4–H7
+independent acceptance audit (owner-supplied, kept locally) finds that
+the frozen F02 implementation was not changed by H4–H7, that no
+demonstrated defect blocks E3.4-C acceptance, and that the §52.7 and
+§53.13 limitations remain in force. Grok's earlier verification of the
+F02 correction also stands (§53.1). Grok reports the following as
+independently checked:
+
+- **Freeze.** Run A's freeze (2026-12-10T11:51:12Z, 30 files) precedes
+  the holdout copies (06:55:32 local) and the first H4 account
+  (06:56:29). Grok re-hashed all 30 frozen paths against the current
+  tree with zero mismatches. Eight files spanning the core, adapter,
+  reader, provenance table, both AiM tools and both large test suites
+  match run B's freeze hash for hash. The two combined hashes differ
+  only in how they are combined.
+- **Logger independence.** Recomputed from the recording headers (match
+  flags only): all four holdout units match their inventory keys and are
+  disjoint from the development loggers, H1–H3 and both acceptance
+  recordings. Grok also observes that V03 shares its logger with the 914
+  acceptance recording, an overlap inside the development and acceptance
+  set, not a holdout collision.
+- **Run A.** From the raw dumps still on disk: each recording's two
+  publications have the same content hash, `allOk` is true, and the
+  sample-file counts are 134, 69, 87 and 363.
+- **Run B.** Its freeze matches run A on the files compared. Its
+  regression logs are the ones in the package. It compared the existing
+  DLL dumps and did not execute the DLL again.
+- **DLL controls.** From each raw `dll-run.json`: AppContainer,
+  capability count 0, not elevated, network connect refused (WinError
+  10013), source hash true before and after, profile deleted, work
+  directory removed, hash checks all true. Dump files on disk are 65, 59,
+  65 and 333, matching the recorded counts.
+- **Manifest and the A-12 window.** The manifest hashes to
+  `758ffdeed965fe2e…`, identical to the pre-holdout backup, with no
+  holdout hash present. The regression session record is §54.4.
+- **H6 GPS.** Recomputed from the recording and the existing dump
+  (counts and equality only): 12,402 fixes and 13 laps; the DLL exposes
+  12,400 samples on each of the nine raw GPS fields; all 12,400 match by
+  native time and all are equal; the two unmatched fixes are positions 0
+  and 1, at 0 ms and 100 ms.
+- **H7.** `NGearAscii`: recorded values agree on 0 of 18,214 pairs, the
+  gear-label interpretation on 18,214 of 18,214, label-as-number on
+  17,990. The byte at offset 35146 is `0x29` (`)`), after a `>` closer
+  and before `(G`, a few bytes after an `<ODO` tag. Each account reports
+  exactly one identical duplicate definition (55/54, 23/22, 32/31,
+  206/205), with no conflict.
+- **Decoding-rule matrix.** §53.9 separates supported, exercised and not
+  evaluated, and marks nothing contradicted. `(G` 20/2, `(G` 4/2 and `(M`
+  6/4 are not evaluated on any holdout; `(M` 6/4 stays provisional on the
+  single V03 channel.
+- **Regression and boundaries.** The package's final logs read 52/52,
+  148/148, 34/34, 16/16 and 56/56, 306/306, including VC-4 to VC-8 and
+  A-12 on the restored manifest. The provenance file matches the freeze,
+  with no holdout hash among its 14 sources. `adef/` contains no `ctypes`,
+  `CDLL` or `LoadLibrary` use, and `adef/core/` contains no manufacturer
+  name.
+
+Grok's stated limits, the claims it did not independently recompute:
+
+- run B's third publication was not re-hashed from a second dataset
+  tree; its identity rests on `reproducibility.json`;
+- the DLL was not executed again; controls and comparisons come from the
+  original dumps;
+- the full decoding-rule matrix was not rebuilt from the accounts; the
+  §53.9 table and the matrix definitions were read, not every row
+  re-walked;
+- the failing A-12 log text is gone (§54.4);
+- Garage cleanliness was taken from the freeze records, not re-checked
+  with git;
+- the package `SHA256SUMS` was not re-hashed file by file.
+
+### 54.3 Claims not independently recomputed
+
+These results rest on a single execution, or on evidence kept local, and
+were not recomputed by a second run (§53.2, §53.13):
+
+- **Vendor DLL outputs.** The DLL ran once per holdout, in run A, under
+  the §44.3 controls. Run B compared its own publications against those
+  four dumps and did not regenerate them. Neither reviewer executed the
+  DLL. Grok checked the control records and dump counts from the
+  original run.
+- **The pre-holdout baseline.** Run A's 306/306 at 06:51–06:54 is the
+  only regression run made before any holdout byte was read. It cannot
+  be repeated: run B's 07:03–07:06 run is context only (§53.2), and run
+  B's 09:15–09:18 run is post-holdout.
+- **Which test failed in run A's manifest window.** The failure is
+  corroborated by the session record Grok inspected; that the failing
+  test was A-12 is not independently verifiable (§54.4).
+- **The H6 GPS alignment** (X-2) is a read-only local diagnostic, not a
+  frozen-tool result. Grok recomputed it independently with the same
+  outcome (§54.2).
+- **Logger-unit independence** was checked by run B from file headers,
+  and Grok recomputed it independently (match flags only). Shared
+  evidence carries pseudonyms only.
+- **Build time and memory** are single measurements per run.
+- **Reviewer recomputation.** For H4–H7, neither reviewer reports
+  rerunning the complete regression suite; the 306/306 baseline is
+  accepted from the package's final logs, which Grok read. Run B's third publication was not
+  re-hashed by a reviewer, and its identity rests on
+  `reproducibility.json`. Neither reviewer re-hashed every package file
+  against its `SHA256SUMS`; this closeout did so for all eight E3.4
+  packages (§54.7). Grok did not re-walk every decoding-matrix row, and
+  ChatGPT did not directly reproduce every holdout comparison. Grok took
+  Garage cleanliness from the freeze records; this closeout re-checked it
+  with git (§54.11).
+
+### 54.4 Disclosed limitation: the overwritten regression log
+
+From 06:56 to 07:05:23, run A held four H4–H7 entries in the git-ignored
+corpus manifest so that the unchanged DLL harness would accept the
+holdout basenames (§53.2, X-5). Run A states that adapter test A-12 failed
+while those entries were present. The log of that failing run was
+overwritten by run A's 07:05–07:08 re-run (56/56) and is not preserved.
+The failure's exact output therefore cannot be inspected.
+
+What is established: the tool source was not edited; the manifest is
+byte-identical to its pre-holdout copy (`758ffdee…3cfbe8`); and the final
+regression ran against the restored manifest, with A-12 passing (§53.11).
+
+Two things are kept apart:
+
+- **The failure is independently corroborated.** Grok inspected the
+  session record of run A's final-regression command, which started at
+  07:02:03 and finished at 07:05:07 local. The first four suites exited
+  0. The adapter suite then exited 1 while the manifest still listed the
+  four holdouts. It does not rest on run A's statement alone.
+- **The identification of A-12 as the failing test is not
+  independently verifiable.** The failing log was overwritten by the
+  later adapter rerun, and no copy remains. Grok states that the session
+  record shows the exit code but does not preserve the line that named
+  A-12; the test name rests on §53's disclosure plus the retained passing
+  log. ChatGPT records this as a disclosed evidence gap: the reported
+  test identity is consistent with the frozen test source, but the
+  original failure text is unavailable.
+
+What can be checked now, per Grok: the restored manifest; the retained
+package log, which ends `56/56 tests passed` with A-12 PASS (`holdouts:
+3`, `inProvenance: 0`); and the unchanged implementation. Grok considers
+the gap closed by these. ChatGPT records it as a remaining disclosed
+evidence gap. Both reviewers' views are recorded as stated.
+
+The frozen test source is consistent with run A's identification: A-12
+requires exactly three manifest recordings whose id starts with `H`
+(H1–H3), so four added entries would make it fail regardless of
+provenance. That consistency comes from reading the test. It is not
+evidence from the lost log.
+
+### 54.5 Remaining technical limitations
+
+All limitations of §52.7 and §53.13 are retained unchanged. In summary:
+
+- **Undecoded records.** `(S` 1/2, `(S` 3/4, `(S` 0/4, `(G` 1/2, `(G`
+  13/1 and `(G` 11/2 stay framed, not decoded, and counted as unknown;
+  extraction status is honestly partial.
+- **Open format questions.** D-01 (vendor timing of irregular compact
+  sets), D-02's sentinel meaning, D-03 (width-38 records) and D-04 with
+  the unknown-span class (H7 adds one byte, X-3).
+- **Sentinels.** Physical meaning unresolved. Only 0 and −10 are
+  recognised substitution values.
+- **Provisional and unconfirmed rules.** `(M` 6/4 stays provisional, with
+  one meaningful supporting channel (V03 FLWheelSpeed). `(G` 20/2 and
+  `(G` 4/2 rest on §48–§49 evidence only; H4–H7 neither support nor
+  contradict them.
+- **Unverified recordings** (any source outside the 14 provenance
+  entries, H4–H7 included) stay validity-unassessed, with unknown units.
+- **Core validity limits.** A swap of equal-timestamp rows is visible
+  only to the AiM source re-read. A rule-reconciliation failure shows in
+  verification, not in `measurement_mask()`. The §52 keys are additive.
+- **Channels the DLL does not expose** (for example Predictive Time, Best
+  Run Diff and External Voltage) are re-read exactly but have no
+  independent numerical confirmation.
+- **Tooling.** The frozen tool does not align GPS when the DLL omits
+  fixes (X-2).
+- **Not attempted.** Firmware identification; GPS-derived track
+  identification; G-01–G-06, referred to Garage's owner.
+- **Out of scope.** XRZ, DRK, GPK, RRK, MoTeC, VBOX and MATLAB.
+
+No additional decoding coverage is pursued, and no accepted engineering
+is reopened.
+
+### 54.6 Regression baseline
+
+**306/306**, as reported by run B's final regression against the frozen
+tree, 09:15–09:18 (§53.11): `run_tests.py` 52/52, `run_timeseries_tests.py`
+148/148, `run_maxxecu_log_tests.py` 34/34, `run_aim_xrk_validation_tests.py`
+16/16 and `run_aim_xrk_adapter_tests.py` 56/56, 0 skipped. The suites were
+not re-run for this record. The 30 frozen files are byte-identical to the
+tree that result was measured on (§54.7), so it applies unchanged.
+
+### 54.7 Final implementation identities
+
+Freeze `local/aim-xrk/e3.4c/c4-final/identities/FROZEN-IMPLEMENTATION-SHA256.json`:
+30 files, combined SHA-256
+`0bce1ce0f92568db04a293f518d8fe670cb44cad530cbdb7338adc50eaf488ba` (run
+B); run A's per-file-identical freeze is
+`1432f64b48a4fdf271d013207b67c3ac7d5be828976e35d0abc1179e751dc0e1`. At
+this closeout, all 30 files still match (30 match, 0 differ).
+
+The E3.4 files in the proposed commit:
+
+| File | SHA-256 |
+|---|---|
+| `adef/core/timeseries.py` | `49d0d0a1c1d1b12ff483ba84c1843c1f825298459b65dd8be5d4bd36f53e6f93` |
+| `adef/adapters/aim_xrk_reader.py` | `e27851b4d11f5e84ca363b111c4f814b0a5702df228cc4b5e64449b713b0ac33` |
+| `adef/adapters/aim_xrk_adapter.py` (`aim-xrk-shim` 0.5.0) | `9e4e25db66ddebd5eaa8a30ba3c7918dd1e01d27df8b16bf29e4eb45bc6418ef` |
+| `adef/adapters/aim_xrk_validated_sources.json` (schema /4, 14 sources) | `5d092af29ba2f1fda1bf0f183c9e2f73df9bd89f520899028ddd62e9e2c75949` |
+| `tools/aim_xrk_validation.py` (0.7.0) | `2191b6fd150da414568445031da039c770ad392c1626432a98f567b180bf247e` |
+| `tools/aim_xrk_dll_reference.py` | `cbf0d2c5f28d861ea6b5e2d07893faf7b2d4a5c65fd56d698bb6d779b59109d2` |
+| `tools/aim_xrk_corpus_eval.py` | `4d53fbdc69ce53c2ed89d3e01cb1e6a26db667a20a7829640dcd6651cd9acb65` |
+| `tools/aim_xrk_rule_evidence.py` | `d6c39388b31b63d075a009794264171a9bce6542781e5e2862e9d04c8eaa15d0` |
+| `tests/run_timeseries_tests.py` | `97bdd2c1a76bce30580215b1a50e06cdd29b2f9ac04345f7be9017eaf6984774` |
+| `tests/run_aim_xrk_validation_tests.py` | `fabd3bfb8c8d762914282e6bc3c5edac4a21adf03587f05722e18296a6100c66` |
+| `tests/run_aim_xrk_adapter_tests.py` | `03a73dbd40728f34e45eaae45f30cd07ecd19ab85105ef1d1bdef900c90b7ed3` |
+
+The other 19 frozen files are unchanged from `d5d62eb`.
+
+Review packages in the owner's Drive reviews directory, each verified
+against its own `SHA256SUMS.txt` at this closeout with no failure:
+
+| Package | Entries | `SHA256SUMS.txt` SHA-256 |
+|---|---:|---|
+| `E3.4-A` | 22 | `3744ec61eb8174b85d053113192d7e0168ee87663f254c97929a83be1d992713` |
+| `E3.4-B` | 48 | `0c79ef81ecc90bcf4dc2c3b2390b2a2dd3f32ea889eaeaa0fe4f9b26437cb097` |
+| `E3.4-C` | 52 | `8ab19a758dc09aeaf028b7c747faac8a62b336641526c9d88022873f45f83b26` |
+| `E3.4-C-round2` | 37 | `87cf1efecc897021caa0f58b0c2fc338081c2d346dc7955982ff65b7ed5d142b` |
+| `E3.4-C-round2-F02-amendment` | 5 | `ac871ee3ef1102d397aa25d7797c64b7f336d7321f46dbcf08a429a2b267eaa1` |
+| `E3.4-C-F02-implementation` | 26 | `dbaf06ff1a6b73c1e716ab8ba4acb7d80e50ee5ff51eb033791c65d55f5d7eb5` |
+| `E3.4-C-F02-corrective` | 22 | `1afaae2bee01c2209c1b988b775525990faea6b1e5caeea5d4a1b8d7b9acea01` |
+| `E3.4-C-final-holdout` | 48 | `f5e1656f88674b438f135c2039d3ed88655294c3a9f5f9a905a716dacd8e56aa` |
+
+The holdout identities are those of §53.3. The local evidence trees
+(`local/aim-xrk/`, git-ignored) are preserved and are not part of the
+commit.
+
+### 54.8 Accepted scope and compatibility boundaries
+
+- **Compatibility is claimed only for the recordings this work tested:**
+  the two acceptance recordings, V01–V12, H1–H3 and H4–H7. There is no
+  claim of general XRK compatibility, and no claim about logger models,
+  firmware versions or ECU buses not represented.
+- **Units and validity** are published only for the 14 SHA-256-bound
+  provenance sources. Every other source has unknown units and no
+  validity assessment.
+- **Values are as recorded.** Native record timestamps only, no
+  resampling or synthesized time, vendor interpretations kept apart,
+  sentinel codes published as stored.
+- **The adapter is not registered** in the single-envelope registry. It
+  is reached only through `build_dataset()`. Registration needs separate
+  authorization.
+- **The vendor DLL** is an offline validation reference only, run by the
+  standalone harness under the §44.3 controls. Nothing under `adef/`
+  imports it, and no DLL or other vendor binary is in the repository.
+- **GPS** follows GOVERNANCE.md A.9.
+- **Not covered:** XRZ, DRK, GPK, RRK, MoTeC, VBOX and MATLAB.
+
+### 54.9 Historical personal name (§25.9): owner-authorized redaction
+
+**This is a specific owner-authorized exception to GOVERNANCE.md A.8**
+(2026-12-10). A.8 forbids rewording REPORT.md once written; the owner
+authorized only the change below.
+
+- **Where:** §25.9 "Privacy note", one line. It was written in E2.5
+  (commit `41c89bd`) and was the only occurrence in the tracked tree.
+- **What changed:** the quoted personal name was replaced with the
+  neutral notation `(withheld)`. Nothing else in §25.9 changed.
+- **Meaning preserved:** the paragraph still records the source file
+  (the FP Miata `car.json`), the field (`display_names`), the device (a
+  separate AiM Solo 2 DL logger, not the Haltech ECU), Garage's own
+  partial withholding, and that the value was not captured.
+- **Not changed:** Git history and existing tags. The name remains in
+  commits `41c89bd` through `d5d62eb` and under `v0.2.1-e2`. This
+  redaction affects the current tree only.
+
+This is the only change to any section before §54.
+
+### 54.10 Roadmap
+
+The owner's priorities after this closeout, recorded and not started:
+
+1. MoTeC M1 ECU configuration and calibration extraction.
+2. Legacy MoTeC ECU Manager configuration and calibration extraction.
+3. Additional data-logging formats afterward.
+
+Both MoTeC ECU families are to be developed toward reliable,
+independently validated extraction. The next milestone begins only after
+the owner approves this closeout.
+
+### 54.11 Pre-commit checks and gate
+
+Run at this closeout, 2026-12-10, after the §54.2–§54.4 reviewer evidence and the §54.9 redaction:
+
+| Check | Result |
+|---|---|
+| Accepted implementation identities | 30/30 files match both freezes (run A and run B); 0 differ. |
+| Working-tree inventory | 7 modified tracked files and 9 untracked files, all listed in the closeout report. Nothing else is untracked outside the ignored `local/`, `out/`, `vendor/`, `.claude/` and `__pycache__/`. |
+| Content of the proposed commit | No raw recording, vendor binary or archive: all 16 files are UTF-8 text (`.py`, `.json`, `.md`), and none has a recording, DLL, executable or archive extension. Nothing under `adef/` loads a DLL. |
+| Privacy scan of the proposed commit | New files in full, plus the added lines of modified files, scanned with the §53.12 scanner: no GPS coordinate pattern, no user name or archive root, no archive path, no holdout session date or track. Reviewed hits: a 3-digit lap-time fragment already reviewed in §49.12; the generic folder name `simdata` in a governing rule; the synthetic `example.com` address in an adapter privacy test; DSSS named in governing rules; `simdata` and the `noreply@anthropic.com` co-author address in this section. The §25.9 name occurs nowhere in the working tree's tracked files. |
+| Garage | `vendor/garage-snapshot` at `c10fcb13383a873ff591b8ab302998dc2facc661`, working tree clean. |
+| Release tags | Unchanged: `v0.1.0-e1` → `5bd49a5`, `v0.1.1-e1` → `748b593`, `v0.2.0-e2` → `ebeaf18`, `v0.2.1-e2` → `b301d42`. `v0.2.0-e2` exists only locally, not on `origin`, as before. |
+| Divergence | After `git fetch`, `HEAD` and `origin/main` are both `d5d62eb81d21572336c2f29208307aece5176856`: 0 ahead, 0 behind. |
+| REPORT.md history | The REPORT.md diff against `HEAD` has three hunks: the index entries, the single authorized §25.9 line (§54.9) and the appended §44–§54. No other line of any section before §54 is changed or deleted. |
+
+**Proposed commit** (not made): one commit on `main` containing the 16
+files listed in the closeout report, with the message:
+
+```
+E3.4: AiM XRK telemetry adapter aim-xrk-shim 0.5.0 and core sample validity, accepted with documented limitations
+
+- AiM XRK byte reader and adapter aim-xrk-shim 0.5.0 (standalone
+  build_dataset(), not registered); SHA-256-bound provenance, 14 sources
+- Manufacturer-independent per-sample validity companions and
+  rowAlignedWith verification in adef/core/timeseries.py
+- Validation tool 0.7.0, offline DLL reference harness, corpus and
+  rule-evidence tools (standalone; not used by adef/)
+- Regression baseline 306/306
+- REPORT.md §44-§54; GOVERNANCE, README, ARCHITECTURE and backlog updated
+
+Accepted by ChatGPT and Grok with documented limitations
+(REPORT.md §52.7, §53.13, §54.5). No tag; adapter unregistered.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+```
+
+**Not done, and not authorized:** commit, push, tag, adapter
+registration, any rewrite of Git history, any change to Garage, AEL or
+DSSS, and MoTeC engineering. No new release tag is proposed; `v0.2.1-e2`
+stays on `b301d42`.
 
 Earlier sections are unchanged.

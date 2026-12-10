@@ -97,12 +97,94 @@ reopening E3.2 itself.
 
 ## Not yet designed or accepted
 
-No AiM or MaxxECU adapter design has been proposed or accepted. E3.3
-(production integration) has its own, not-yet-issued engineering
-instructions to come — this file will gain a new section once that
-design is accepted, not have this one rewritten.
+Status updated 2026-12-10 at the E3.4 closeout. The MaxxECU (E3.3) and
+AiM (E3.4) adapter designs are now accepted; see their sections in this
+file. No design exists yet for the owner's next priorities: MoTeC M1 and
+legacy MoTeC ECU Manager configuration and calibration extraction, then
+further data-logging formats (ENGINEERING_BACKLOG.md). This file gains a
+new section only once such a design is accepted.
 
-## E3.3 — MaxxECU log adapter (REPORT.md §38 design ACCEPTED; §39 implementation awaiting review)
+## E3.4-B — AiM .xrk adapter and row alignment (REPORT.md §46, §47; ACCEPTED WITH DOCUMENTED LIMITATIONS)
+
+- `adef/adapters/aim_xrk_adapter.py` (`aim-xrk-shim`) publishes an AiM
+  `.xrk` recording as one verified time-series generation through
+  `build_dataset(path, dataset_root)`. Unregistered, like
+  `maxxecu-log-shim`.
+- It reads with `adef/adapters/aim_xrk_reader.py`, the byte reader
+  validated in E3.4-A and shared with `tools/aim_xrk_validation.py`. No
+  Garage, vendor DLL or third-party code.
+- One value channel per source channel at native integer-ms record
+  timestamps, plus row-aligned recorded companions (`#record`,
+  `#ordinal`, `#label`); raw GPS fix fields; recorded LAP records.
+- A channel's canonical unit is the unit of the published (stored)
+  number, or unknown; vendor display units and conversions are separate
+  metadata (REPORT.md §47.3).
+- Core: an optional, generic channel-metadata key `rowAlignedWith`.
+  `verify_dataset()` requires the parent to exist, equal record counts,
+  identical timestamps row by row and equal clock identity, and refuses
+  invalid, self- and circular references. It cannot detect a permutation
+  of values among rows sharing a timestamp.
+
+### E3.4-C changes (REPORT.md §48–§54; E3.4 ACCEPTED WITH DOCUMENTED LIMITATIONS 2026-12-10, including F02 and the H4–H7 final holdout evaluation; no architecture change)
+
+- Rounds 1–2 made no architectural change. F02 (§51) adds per-sample
+  validity companions to `adef/core/timeseries.py` only (below); the
+  envelope, registry, generation protocol and sample-file format are
+  unchanged. The adapter (`aim-xrk-shim` 0.5.0) keeps the E3.4-B design
+  and adds the validity companion.
+- **Decoding rules** are a table in the shared reader (`DECODE_SUPPORT`,
+  keyed by record kind, dtype and width). A rule is added only with
+  independent reference evidence; there is no inference from width and no
+  rule from another record kind. E3.4-C added `(G` 20/2 binary16, `(G`
+  4/2 int16 and `(M` 6/4 float32. Everything else stays framed,
+  not decoded, and counted as `unknown`.
+- **Stored sentinel codes** (binary16 −inf, int16 `0xCFFF`) are
+  published as recorded. The vendor's substitutions are disclosed in
+  validation evidence, never applied. `0xCFFE` occurs only in the
+  undecoded `(G` 11/2 and is not published (§49.11).
+- **Per-sample validity (F02 / E3-S06; REPORT.md §51, corrected §52;
+  ACCEPTED WITH DOCUMENTED LIMITATIONS 2026-12-10):** a parent channel
+  may declare a row-aligned string companion (`channelRole:
+  "validity"`, `validityOf`) with classes `unflagged`, `suspected`,
+  `confirmedInvalid`, `unassessed`, and rules with disjoint half-open row
+  ranges. `verify_dataset()` checks V-01–V-12, excludes companions from
+  coverage reconciliation, reports `validityAssessed`/`validMeaning`
+  per channel and a validity census. Channels without a companion keep
+  the old tally (`valid` = present and finite, not assessed).
+  `validityAssessment` states the outcome per channel: `notDeclared`,
+  `completed`, `failed` or `auxiliary`. A declared companion that fails
+  any check fails the PARENT too: it is not ok, `validityAssessed` is
+  false, `valueQuality` is null, the value-level tally is kept as
+  `valueLevelQuality`, and a tally whose rules did not reconcile is kept
+  only as `validityDiagnosticTally` (REPORT.md §52). Validity companions
+  are auxiliary classification channels: summing `valueQuality.valid`
+  over all channels is not a measurement census. Use `census` and filter
+  on `channelRole`. The core
+  verifies aggregates and attribution only; row correctness is checked
+  by the adapter's source-identity reconciliation. AiM publishes a
+  companion only for SHA-256-bound sources whose own vendor comparison
+  shows a substitution (0 or −10); the recorded code is kept.
+- **Units (round 2, adapter 0.4.0):** a stored unit is set only from
+  value agreement that discriminates one conversion: varying finite
+  values, at least one nonzero, a single exact scale. Constant or
+  vacuous agreement establishes no unit. `unitBasis` states the method
+  (native timestamps, record order, or the vendor's compact-set
+  rotation) and the unmatched and non-finite coverage.
+- **Provenance** (`aim_xrk_validated_sources.json`) is static data bound
+  to 14 source SHA-256 values: the two acceptance recordings and V01–V12.
+  Any other source carries no unit and no validation claim. H4–H7 were
+  evaluated on the frozen implementation (REPORT.md §53) and are in that
+  last group: no validity companion, no stored unit, no new decoding
+  rule. `(M` 6/4 was not present in those four recordings and stays
+  provisional.
+- **Accepted boundary** (REPORT.md §54.8): compatibility is claimed only
+  for the recordings tested (the two acceptance recordings, V01–V12,
+  H1–H3, H4–H7). The adapter remains unregistered and is reached through
+  `build_dataset()` only. The vendor DLL remains an offline validation
+  reference outside `adef/`. The limitations of REPORT.md §52.7 and
+  §53.13 stand.
+
+## E3.3 — MaxxECU log adapter (REPORT.md §38–§43; ACCEPTED WITH DOCUMENTED LIMITATIONS, closed 2026-12-09)
 
 `adef/adapters/maxxecu_log_adapter.py` (`maxxecu-log-shim`) publishes a
 `.MaxxECU-Zip-log` as one verified time-series generation, through

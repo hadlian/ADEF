@@ -59,6 +59,47 @@ module adds, on top of the unmodified core:
                                       malformed JSON or structure, always
                                       returning a structured result
                                       (E3.2-F06).
+  - optional "rowAlignedWith"        E3.4-B: a channel may declare, in its
+    channel metadata                  envelope metadata, that it is a
+                                      row-aligned companion of another
+                                      channel (same rows, same order).
+                                      verify_dataset() then requires the
+                                      parent to exist, both files to hold
+                                      the same number of records, every
+                                      record's timestamp field to agree
+                                      exactly, row by row, and both
+                                      clockIdentity values to be equal; an
+                                      invalid, self- or circular reference
+                                      fails verification, so finalization
+                                      refuses to publish. Channels without
+                                      the key are unaffected. LIMITATION:
+                                      equal counts and timestamps cannot
+                                      detect a permutation of VALUES among
+                                      rows sharing one timestamp - that
+                                      stays the writing adapter's
+                                      responsibility and test burden.
+  - optional validity companion      E3.4-C F02 (REPORT.md §50, §51): a
+    ("validityChannel")               parent may name a row-aligned string
+                                      companion (channelRole "validity",
+                                      validityOf <parent>) holding one of
+                                      unflagged / suspected /
+                                      confirmedInvalid / unassessed per row,
+                                      plus "validityRules" whose half-open
+                                      row ranges verify_dataset() reconciles
+                                      (counts and attribution only - never
+                                      whether the right rows were chosen).
+                                      Recorded values are never altered;
+                                      flagged rows leave valueQuality.valid;
+                                      measurement_mask() gives eligibility,
+                                      not calibrated accuracy. Companions
+                                      are excluded from extracted-sample and
+                                      channel-count reconciliation and
+                                      reported in a validity-specific
+                                      census. LIMITATION: like any
+                                      row-aligned companion, a class swapped
+                                      between rows sharing one timestamp is
+                                      not detectable here - the adapter's
+                                      independent reconciliation owns it.
   - clock_identity()                 a deterministic, session-specific
                                       clock id from (source bytes' own
                                       hash, clock domain name) - recording
@@ -335,6 +376,154 @@ def value_quality_counts(samples: list[tuple[object, object]]) -> dict:
         else:
             counts["valid"] += 1
     return counts
+
+
+# ------------------------------------------------- per-sample validity (F02)
+#
+# E3.4-C F02 (REPORT.md §50, §51): an OPTIONAL, manufacturer-independent
+# row-aligned validity companion. A parent channel names it through
+# "validityChannel"; the companion is a string channel whose metadata
+# declares channelRole "validity", validityOf <parent> and rowAlignedWith
+# <parent>, and whose every row holds exactly one VALIDITY_CLASSES value.
+# The parent's recorded values are never altered. Nothing here knows any
+# manufacturer, value or sentinel: which rows an adapter classifies, and
+# why, is the adapter's documented rule ("validityRules"), which the core
+# reconciles (counts and row attribution) but never re-derives.
+
+#: Closed vocabulary (V-A07). "unflagged" = present, finite, decoded, no
+#: adapter validity flag - NOT a statement of physical accuracy (V-A01).
+VALIDITY_CLASSES = ("unflagged", "suspected", "confirmedInvalid", "unassessed")
+#: The flagged classes: excluded from "valid" and from measurement_mask().
+VALIDITY_FLAG_CLASSES = ("suspected", "confirmedInvalid", "unassessed")
+#: Authoritative role of a validity companion (V-A06); a "#validity" id
+#: suffix is a naming convention only and is never inferred from.
+VALIDITY_ROLE = "validity"
+#: Engineering-unit metadata a validity companion must not carry (V-A06).
+VALIDITY_FORBIDDEN_UNIT_KEYS = ("unit", "storedUnit", "vendorDisplayUnit",
+                                "vendorConversion", "unitBasis")
+VALID_MEANING_UNASSESSED = (
+    "present, finite, decoded value; validity not assessed; not "
+    "independently validated as a physical measurement")
+VALID_MEANING_ASSESSED = (
+    "present, finite, decoded value with no adapter validity flag; not a "
+    "statement of physical measurement accuracy")
+VALID_MEANING_FAILED = (
+    "validity companion declared but the assessment FAILED verification; "
+    "no measurement count is established for this channel (see issues; "
+    "valueLevelQuality is the value-level tally only, without validity)")
+#: Per-channel assessment outcome reported by verify_dataset() (F02
+#: corrective, REPORT.md §52): a DECLARED companion is not a COMPLETED
+#: assessment.
+VALIDITY_ASSESSMENT_NOT_DECLARED = "notDeclared"
+VALIDITY_ASSESSMENT_COMPLETED = "completed"
+VALIDITY_ASSESSMENT_FAILED = "failed"
+VALIDITY_ASSESSMENT_AUXILIARY = "auxiliary"
+VALIDITY_RECONCILIATION_SCOPE = (
+    "aggregate and attribution only; row correctness is not verified by "
+    "the core")
+CENSUS_SCOPE = (
+    "validity-specific: only channels declaring channelRole 'validity' are "
+    "separated; no other channel (e.g. an adapter's record, ordinal or "
+    "label companion) is classified or reclassified by this census")
+
+
+def _value_category(value) -> str | None:
+    """The existing value-level category of one parent value, or None
+    for a present, finite value (the only rows a validity class can
+    qualify). Precedence is unchanged: MISSING, INVALID, None and
+    non-finite are decided by the value itself, never by a companion."""
+    if value is MISSING:
+        return "missing"
+    if value is INVALID:
+        return "invalid"
+    if value is None:
+        return "unspecified"
+    if isinstance(value, float) and not math.isfinite(value):
+        return "nonFinite"
+    return None
+
+
+def _row_category(value, cls) -> str:
+    """The single classification function behind measurement_mask(),
+    value_quality_counts(..., validity) and verify_dataset()'s tally, so
+    they cannot diverge. `cls` must already be a VALIDITY_CLASSES member
+    consistent with the value (callers check). Returns a valueQuality key."""
+    vc = _value_category(value)
+    if vc is not None:
+        return vc
+    return "valid" if cls == "unflagged" else cls
+
+
+def _check_validity_pairing(parent_samples, validity_samples) -> None:
+    """V-A04: raises ValueError - never truncates, pads or defaults - on
+    unequal lengths, a differing timestamp, a class outside the closed
+    vocabulary, or a flag at a row whose value-level category already
+    decides it."""
+    if len(parent_samples) != len(validity_samples):
+        raise ValueError(f"validity companion has {len(validity_samples)} rows, "
+                         f"parent has {len(parent_samples)}")
+    for i, ((pt, pv), (vt, cls)) in enumerate(zip(parent_samples, validity_samples)):
+        if pt != vt or type(pt) is not type(vt):
+            raise ValueError(f"row {i}: timestamps differ ({pt!r} vs {vt!r})")
+        if not isinstance(cls, str) or cls not in VALIDITY_CLASSES:
+            raise ValueError(f"row {i}: {cls!r} is not a validity class")
+        if cls != "unflagged" and _value_category(pv) is not None:
+            raise ValueError(f"row {i}: class {cls!r} at a {_value_category(pv)} "
+                             f"value (value-level category takes precedence)")
+
+
+def measurement_mask(parent_samples, validity_samples=None) -> list:
+    """One bool per parent row: True = ELIGIBLE for a valid-measurement
+    statistic under the available validity classification (S02). It
+    never establishes calibrated physical accuracy.
+
+    Without a companion (validity_samples None) the result is exactly
+    today's "valid" set (present and finite) and the channel is
+    UNASSESSED - see validity_status(). With a companion only
+    "unflagged", present, finite rows are True. Malformed or
+    inconsistent pairing raises ValueError (V-A04)."""
+    if validity_samples is None:
+        return [_value_category(v) is None for _t, v in parent_samples]
+    _check_validity_pairing(parent_samples, validity_samples)
+    return [_row_category(v, c) == "valid"
+            for (_t, v), (_u, c) in zip(parent_samples, validity_samples)]
+
+
+def validity_status(assessed: bool) -> dict:
+    """What "valid" means for a channel, reported beside its tally (V-A01,
+    V-A02, S02): {"validityAssessed": bool, "validMeaning": str}.
+    `assessed` must mean a COMPLETED assessment; a declared assessment
+    that failed is reported by verify_dataset() with
+    VALID_MEANING_FAILED instead."""
+    return {"validityAssessed": bool(assessed),
+            "validMeaning": VALID_MEANING_ASSESSED if assessed
+            else VALID_MEANING_UNASSESSED}
+
+
+def value_quality_counts_with_validity(parent_samples, validity_samples) -> dict:
+    """value_quality_counts() for a parent WITH a validity companion: the
+    same five keys plus "suspected", "confirmedInvalid" and "unassessed";
+    "valid" counts only unflagged, present, finite rows. Sum == rows.
+    Raises ValueError on malformed pairing (V-A04)."""
+    _check_validity_pairing(parent_samples, validity_samples)
+    counts = {"valid": 0, "missing": 0, "invalid": 0, "unspecified": 0,
+              "nonFinite": 0, "suspected": 0, "confirmedInvalid": 0,
+              "unassessed": 0}
+    for (_t, v), (_u, c) in zip(parent_samples, validity_samples):
+        counts[_row_category(v, c)] += 1
+    return counts
+
+
+def validity_rule_ranges(rows) -> list:
+    """Half-open [start, endExclusive] ranges from a sorted iterable of
+    row indices - a helper for adapters declaring a rule's rows."""
+    out = []
+    for r in rows:
+        if out and out[-1][1] == r:
+            out[-1][1] = r + 1
+        else:
+            out.append([r, r + 1])
+    return out
 
 
 # -------------------------------------------------------------- serialization
@@ -935,7 +1124,316 @@ def validate_channel_metadata(meta: dict) -> dict:
         if meta["derivation"] not in _DERIVATION_VALUES:
             raise ValueError(f"derivation must be one of "
                               f"{_DERIVATION_VALUES} or None")
+    if meta.get("rowAlignedWith") is not None:
+        if not _is_channel_reference(meta["rowAlignedWith"]):
+            raise ValueError("rowAlignedWith must be a channel identifier "
+                              "(non-empty string or int) or None")
+    # E3.4-C F02: generic validity-companion keys (shape only; the
+    # cross-channel contract V-01..V-12 is verify_dataset()'s).
+    if "channelRole" in meta and meta["channelRole"] is not None:
+        if not isinstance(meta["channelRole"], str) or not meta["channelRole"]:
+            raise ValueError("channelRole must be a non-empty string or None")
+    for key in ("validityChannel", "validityOf"):
+        if meta.get(key) is not None and not _is_channel_reference(meta[key]):
+            raise ValueError(f"{key} must be a channel identifier (non-empty "
+                              f"string or int) or None")
+    if meta.get("validityRules") is not None and not isinstance(meta["validityRules"], list):
+        raise ValueError("validityRules must be a list or None")
     return meta
+
+
+def _is_channel_reference(ref) -> bool:
+    """A value usable as a manifest channel identifier: a non-empty str
+    or an int (bool excluded) - the same identifiers verify_dataset()
+    itself accepts for a manifest channel."""
+    if isinstance(ref, bool):
+        return False
+    return (isinstance(ref, str) and bool(ref)) or isinstance(ref, int)
+
+
+def _timestamp_fields(fpath: Path):
+    """Streams the raw timestamp field (the bytes before the first tab)
+    of every record, in file order. Used only for row-alignment
+    comparison: write_channel_samples() serializes a timestamp
+    deterministically from its value and declared type, so byte
+    equality of this field under an equal timestampType is exact
+    equality of the persisted timestamps."""
+    with open(fpath, "rb") as f:
+        for raw in f:
+            yield raw.split(b"\t", 1)[0]
+
+
+def _row_alignment_issues(env_meta: dict, readable: dict) -> dict:
+    """E3.4-B: {child channel id: [issue codes]} for every channel whose
+    envelope metadata carries "rowAlignedWith". `env_meta` maps channel
+    id -> its envelope metadata dict; `readable` maps channel id ->
+    (file path, persisted line count, timestampType) for each channel
+    whose file passed the structural scan (exists, safe path, no
+    malformed record). Generic: no format vocabulary.
+
+    Checks, in order: a valid reference; not a self-reference; the
+    parent exists among the envelope's channels; no cycle along the
+    rowAlignedWith chain (chains A->B->C are allowed); equal
+    clockIdentity; then, only when both files are readable, equal
+    timestampType, equal persisted record counts and exact row-by-row
+    timestamp agreement. Equal counts and timestamps cannot detect a
+    permutation of values among rows that share a timestamp."""
+    out: dict = {}
+    for cid, meta in env_meta.items():
+        if meta.get("rowAlignedWith") is None:
+            continue
+        ref = meta["rowAlignedWith"]
+        issues = out.setdefault(cid, [])
+        if not _is_channel_reference(ref):
+            issues.append("rowAlignmentInvalidReference")
+            continue
+        if ref == cid:
+            issues.append("rowAlignmentSelfReference")
+            continue
+        if ref not in env_meta:
+            issues.append("rowAlignmentUnknownParent")
+            continue
+        seen, cur, cyclic = {cid}, ref, False
+        for _ in range(len(env_meta) + 1):
+            if cur in seen:
+                cyclic = True
+                break
+            seen.add(cur)
+            nxt = env_meta[cur].get("rowAlignedWith")
+            if nxt is None or not _is_channel_reference(nxt) or nxt not in env_meta:
+                break
+            cur = nxt
+        if cyclic:
+            issues.append("rowAlignmentCycle")
+            continue
+        if meta.get("clockIdentity") != env_meta[ref].get("clockIdentity"):
+            issues.append("rowAlignmentClockMismatch")
+        if cid not in readable or ref not in readable:
+            issues.append("rowAlignmentNotVerifiable")
+            continue
+        (cpath, clines, cts), (ppath, plines, pts) = readable[cid], readable[ref]
+        if clines != plines:
+            issues.append("rowAlignmentCountMismatch")
+            continue
+        if cts != pts:
+            issues.append("rowAlignmentTimestampMismatch")
+            continue
+        for a, b in zip(_timestamp_fields(cpath), _timestamp_fields(ppath)):
+            if a != b:
+                issues.append("rowAlignmentTimestampMismatch")
+                break
+    return {k: v for k, v in out.items() if v}
+
+
+def _parsed_rows(fpath: Path, timestamp_type: str, value_type: str):
+    """Streams (raw timestamp field, parsed value) for a file that has
+    already passed the structural scan (no malformed record)."""
+    with open(fpath, "rb") as f:
+        for raw in f:
+            ts_s, _sep, val_s = raw[:-1].decode("utf-8").partition("\t")
+            yield ts_s, parse_value(val_s, value_type)
+
+
+def _declared_validity_ids(content) -> set:
+    """Envelope channel ids whose metadata declares channelRole
+    'validity' - excluded from the extracted-sample and channel-count
+    reconciliations (V-A08). Never raises on malformed content."""
+    out = set()
+    items = content.get("items") if isinstance(content, dict) else None
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict) or it.get("level") != "channels":
+            continue
+        eid, meta = it.get("id"), it.get("meta")
+        if isinstance(eid, (str, int)) and not isinstance(eid, bool) \
+                and isinstance(meta, dict) and meta.get("channelRole") == VALIDITY_ROLE:
+            out.add(eid)
+    return out
+
+
+def _check_validity_rules(rules, n_rows: int, classes: bytearray) -> list:
+    """V-08/V-09 (V-A03, S01): structured issue codes for one parent's
+    validityRules against its companion's per-row class codes
+    (VALIDITY_CLASSES index per row). Aggregate and attribution
+    reconciliation only - never whether the rule chose the right rows."""
+    issues = []
+    if not isinstance(rules, list):
+        return ["validityRulesMalformed"]
+    seen_ids, ranges, declared = set(), [], {c: 0 for c in VALIDITY_FLAG_CLASSES}
+    for rule in rules:
+        if not isinstance(rule, dict):
+            issues.append("validityRuleMalformed")
+            continue
+        rid, cls = rule.get("ruleId"), rule.get("class")
+        ev, basis = rule.get("evidence"), rule.get("basis")
+        if not isinstance(rid, str) or not rid or not isinstance(basis, str) or not basis \
+                or not ((isinstance(ev, str) and ev) or (isinstance(ev, dict) and ev)):
+            issues.append("validityRuleMalformed")
+            continue
+        if rid in seen_ids:
+            issues.append("validityRuleDuplicateId")
+        seen_ids.add(rid)
+        if cls == "unflagged":
+            issues.append("validityRuleUnflaggedClass")
+            continue
+        if cls not in VALIDITY_FLAG_CLASSES:
+            issues.append("validityRuleMalformed")
+            continue
+        rows, count = rule.get("rows"), rule.get("rowCount")
+        ok, prev, total = isinstance(rows, list) and bool(rows), 0, 0
+        for r in rows if isinstance(rows, list) else []:
+            if not (isinstance(r, list) and len(r) == 2
+                    and all(isinstance(x, int) and not isinstance(x, bool) for x in r)
+                    and prev <= r[0] < r[1] <= n_rows):
+                ok = False
+                break
+            prev, total = r[1], total + r[1] - r[0]
+        if not ok:
+            issues.append("validityRuleRangeMalformed")
+            continue
+        if not isinstance(count, int) or isinstance(count, bool) or count != total:
+            issues.append("validityRuleRowCountMismatch")
+            continue
+        code = VALIDITY_CLASSES.index(cls)
+        for a, b in rows:
+            ranges.append((a, b, rid))
+            if any(c != code for c in classes[a:b]):
+                issues.append("validityRuleClassMismatch")
+        declared[cls] += total
+    ranges.sort()
+    for (a1, b1, r1), (a2, b2, r2) in zip(ranges, ranges[1:]):
+        if a2 < b1:
+            issues.append("validityRuleOverlap")
+            break
+    actual = {c: classes.count(VALIDITY_CLASSES.index(c)) for c in VALIDITY_FLAG_CLASSES}
+    if not issues and declared != actual:
+        issues.append("validityClassCountMismatch")
+    return sorted(set(issues), key=issues.index)
+
+
+def _validity_checks(env_channels: dict, by_id: dict, readable: dict) -> dict:
+    """E3.4-C F02 verification contract V-01..V-10 (V-11/V-12 are the
+    tallies and census built from this result). Returns
+    {"issues": {id: [codes]}, "quality": {parent id: extended tally},
+     "assessed": {parent ids DECLARING a companion},
+     "completed": {parent ids whose assessment COMPLETED},
+     "diagnostic": {parent id: extended tally whose rule reconciliation
+                    failed}, "roles": {validity companion ids}}.
+    A parent is "completed" only when its own and its companion's checks
+    found no issue, every row classified, and the rules reconciled; only
+    then is "quality" set. A declared parent that is not completed has
+    FAILED (F02 corrective, REPORT.md §52).
+    Every malformed input is a structured issue, never an exception (S01).
+    The core cannot detect classifications swapped between rows that
+    share a timestamp (V-A05); that is stated, not claimed."""
+    meta_of = {cid: (it.get("meta") if isinstance(it.get("meta"), dict) else {})
+               for cid, it in env_channels.items()}
+    issues: dict = {}
+
+    def bad(cid, code):
+        lst = issues.setdefault(cid, [])
+        if code not in lst:
+            lst.append(code)
+
+    roles = {cid for cid, m in meta_of.items() if m.get("channelRole") == VALIDITY_ROLE}
+    for cid, m in meta_of.items():
+        role = m.get("channelRole")
+        if "channelRole" in m and role is not None and (not isinstance(role, str) or not role):
+            bad(cid, "invalidChannelRole")
+        if m.get("validityOf") is not None and cid not in roles:
+            bad(cid, "validityOfWithoutRole")
+        if m.get("validityRules") is not None and m.get("validityChannel") is None:
+            bad(cid, "validityRulesWithoutChannel")
+    named_by: dict = {}
+    quality, assessed, diagnostic = {}, set(), {}
+    for pid, m in meta_of.items():
+        ref = m.get("validityChannel")
+        if ref is None:
+            continue
+        assessed.add(pid)
+        if not _is_channel_reference(ref):
+            bad(pid, "validityChannelInvalidReference")
+            continue
+        if ref == pid:
+            bad(pid, "validityChannelSelfReference")
+            continue
+        if ref not in meta_of:
+            bad(pid, "validityChannelUnknown")                       # V-01
+            continue
+        named_by.setdefault(ref, []).append(pid)
+        if pid in roles:
+            bad(pid, "validityParentIsCompanion")                    # S01
+        cm = meta_of[ref]
+        if ref not in roles:
+            bad(pid, "validityCompanionRoleMissing")                 # V-02
+            continue
+        if cm.get("validityOf") != pid:
+            bad(ref, "validityOfMismatch")                           # V-02
+        if cm.get("validityChannel") is not None:
+            bad(ref, "validityCompanionHasValidity")                 # S01
+        if cm.get("rowAlignedWith") != pid:
+            bad(ref, "validityCompanionNotRowAligned")               # V-03
+        if (by_id.get(ref) or {}).get("valueType") != "string":
+            bad(ref, "validityCompanionNotString")                   # V-04
+        if any(cm.get(k) is not None for k in VALIDITY_FORBIDDEN_UNIT_KEYS) or \
+                env_channels[ref].get("unit") is not None:
+            bad(ref, "validityCompanionHasUnit")                     # V-06
+    for ref, parents in named_by.items():
+        if len(parents) > 1:
+            for pid in parents:
+                bad(pid, "validityCompanionShared")                  # V-02
+    for cid in roles:
+        if cid not in named_by:
+            bad(cid, "validityCompanionOrphan")                      # V-02
+    # per-row checks (V-05, V-07) and rule reconciliation (V-08, V-09)
+    for pid in sorted(assessed, key=str):
+        ref = meta_of[pid].get("validityChannel")
+        if issues.get(pid) or issues.get(ref) or ref not in roles:
+            continue
+        if pid not in readable or ref not in readable:
+            bad(pid, "validityNotVerifiable")
+            continue
+        (ppath, plines, pts), (cpath, clines, cts) = readable[pid], readable[ref]
+        if plines != clines or pts != cts:
+            bad(ref, "validityCompanionNotRowAligned")
+            continue
+        classes = bytearray()
+        tally = {"valid": 0, "missing": 0, "invalid": 0, "unspecified": 0,
+                 "nonFinite": 0, "suspected": 0, "confirmedInvalid": 0,
+                 "unassessed": 0}
+        row_ok = True
+        for (pt_s, pv), (ct_s, cv) in zip(
+                _parsed_rows(ppath, pts, by_id[pid].get("valueType")),
+                _parsed_rows(cpath, cts, "string")):
+            if pt_s != ct_s:
+                bad(ref, "validityCompanionNotRowAligned")
+                row_ok = False
+                break
+            if not isinstance(cv, str) or cv not in VALIDITY_CLASSES:
+                bad(ref, "validityClassInvalid")                     # V-05
+                row_ok = False
+                continue
+            if cv != "unflagged" and _value_category(pv) is not None:
+                bad(ref, "validityClassInconsistentWithValue")       # V-07
+                row_ok = False
+                continue
+            classes.append(VALIDITY_CLASSES.index(cv))
+            tally[_row_category(pv, cv)] += 1
+        if not row_ok:
+            continue
+        rule_codes = _check_validity_rules(meta_of[pid].get("validityRules") or [],
+                                           len(classes), classes)
+        for code in rule_codes:
+            bad(pid, code)
+        if rule_codes:
+            diagnostic[pid] = tally       # computed, but not an assessed count
+        else:
+            quality[pid] = tally
+    completed = {pid for pid in quality
+                 if not issues.get(pid)
+                 and not issues.get(meta_of[pid].get("validityChannel"))}
+    return {"issues": issues, "quality": {p: quality[p] for p in completed},
+            "assessed": assessed, "completed": completed,
+            "diagnostic": diagnostic, "roles": roles}
 
 
 def _expected_generation_files(generation_dir: Path, manifest_channels: list,
@@ -1027,6 +1525,19 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
     this function - a channel can be structurally 100% complete while
     every value is INVALID, and that is not a contradiction.
 
+    Per-sample validity (E3.4-C F02, REPORT.md §51, corrected §52): each
+    channel also reports "validityAssessment" - "notDeclared" (no
+    companion; valueQuality is the value-level tally, validityAssessed
+    false), "completed" (companion verified; valueQuality is the extended
+    tally, validityAssessed true), "failed" (companion declared but some
+    check failed: the channel is NOT ok, validityAssessed false,
+    valueQuality None, the value-level tally kept as valueLevelQuality
+    and, when rows classified but rules did not reconcile, the computed
+    tally as validityDiagnosticTally) or "auxiliary" (the companion
+    itself). Validity companions are auxiliary classification channels:
+    summing valueQuality["valid"] over all channels is NOT a measurement
+    census - use "census" and filter on channelRole.
+
     Every JSON read in this function goes through _safe_json_load() or
     an isinstance() check before use - malformed JSON, a wrong top-level
     type, or a missing required key is always a structured issue in the
@@ -1072,6 +1583,7 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
     ids_seen: set = set()
     by_id: dict = {}
     files_seen: dict = {}
+    readable: dict = {}     # E3.4-B row alignment: id -> (path, lines, tsType)
 
     for mc in manifest_channels:
         if not isinstance(mc, dict) or "id" not in mc:
@@ -1140,6 +1652,8 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
                     issues.append("sampleCountMismatch")
                 if scan["malformed"]:
                     issues.append("malformedRecord")
+                elif cid not in readable:
+                    readable[cid] = (fpath, scan["lines"], timestamp_type)
                 value_quality = scan["valueQuality"]
 
         entry = channel_results.setdefault(
@@ -1150,6 +1664,8 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
             entry["valueQuality"] = value_quality
 
     envelope = None
+    vres = None             # E3.4-C F02 validity contract result
+    env_meta_roles: dict = {}
     envelope_path = generation_dir / "envelope.json"
     if envelope_path.is_file():
         envelope, eerr = _safe_json_load(envelope_path)
@@ -1165,6 +1681,7 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
         if not isinstance(content, dict) or not isinstance(run_meta, dict):
             dataset_issues.append("malformedEnvelopeStructure")
         else:
+            validity_ids = _declared_validity_ids(content)
             # E3.2-F05: recompute the envelope's own canonical content
             # hash via the existing framework's own hashing mechanism -
             # previously only the embedded-calibration cross-reference
@@ -1234,7 +1751,9 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
                 # never touched here).
                 channels_level = coverage.get("channels")
                 if isinstance(channels_level, dict) and "extracted" in channels_level:
-                    if channels_level["extracted"] != len(ids_seen):
+                    # V-A08: validity companions are auxiliary, never
+                    # counted as extracted channels
+                    if channels_level["extracted"] != len(ids_seen - validity_ids):
                         dataset_issues.append("channelCountReconciliationMismatch")
 
             env_items = content.get("items")
@@ -1314,6 +1833,44 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
             for cid in ids_seen - env_channels.keys():
                 dataset_issues.append(f"unexpectedManifestEntry:{cid}")
 
+            # E3.4-B: optional generic row alignment ("rowAlignedWith").
+            # A channel without the key is untouched (backward
+            # compatible); a failed alignment fails the CHILD channel,
+            # so allOk is False and finalization refuses to publish.
+            env_meta = {cid: (it.get("meta") if isinstance(it.get("meta"), dict)
+                              else {})
+                        for cid, it in env_channels.items()}
+            for cid, codes in _row_alignment_issues(env_meta, readable).items():
+                entry = channel_results.setdefault(
+                    cid, {"ok": True, "issues": [], "valueQuality": None})
+                entry["issues"].extend(codes)
+                entry["ok"] = False
+
+            # E3.4-C F02: the validity-companion contract V-01..V-12.
+            # Channels without validity keys are untouched (backward
+            # compatible); a failure fails the channel, so allOk is False
+            # and finalization refuses to publish.
+            vres = _validity_checks(env_channels, by_id, readable)
+            for cid, codes in vres["issues"].items():
+                entry = channel_results.setdefault(
+                    cid, {"ok": True, "issues": [], "valueQuality": None})
+                entry["issues"].extend(codes)
+                entry["ok"] = False
+            # F02 corrective (§52): a declared but not completed
+            # assessment fails the PARENT too - whatever check failed
+            # (its own, the companion's, rows or rules) - and its
+            # pre-validity tally is never presented as an assessed count.
+            for cid in vres["assessed"] - vres["completed"]:
+                entry = channel_results.setdefault(
+                    cid, {"ok": True, "issues": [], "valueQuality": None})
+                if "validityAssessmentFailed" not in entry["issues"]:
+                    entry["issues"].append("validityAssessmentFailed")
+                entry["ok"] = False
+            for cid, tally in vres["quality"].items():
+                channel_results[cid]["valueQuality"] = tally     # V-11
+            env_meta_roles = {cid: env_meta[cid].get("validityOf")
+                              for cid in vres["roles"]}
+
             # GROK-E3.2-F02: reconcile the envelope's OWN reported
             # extraction count (coverage.samples.extracted, this
             # module's own convention for the level name) against the
@@ -1333,7 +1890,8 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
                     if isinstance(samples_coverage["samples"], dict) else None
                 manifest_total_lines = sum(
                     mc.get("lines", 0) for mc in manifest_channels
-                    if isinstance(mc, dict) and isinstance(mc.get("lines"), int))
+                    if isinstance(mc, dict) and isinstance(mc.get("lines"), int)
+                    and mc.get("id") not in validity_ids)   # V-A08
                 if claimed_extracted != manifest_total_lines:
                     dataset_issues.append("extractedCountReconciliationMismatch")
 
@@ -1392,10 +1950,51 @@ def verify_dataset(generation_dir, require_envelope: bool = False) -> dict:
         generation_dir,
         _expected_generation_files(generation_dir, manifest_channels, envelope)))
 
+    # V-11 (V-A01, V-A02, S02): what "valid" means, beside every tally;
+    # V-12 (V-A08, S05): the validity-specific census.
+    # F02 corrective (§52): "validityAssessed" is true only for a
+    # COMPLETED assessment; "validityAssessment" states the outcome.
+    declared = vres["assessed"] if vres else set()
+    completed = vres["completed"] if vres else set()
+    diagnostic = vres["diagnostic"] if vres else {}
+    roles = vres["roles"] if vres else set()
+    for cid, entry in channel_results.items():
+        if cid in roles:
+            entry["channelRole"] = VALIDITY_ROLE
+            entry["validityAssessed"] = False
+            entry["validityAssessment"] = VALIDITY_ASSESSMENT_AUXILIARY
+            entry["validMeaning"] = ("auxiliary validity classification of channel "
+                                     f"{env_meta_roles.get(cid)!r}; not a measurement")
+        elif cid in completed:
+            entry.update(validity_status(True))
+            entry["validityAssessment"] = VALIDITY_ASSESSMENT_COMPLETED
+        elif cid in declared:
+            entry["validityAssessed"] = False
+            entry["validityAssessment"] = VALIDITY_ASSESSMENT_FAILED
+            entry["validMeaning"] = VALID_MEANING_FAILED
+            entry["valueLevelQuality"] = entry.get("valueQuality")
+            entry["valueQuality"] = None
+            if cid in diagnostic:
+                entry["validityDiagnosticTally"] = diagnostic[cid]
+        else:
+            entry.update(validity_status(False))
+            entry["validityAssessment"] = VALIDITY_ASSESSMENT_NOT_DECLARED
+    lines_of = {mc["id"]: mc.get("lines") for mc in manifest_channels
+                if isinstance(mc, dict) and isinstance(mc.get("id"), (str, int))
+                and not isinstance(mc.get("id"), bool)
+                and isinstance(mc.get("lines"), int)}
+    census = {
+        "scope": CENSUS_SCOPE,
+        "channelsExcludingValidity": len(ids_seen - roles),
+        "samplesExcludingValidity": sum(v for k, v in lines_of.items() if k not in roles),
+        "validityChannels": len(ids_seen & roles),
+        "validityRows": sum(v for k, v in lines_of.items() if k in roles),
+    }
     all_ok = not dataset_issues and all(c["ok"] for c in channel_results.values())
     return {"formatVersion": version, "versionSupported": True,
             "allOk": all_ok, "channels": channel_results,
-            "datasetIssues": dataset_issues}
+            "datasetIssues": dataset_issues, "census": census,
+            "validityReconciliation": VALIDITY_RECONCILIATION_SCOPE}
 
 
 # --------------------------------------------------------------- clock identity

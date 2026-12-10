@@ -63,12 +63,34 @@ current without checking the live status in
 8. **Preserve historical evidence.** Finding identifiers, acceptance
    decisions, section numbers, and evidence references in REPORT.md are
    never renumbered, reworded, or deleted once written. Corrections are
-   recorded as new sections, not edits to old ones.
+   recorded as new sections, not edits to old ones. One owner-authorized
+   exception exists: on 2026-12-10, the personal name in REPORT.md §25.9
+   was replaced with `(withheld)`, recorded in REPORT.md §54.9. Any other
+   exception needs its own explicit owner authorization, and Git history
+   is never rewritten.
+
+9. **GPS preservation and disclosure (any manufacturer or format).**
+   - Recorded GPS data is preserved locally at full precision, including
+     positions away from any circuit. It is never filtered by track or
+     geofence, truncated or rounded.
+   - Shared evidence (REPORT.md, review packages, anything leaving the
+     git-ignored `local/` tree) contains no GPS coordinate values, raw or
+     derived. It also contains no identifiable routes, maps or plots that
+     reveal private locations, and no metadata that reveals private
+     locations.
+   - Aggregates, distances, counts and hashes are permitted.
+
+   This complements A.6, which redacts PII-shaped values. Source: E3.4-A
+   reviewer decisions 1 and 4 and clarification C05 (2026-12-09; REPORT.md
+   §44).
 
 ## B. Current milestone authorization status (changes as new instructions arrive — check before relying on this)
 
-As of 2026-12-09 (REPORT.md §36, §37, §43; E3.3 accepted and closed
-2026-12-09):
+As of 2026-12-10 (REPORT.md §36, §37, §43, §44–§54; E3.3 accepted and
+closed 2026-12-09; E3.4-A and E3.4-B accepted 2026-12-09; E3.4-C,
+including F02 and the H4–H7 final holdout evaluation, accepted with
+documented limitations 2026-12-10, REPORT.md §54; E3.4 closeout prepared,
+commit awaiting owner authorization):
 
 - **E3.3-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
   MaxxECU investigation, validation and adapter design (REPORT.md §38).
@@ -102,9 +124,129 @@ As of 2026-12-09 (REPORT.md §36, §37, §43; E3.3 accepted and closed
   - Reuse existing evidence where sufficient, and keep the established
     limitations.
   - Prepare the closeout report and evidence.
-- **Still not authorized**: AiM integration; reopening E3.1, E3.2 or
-  E3.3; modifying Garage; new architecture; any new release tag; any
-  commit or push beyond the authorized E3.3 milestone commit.
+- **E3.4 "AiM telemetry integration" is ACCEPTED WITH DOCUMENTED
+  LIMITATIONS** (2026-12-10; REPORT.md §54). It ran in three phases, each
+  with its own review gate: E3.4-A (investigation, independent validation
+  and adapter design), E3.4-B (production adapter), E3.4-C (final accuracy
+  validation and closeout). All three are accepted. The limitations of
+  REPORT.md §52.7 and §53.13 stand, and no further decoding coverage is
+  pursued. The closeout is prepared; commit and push await the owner's
+  separate authorization.
+  - **E3.4-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09;
+    REPORT.md §44, §45, §46.1). F01–F06 are accepted; F04 is subject to
+    the source-specific restriction below.
+  - **E3.4-B is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09;
+    REPORT.md §46, §47, §48.1): the AiM adapter `aim-xrk-shim` 0.2.0,
+    validation tool 0.4.0, the minimal core `rowAlignedWith` verification
+    and 214 passing regression tests. It is E3.4-C's comparison baseline.
+    Binding on E3.4-B, and carried into E3.4-C:
+    - a standalone, unregistered `build_dataset()` over the validated
+      byte reader, shared with the validation tool;
+    - no AiM DLL, RaceStudio 3 or third-party dependency;
+    - repeated-run exclusion ONLY for source sha256 `b50764ff…446b5f`,
+      after its established boundaries and structural evidence are
+      reproduced; every other source keeps repeated records, reported
+      as an observation;
+    - native record timestamps, record offsets, in-record ordinals,
+      states and labels preserved, with row-aligned companions; no
+      synthesized timestamp; vendor interpretations kept apart; disputed
+      values as recorded; undecoded records in coverage; GPS per A.9;
+    - `rowAlignedWith` manufacturer-independent, the two-column TSV
+      unchanged, backward compatible;
+    - the canonical unit describes the published (stored) number; vendor
+      display units, conversions and confidence are kept separate, and
+      an unestablished stored unit is unknown (F01);
+    - the approved source is refused whenever its established exclusion
+      is not reproduced, including when no run is detected (F04);
+    - the two existing recordings remain the acceptance corpus; no new
+      decoding rules without separate authorization.
+  - **E3.4-C is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-10,
+    ChatGPT and Grok; REPORT.md §54). History: authorized 2026-12-09
+    (REPORT.md §48) for expanded validation and final engineering, and
+    submitted for independent review (§48.10). The
+    review returned **AMEND BEFORE ACCEPTANCE** (F01–F12, GRO-01–GRO-12).
+    **Round 2** corrective engineering is complete and **SUBMITTED FOR
+    INDEPENDENT REVIEW** (§49). F02 (sample validity, E3-S06) is
+    **stopped at the core design gate**: the manufacturer-independent
+    validity proposal awaits review, and **no core change is authorized
+    until the owner says so**. 2026-12-10: the reviewers accepted the
+    direction subject to binding amendments V-A01–V-A08; the amended
+    proposal (REPORT.md §50) was **accepted for implementation**
+    (V-A01–V-A08 binding, safeguards S01–S05). The implementation
+    (REPORT.md §51: core validity companions in `adef/core/timeseries.py`
+    only, `aim-xrk-shim` 0.5.0, tool 0.7.0) was reviewed: **AMEND**
+    (one verification-reporting defect). The correction (REPORT.md §52:
+    a declared but failed validity assessment now fails the parent and
+    is never reported as assessed) was independently reviewed (ChatGPT,
+    Grok) and **F02 is ACCEPTED WITH DOCUMENTED LIMITATIONS**
+    (2026-12-10); the engineering baseline is 306/306. The final
+    independent holdout evaluation of H4–H7 (REPORT.md §53: the
+    original frozen run plus an independent audit and reproducibility
+    run; Claude Code owns the evaluation and the milestone
+    documentation) exposed no acceptance-blocking defect and is
+    **ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-10, ChatGPT and
+    Grok; REPORT.md §54). No decoding rule, validity rule, provenance
+    entry, implementation file or test was changed from it. The
+    holdouts stay validity-unassessed. `(G` 20/2, `(G` 4/2 and `(M` 6/4
+    were not present (not evaluated); `(M` 6/4 remains provisional.
+    H1–H3 stay labelled regression. The accepted implementation is the
+    30-file freeze recorded in REPORT.md §54.7. No commit, push, tag or
+    adapter registration until the owner authorizes it. The §25.9
+    historical personal name was redacted under a specific
+    owner-authorized exception to A.8 (REPORT.md §54.9); Git history
+    and tags are not rewritten. The
+    following stays binding on the accepted E3.4-C work:
+    - the approved corpus is frozen by sha256
+      (`local/aim-xrk/e3.4c/CORPUS-MANIFEST.json`): V01–V12 working,
+      H1–H3 reserved holdouts. No substitution without a documented
+      reason and authorization. Other recordings from the holdout logger
+      units (identified in the local manifest) are excluded from development use;
+    - phases in order: C1 unmodified baseline evaluation of V01–V12
+      (results retained before any correction); C2 targeted,
+      evidence-supported engineering with positive and negative tests;
+      C3 first evaluation of H1–H3 only after the implementation files
+      are frozen and hashed. A holdout that exposes a defect stops the
+      work for review; holdouts are never tuned against;
+    - decoding rules only from source structure plus independent
+      reference evidence, never from width alone; insufficient evidence
+      keeps a record undecoded; no synthesized timestamps or reordered
+      samples;
+    - the 914 repeated-run exclusion stays bound to its sha256; no
+      generalized exclusion rule without independent evidence and
+      separate approval;
+    - recorded values, stored units, vendor display units, conversions
+      and physical accuracy stay distinct; original track metadata is
+      preserved even when wrong (GPS-derived track identification is a
+      future capability);
+    - classification of a recording comes from its native format and
+      internal metadata, never a folder name (`simdata` is misleading;
+      simulator recordings in these archives are `.ibt`); conflicting
+      metadata is preserved and uncertainty reported;
+    - the vendor DLL remains an independent validation reference under
+      the accepted execution controls (§44.3); MATLAB is not required and
+      MATLAB exports are not a requirement or selection criterion;
+    - XRZ, DRK, GPK, RRK, MoTeC, VBOX and MATLAB support are out of
+      scope; no adapter registration; no core redesign (a needed core
+      change is documented and stops the work for authorization).
+  - Binding on E3.4: native per-channel timestamps and rates, with no
+    common grid; five independent verdicts per channel; both verified
+    recordings, with the third e46-canada recording excluded; the vendor
+    DLL only in a standalone, offline, controlled tool, never in `adef/`,
+    the repository or shared packages; GPS per A.9.
+- **Still not authorized**: any further change to `adef/`; additional
+  AiM decoding coverage or reopening accepted E3.4 engineering;
+  registering the AiM adapter; reopening E3.1, E3.2 or E3.3 (including
+  MaxxECU engineering); modifying Garage, AEL or DSSS; new architecture;
+  any further REPORT.md redaction; rewriting Git history; any new
+  release tag; any commit or push of the E3.4 work until the owner
+  authorizes it; starting the next manufacturer milestone. The
+  owner-directed priorities, recorded in ENGINEERING_BACKLOG.md and not
+  begun, are: (1) MoTeC M1 ECU configuration and calibration extraction;
+  (2) legacy MoTeC ECU Manager configuration and calibration extraction;
+  (3) additional data-logging formats afterward. Both MoTeC families are
+  to be developed toward reliable, independently validated extraction.
+  The next milestone begins only after the owner approves the AiM XRK
+  closeout.
 - **No new release tag beyond `v0.2.1-e2`** is authorized yet; that tag
   and its underlying commit must remain unchanged.
 - E3.1's accepted architecture (Part B) carries eight mandatory

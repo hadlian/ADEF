@@ -2231,6 +2231,810 @@ def e33b03_non_dict_embedded_calibration_is_structured():
         "malformedEmbeddedCalibrationReference")
 
 
+# ------------------------------------------------ E3.4-B row alignment
+
+def _ra_generation(specs):
+    """specs: [(id, samples, valueType, timestampType, extra_meta)].
+    A clean generation (manifest + self-consistent envelope) whose
+    channel metadata carries each spec's extra keys (e.g. rowAlignedWith,
+    clockIdentity). Returns (root, gen_id, gen_dir)."""
+    root = _tmp()
+    gen_id, gen_dir = ts.stage_generation(root)
+    chans, items = [], []
+    for cid, samples, vt, tt, extra in specs:
+        rel = f"{cid}.tsv"
+        wm = ts.write_channel_samples(gen_dir / rel, samples, vt, tt)
+        cm = {"id": cid, "file": rel, "valueType": vt, "timestampType": tt, **wm}
+        chans.append(cm)
+        meta = {"samplesFile": rel, "samplesSha256": wm["sha256"],
+                "samplesLines": wm["lines"], "samplesBytes": wm["bytes"],
+                "samplesValueType": vt, "samplesTimestampType": tt,
+                "clockIdentity": "clk-a", **extra}
+        items.append(CanonicalItem(id=cid, level="channels", kind="channel-meta",
+                                   provenance="named", meta=meta))
+    ts.write_manifest(gen_dir, chans)
+    level_counts = {"samples": ts.channel_sample_coverage(
+        [{"declared": c["lines"], "read": c["lines"]} for c in chans])}
+    env = build_envelope("synthetic-ts-adapter", "0.0.0-test", "0" * 64,
+                         items, level_counts, warnings=[])
+    (gen_dir / "envelope.json").write_text(json.dumps(env), encoding="utf-8")
+    return root, gen_id, gen_dir
+
+
+_RA_PARENT = [(0, 1.5), (10, 2.5), (10, 3.5), (5, 4.5)]   # duplicate + non-monotonic
+
+
+def _ra_check(test_id, label, specs, child, expected_issue):
+    root, gen_id, gen_dir = _ra_generation(specs)
+    try:
+        try:
+            fin = ts.finalize_generation(root, gen_id)
+            raised = None
+        except Exception as e:
+            fin, raised = None, type(e).__name__
+        issues = [] if fin is None else fin["channels"].get(child, {}).get("issues", [])
+        ok = (raised is None and fin["allOk"] is False and expected_issue in issues
+              and ts.current_generation(root) is None)
+        report(test_id, label, ok,
+               f"raised={raised} childIssues={issues} "
+               f"published={ts.current_generation(root)}")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def ra01_aligned_companions_publish_and_unaligned_channels_unaffected():
+    specs = [
+        ("p", _RA_PARENT, "float", "int", {}),
+        ("p#record", [(0, 100), (10, 120), (10, 120), (5, 140)], "int", "int",
+         {"rowAlignedWith": "p"}),
+        ("p#label", [(0, "a"), (10, "b"), (10, "c"), (5, "d")], "string", "int",
+         {"rowAlignedWith": "p#record"}),            # a chain p#label -> p#record -> p
+        ("other", [(3, 1), (4, 2)], "int", "int", {}),   # no key: unaffected
+    ]
+    root, gen_id, gen_dir = _ra_generation(specs)
+    try:
+        fin = ts.finalize_generation(root, gen_id)
+        ok = (fin["allOk"] is True and ts.current_generation(root) == gen_id
+              and all(c["ok"] for c in fin["channels"].values()))
+        report("RA-01", "E3.4-B: row-aligned companions (int, string, and a chain) "
+                        "with duplicate and non-monotonic timestamps verify and "
+                        "publish; a channel without rowAlignedWith is unaffected",
+               ok, f"allOk={fin['allOk']} published={ts.current_generation(root) == gen_id} "
+                   f"issues={ {k: v['issues'] for k, v in fin['channels'].items()} }")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def ra02_unknown_parent_refused():
+    _ra_check("RA-02", "E3.4-B: rowAlignedWith naming a channel that does not "
+                       "exist fails verification and is not published",
+              [("p", _RA_PARENT, "float", "int", {}),
+               ("c", [(0, 1), (10, 2), (10, 3), (5, 4)], "int", "int",
+                {"rowAlignedWith": "nope"})],
+              "c", "rowAlignmentUnknownParent")
+
+
+def ra03_self_reference_refused():
+    _ra_check("RA-03", "E3.4-B: a self-reference fails verification",
+              [("c", [(0, 1)], "int", "int", {"rowAlignedWith": "c"})],
+              "c", "rowAlignmentSelfReference")
+
+
+def ra04_cycle_refused():
+    _ra_check("RA-04", "E3.4-B: a circular reference (a -> b -> a) fails "
+                       "verification",
+              [("a", [(0, 1)], "int", "int", {"rowAlignedWith": "b"}),
+               ("b", [(0, 2)], "int", "int", {"rowAlignedWith": "a"})],
+              "a", "rowAlignmentCycle")
+
+
+def ra05_count_mismatch_refused():
+    _ra_check("RA-05", "E3.4-B: a companion with one record fewer than its parent "
+                       "fails verification",
+              [("p", _RA_PARENT, "float", "int", {}),
+               ("c", [(0, 1), (10, 2), (10, 3)], "int", "int", {"rowAlignedWith": "p"})],
+              "c", "rowAlignmentCountMismatch")
+
+
+def ra06_timestamp_mismatch_refused():
+    _ra_check("RA-06", "E3.4-B: equal counts but one differing timestamp (rows "
+                       "swapped in time order) fails verification",
+              [("p", _RA_PARENT, "float", "int", {}),
+               ("c", [(0, 1), (10, 2), (5, 3), (10, 4)], "int", "int",
+                {"rowAlignedWith": "p"})],
+              "c", "rowAlignmentTimestampMismatch")
+
+
+def ra07_timestamp_type_mismatch_refused():
+    _ra_check("RA-07", "E3.4-B: equal numeric timestamps but a different "
+                       "timestampType (int vs float) fails verification",
+              [("p", [(0, 1), (1, 2)], "int", "int", {}),
+               ("c", [(0.0, 1), (1.0, 2)], "int", "float", {"rowAlignedWith": "p"})],
+              "c", "rowAlignmentTimestampMismatch")
+
+
+def ra08_clock_identity_mismatch_refused():
+    _ra_check("RA-08", "E3.4-B: identical rows but a different clockIdentity "
+                       "fails verification",
+              [("p", _RA_PARENT, "float", "int", {}),
+               ("c", [(0, 1), (10, 2), (10, 3), (5, 4)], "int", "int",
+                {"rowAlignedWith": "p", "clockIdentity": "clk-b"})],
+              "c", "rowAlignmentClockMismatch")
+
+
+def ra09_invalid_reference_refused():
+    _ra_check("RA-09", "E3.4-B: a non-identifier rowAlignedWith (a bool) fails "
+                       "verification as an invalid reference",
+              [("p", [(0, 1)], "int", "int", {}),
+               ("c", [(0, 1)], "int", "int", {"rowAlignedWith": True})],
+              "c", "rowAlignmentInvalidReference")
+    bad = []
+    for v in ("", True, [], {"x": 1}, 1.5):
+        try:
+            ts.validate_channel_metadata({"rowAlignedWith": v})
+            bad.append(repr(v))
+        except ValueError:
+            pass
+    good = []
+    for v in ("p", 7, None):
+        try:
+            ts.validate_channel_metadata({"rowAlignedWith": v})
+            good.append(repr(v))
+        except ValueError:
+            pass
+    report("RA-09b", "E3.4-B: validate_channel_metadata() shape-checks "
+                     "rowAlignedWith (str/int/None accepted; '', bool, list, dict, "
+                     "float rejected)",
+           not bad and len(good) == 3, f"acceptedBad={bad} acceptedGood={good}")
+
+
+def ra10_unreadable_parent_is_not_verifiable():
+    root, gen_id, gen_dir = _ra_generation(
+        [("p", [(0, 1), (1, 2)], "int", "int", {}),
+         ("c", [(0, 1), (1, 2)], "int", "int", {"rowAlignedWith": "p"})])
+    try:
+        with open(gen_dir / "p.tsv", "ab") as f:
+            f.write(b"not-a-record\n")
+        fin = ts.finalize_generation(root, gen_id)
+        ci = fin["channels"]["c"]["issues"]
+        ok = (fin["allOk"] is False and "rowAlignmentNotVerifiable" in ci
+              and ts.current_generation(root) is None)
+        report("RA-10", "E3.4-B: if the parent file is malformed the companion's "
+                        "alignment is reported as not verifiable (never assumed)",
+               ok, f"childIssues={ci} parentIssues={fin['channels']['p']['issues']}")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def ra11_documented_limitation_value_permutation_within_equal_timestamps():
+    """Asserts the DOCUMENTED limitation, so it cannot silently change:
+    swapping two companion values that share one timestamp still passes
+    structural alignment. Detecting it is the adapter's own test burden."""
+    root, gen_id, gen_dir = _ra_generation(
+        [("p", _RA_PARENT, "float", "int", {}),
+         ("c", [(0, 100), (10, 140), (10, 120), (5, 160)], "int", "int",
+          {"rowAlignedWith": "p"})])
+    try:
+        fin = ts.finalize_generation(root, gen_id)
+        doc = "permutation" in ts.__doc__ and "permutation" in \
+            ts._row_alignment_issues.__doc__
+        report("RA-11", "E3.4-B: documented limitation - permuted values among rows "
+                        "sharing one timestamp are NOT detectable by structural "
+                        "alignment (passes), and the limitation is documented",
+               fin["allOk"] is True and doc,
+               f"allOk={fin['allOk']} limitationDocumented={doc}")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def ra12_no_envelope_means_no_alignment_claim():
+    """Backward compatibility of the lower layer: manifest-only inspection
+    (require_envelope=False) carries no channel metadata and so makes no
+    alignment claim; publication still requires the envelope."""
+    d = _tmp()
+    try:
+        meta = ts.write_channel_samples(d / "a.tsv", [(0, 1)], "int", "int")
+        ts.write_manifest(d, [{"id": "a", "file": "a.tsv", "valueType": "int",
+                               "timestampType": "int", **meta}])
+        r = ts.verify_dataset(d)
+        report("RA-12", "E3.4-B: manifest-only verification of a pre-E3.4-B layout "
+                        "is unchanged (no envelope, no alignment metadata, allOk)",
+               r["allOk"] is True, f"allOk={r['allOk']} issues={r['datasetIssues']}")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- E3.4-C F02
+# Per-sample validity companion (REPORT.md §50, §51): core P1-P10, N1-N22,
+# and the implementation safeguards S01, S02, S05.
+
+_VA_P = [(0, 1.5), (10, -12289.0), (10, 3.5), (20, float("inf")), (30, 5.5),
+         (40, 6.5)]                        # duplicate timestamp, a non-finite row
+_VA_C = [(0, "unflagged"), (10, "suspected"), (10, "unflagged"), (20, "unflagged"),
+         (30, "confirmedInvalid"), (40, "unassessed")]
+
+
+def _va_rules(extra=None):
+    rules = [{"ruleId": "r-susp", "class": "suspected", "basis": "test basis",
+              "evidence": "test evidence", "rows": [[1, 2]], "rowCount": 1},
+             {"ruleId": "r-conf", "class": "confirmedInvalid", "basis": "b",
+              "evidence": {"source": "test"}, "rows": [[4, 5]], "rowCount": 1},
+             {"ruleId": "r-unas", "class": "unassessed", "basis": "b",
+              "evidence": "e", "rows": [[5, 6]], "rowCount": 1}]
+    return rules if extra is None else extra
+
+
+def _va_specs(parent_meta=None, comp_meta=None, comp=None, comp_vt="string",
+              comp_id="p#validity", extra=()):
+    pm = {"validityChannel": comp_id, "validityRules": _va_rules()}
+    pm.update(parent_meta or {})
+    pm = {k: v for k, v in pm.items() if v is not _DROP}
+    cm = {"channelRole": "validity", "validityOf": "p", "rowAlignedWith": "p"}
+    cm.update(comp_meta or {})
+    cm = {k: v for k, v in cm.items() if v is not _DROP}
+    return [("p", _VA_P, "float", "int", pm, None),
+            (comp_id, _VA_C if comp is None else comp, comp_vt, "int", cm, None),
+            *extra]
+
+
+_DROP = object()
+
+
+def _va_generation(specs, coverage_all=False):
+    """specs: [(id, samples, valueType, timestampType, extra_meta, unit)].
+    Coverage excludes channels declaring channelRole 'validity' (V-A08)
+    unless coverage_all."""
+    root = _tmp()
+    gen_id, gen_dir = ts.stage_generation(root)
+    chans, items, counted = [], [], []
+    for cid, samples, vt, tt, extra, unit in specs:
+        rel = f"{cid.replace('#', '_')}.tsv"
+        wm = ts.write_channel_samples(gen_dir / rel, samples, vt, tt)
+        chans.append({"id": cid, "file": rel, "valueType": vt, "timestampType": tt, **wm})
+        meta = {"samplesFile": rel, "samplesSha256": wm["sha256"],
+                "samplesLines": wm["lines"], "samplesBytes": wm["bytes"],
+                "samplesValueType": vt, "samplesTimestampType": tt,
+                "clockIdentity": "clk-a", **extra}
+        items.append(CanonicalItem(id=cid, level="channels", kind="channel-meta",
+                                   provenance="named", unit=unit, meta=meta))
+        if coverage_all or extra.get("channelRole") != "validity":
+            counted.append(wm["lines"])
+    ts.write_manifest(gen_dir, chans)
+    level_counts = {"samples": ts.channel_sample_coverage(
+        [{"declared": n, "read": n} for n in counted])}
+    env = build_envelope("synthetic-ts-adapter", "0.0.0-test", "0" * 64,
+                         items, level_counts, warnings=[])
+    (gen_dir / "envelope.json").write_text(json.dumps(env), encoding="utf-8")
+    return root, gen_id, gen_dir, env
+
+
+def _va_verify(specs, **kw):
+    root, gen_id, gen_dir, env = _va_generation(specs, **kw)
+    try:
+        try:
+            r = ts.verify_dataset(gen_dir, require_envelope=True)
+            raised = None
+        except Exception as e:                                   # S01: never
+            r, raised = None, f"{type(e).__name__}: {e}"
+        return r, raised, env
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def _va_neg(test_id, label, specs, channel, code, **kw):
+    r, raised, _ = _va_verify(specs, **kw)
+    issues = [] if r is None else r["channels"].get(channel, {}).get("issues", [])
+    ok = raised is None and r["allOk"] is False and code in issues
+    report(test_id, label, ok, f"raised={raised} {channel} issues={issues}")
+
+
+def va_p01_four_classes_verify_and_tally():
+    r, raised, _ = _va_verify(_va_specs())
+    p = (r or {}).get("channels", {}).get("p", {})
+    q = p.get("valueQuality") or {}
+    ok = (raised is None and r["allOk"] is True
+          and q == {"valid": 2, "missing": 0, "invalid": 0, "unspecified": 0,
+                    "nonFinite": 1, "suspected": 1, "confirmedInvalid": 1,
+                    "unassessed": 1}
+          and sum(q.values()) == len(_VA_P)
+          and p.get("validityAssessed") is True
+          and p.get("validMeaning") == ts.VALID_MEANING_ASSESSED)
+    report("VA-P1", "F02: a parent with a companion using all four classes verifies; "
+                    "each class is tallied separately, the sum equals the rows, valid "
+                    "counts only unflagged finite present rows; validityAssessed and "
+                    "the assessed meaning are reported (V-A01, V-A07, V-11)",
+           ok, f"raised={raised} quality={q} status={p.get('validityAssessed')}")
+
+
+def va_p02_parent_bytes_identical_with_and_without_companion():
+    a = _va_generation([("p", _VA_P, "float", "int", {}, None)])
+    b = _va_generation(_va_specs())
+    try:
+        pa = (a[2] / "p.tsv").read_bytes()
+        pb = (b[2] / "p.tsv").read_bytes()
+        rec = [v for _, v in ts.read_channel_samples(b[2] / "p.tsv", "float", "int")]
+        ok = pa == pb and rec[1] == -12289.0
+        report("VA-P2", "F02: the parent's stored file is byte-identical with and "
+                        "without a companion; the recorded code stays recoverable",
+               ok, f"identical={pa == pb} recorded={rec[1]}")
+    finally:
+        shutil.rmtree(a[0], ignore_errors=True)
+        shutil.rmtree(b[0], ignore_errors=True)
+
+
+def va_p03_measurement_mask():
+    P = [(0, 1.0), (1, 2.0), (2, 3.0), (3, 4.0), (4, ts.MISSING), (5, ts.INVALID),
+         (6, None), (7, float("nan"))]
+    C = [(0, "unflagged"), (1, "suspected"), (2, "confirmedInvalid"),
+         (3, "unassessed"), (4, "unflagged"), (5, "unflagged"), (6, "unflagged"),
+         (7, "unflagged")]
+    m = ts.measurement_mask(P, C)
+    m0 = ts.measurement_mask(P)
+    vq = ts.value_quality_counts(P)
+    ok = (m == [True, False, False, False, False, False, False, False]
+          and m0 == [True, True, True, True, False, False, False, False]
+          and sum(m0) == vq["valid"]
+          and sum(m) == ts.value_quality_counts_with_validity(P, C)["valid"])
+    report("VA-P3", "F02: measurement_mask() excludes suspected, confirmedInvalid, "
+                    "unassessed, non-finite, MISSING, INVALID and None and includes "
+                    "unflagged; with no companion it equals today's valid set; the "
+                    "tally is defined through the same classification (V-A04)",
+           ok, f"mask={m} unassessedMask={m0}")
+
+
+def va_p04_sentinel_like_value_without_rule_not_flagged():
+    r, raised, _ = _va_verify([("x", [(0, -12289), (1, 5)], "int", "int", {}, None)])
+    x = (r or {}).get("channels", {}).get("x", {})
+    ok = (raised is None and r["allOk"] is True and x["valueQuality"]["valid"] == 2
+          and x.get("validityAssessed") is False
+          and x.get("validMeaning") == ts.VALID_MEANING_UNASSESSED)
+    report("VA-P4", "F02: a sentinel-like number (-12289) in a channel without a rule "
+                    "is not flagged: counted valid, validityAssessed false, with the "
+                    "unassessed meaning (no global value rule)",
+           ok, f"quality={x.get('valueQuality')} assessed={x.get('validityAssessed')}")
+
+
+def va_p05_pre_f02_dataset_verification_unchanged():
+    specs = [("a", [(0, 1), (1, ts.MISSING), (2, 3)], "int", "int", {}, None),
+             ("a#record", [(0, 9), (1, 9), (2, 9)], "int", "int",
+              {"rowAlignedWith": "a"}, None)]
+    r, raised, _ = _va_verify(specs)
+    a = (r or {}).get("channels", {}).get("a", {})
+    ok = (raised is None and r["allOk"] is True
+          and a["valueQuality"] == {"valid": 2, "missing": 1, "invalid": 0,
+                                    "unspecified": 0, "nonFinite": 0}
+          and a["issues"] == [] and a.get("validityAssessed") is False
+          and set(r) == {"formatVersion", "versionSupported", "allOk", "channels",
+                         "datasetIssues", "census", "validityReconciliation"})
+    report("VA-P5", "F02: a dataset without validity metadata verifies exactly as "
+                    "before: same allOk, issues and five-key valueQuality; only the "
+                    "additive validityAssessed/validMeaning, census and scope keys",
+           ok, f"quality={a.get('valueQuality')} keys={sorted(r or {})}")
+
+
+def va_p06_publication_with_companion_deterministic():
+    hashes = []
+    for _ in range(2):
+        root, gen_id, gen_dir, env = _va_generation(_va_specs())
+        try:
+            fin = ts.finalize_generation(root, gen_id)
+            hashes.append((bool(fin), env["runMetadata"]["contentHash"],
+                           (gen_dir / "manifest.json").read_bytes()))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+    ok = hashes[0][0] and hashes[0][1:] == hashes[1][1:]
+    report("VA-P6", "F02: a publication with a validity companion is deterministic: "
+                    "identical content hash and manifest twice, and it publishes",
+           ok, f"published={[h[0] for h in hashes]} sameHash={hashes[0][1] == hashes[1][1]}")
+
+
+def va_p07_valid_key_retained_for_unassessed_channels():
+    r, raised, _ = _va_verify(_va_specs(extra=(
+        ("q", [(0, 1.0), (1, 2.0)], "float", "int", {}, None),)))
+    q = (r or {}).get("channels", {}).get("q", {})
+    ok = (raised is None and set(q["valueQuality"]) ==
+          {"valid", "missing", "invalid", "unspecified", "nonFinite"}
+          and q["valueQuality"]["valid"] == 2)
+    report("VA-P7", "F02: an unassessed channel keeps the five-key valueQuality with "
+                    "'valid' unchanged in name and meaning (compatibility, V-A01)",
+           ok, f"quality={q.get('valueQuality')}")
+
+
+def va_p08_channel_level_vs_row_level_no_assessment():
+    r, raised, _ = _va_verify(_va_specs(extra=(
+        ("q", [(0, 1.0)], "float", "int", {}, None),)))
+    p, q = r["channels"]["p"], r["channels"]["q"]
+    ok = (raised is None and r["allOk"] is True
+          and p["validityAssessed"] is True and p["valueQuality"]["unassessed"] == 1
+          and q["validityAssessed"] is False and "unassessed" not in q["valueQuality"])
+    report("VA-P8", "F02: row-level 'unassessed' (inside an assessed channel) and "
+                    "channel-level validityAssessed false stay distinct (V-A02, V-A07)",
+           ok, f"p={p['validityAssessed']}/{p['valueQuality'].get('unassessed')} "
+               f"q={q['validityAssessed']}/{'unassessed' in q['valueQuality']}")
+
+
+def va_p09_census():
+    r, raised, _ = _va_verify(_va_specs(extra=(
+        ("p#record", [(t, 7) for t, _ in _VA_P], "int", "int",
+         {"rowAlignedWith": "p"}, None),)))
+    c = (r or {}).get("census", {})
+    ok = (raised is None and r["allOk"] is True
+          and c.get("validityChannels") == 1 and c.get("validityRows") == 6
+          and c.get("channelsExcludingValidity") == 2
+          and c.get("samplesExcludingValidity") == 12
+          and "no other channel" in c.get("scope", "")
+          and r["channels"]["p#validity"].get("channelRole") == "validity")
+    report("VA-P9", "F02: the census reports validity companions apart from the "
+                    "other channels; an existing record companion is NOT reclassified "
+                    "(it stays among the other channels) and the scope says so (V-A08, "
+                    "S05)", ok, f"census={c}")
+
+
+def va_p10_disjoint_rules_reconcile_with_scope_text():
+    r, raised, _ = _va_verify(_va_specs())
+    ok = (raised is None and r["allOk"] is True
+          and r.get("validityReconciliation") == ts.VALIDITY_RECONCILIATION_SCOPE
+          and "row correctness is not verified" in r["validityReconciliation"])
+    report("VA-P10", "F02: three disjoint rules of different classes reconcile; the "
+                     "result states the reconciliation is aggregate and attribution "
+                     "only (V-A03)", ok, f"scope={r.get('validityReconciliation')!r}")
+
+
+def va_negatives():
+    N = _va_neg
+    N("VA-N1", "F02 V-01: validityChannel naming a missing channel fails",
+      _va_specs(parent_meta={"validityChannel": "nope"}), "p", "validityChannelUnknown")
+    shifted = [(t + (1 if i == 2 else 0), c) for i, (t, c) in enumerate(_VA_C)]
+    N("VA-N2a", "F02 V-03: a companion with one differing timestamp fails",
+      _va_specs(comp=shifted), "p#validity", "rowAlignmentTimestampMismatch")
+    N("VA-N2b", "F02 V-03: a companion with a row fewer fails",
+      _va_specs(comp=_VA_C[:-1]), "p#validity", "rowAlignmentCountMismatch")
+    N("VA-N2c", "F02 V-03: a companion without rowAlignedWith fails",
+      _va_specs(comp_meta={"rowAlignedWith": _DROP}), "p#validity",
+      "validityCompanionNotRowAligned")
+    N("VA-N2d", "F02 V-03: a companion on another clock fails",
+      _va_specs(comp_meta={"clockIdentity": "clk-b"}), "p#validity",
+      "rowAlignmentClockMismatch")
+    for tid, val in (("VA-N3a", "unknown"), ("VA-N3b", "sentinel"), ("VA-N3c", "")):
+        bad = list(_VA_C)
+        bad[0] = (0, val)
+        N(tid, f"F02 V-05: class {val!r} outside the closed vocabulary fails",
+          _va_specs(comp=bad), "p#validity", "validityClassInvalid")
+    bad = list(_VA_C)
+    bad[0] = (0, ts.MISSING)
+    N("VA-N3d", "F02 V-05: MISSING in the companion fails",
+      _va_specs(comp=bad), "p#validity", "validityClassInvalid")
+    bad = list(_VA_C)
+    bad[3] = (20, "suspected")
+    N("VA-N4", "F02 V-07: a flag at a non-finite parent row fails (value-level "
+               "category takes precedence)",
+      _va_specs(comp=bad, parent_meta={"validityRules": _va_rules() + [
+          {"ruleId": "r-x", "class": "suspected", "basis": "b", "evidence": "e",
+           "rows": [[3, 4]], "rowCount": 1}]}),
+      "p#validity", "validityClassInconsistentWithValue")
+    N("VA-N5", "F02 V-09: a suspected row covered by no rule fails",
+      _va_specs(parent_meta={"validityRules": _va_rules()[1:]}), "p",
+      "validityClassCountMismatch")
+    N("VA-N6a", "F02 V-02: two parents naming one companion fail",
+      _va_specs(extra=(("q", _VA_P, "float", "int",
+                        {"validityChannel": "p#validity",
+                         "validityRules": _va_rules()}, None),)),
+      "q", "validityCompanionShared")
+    N("VA-N6b", "F02 V-02: a parent naming two companions (a list) fails",
+      _va_specs(parent_meta={"validityChannel": ["p#validity", "p#v2"]}), "p",
+      "validityChannelInvalidReference")
+    N("VA-N7", "F02 V-04: a companion whose value type is not string fails",
+      _va_specs(comp=[(t, i) for i, (t, _) in enumerate(_VA_C)], comp_vt="int"),
+      "p#validity", "validityCompanionNotString")
+    for tid, field in (("VA-N8a", "ruleId"), ("VA-N8b", "basis"), ("VA-N8c", "evidence")):
+        rules = _va_rules()
+        rules[0] = {**rules[0], field: ""}
+        N(tid, f"F02 V-08: a rule with an empty {field} fails",
+          _va_specs(parent_meta={"validityRules": rules}), "p", "validityRuleMalformed")
+    rules = _va_rules()
+    rules[1] = {**rules[1], "ruleId": "r-susp"}
+    N("VA-N9", "F02 V-08: a duplicate ruleId fails",
+      _va_specs(parent_meta={"validityRules": rules}), "p", "validityRuleDuplicateId")
+    rules = _va_rules() + [{"ruleId": "r-dup", "class": "suspected", "basis": "b",
+                            "evidence": "e", "rows": [[1, 2]], "rowCount": 1}]
+    N("VA-N10", "F02 V-09: two rules covering the same row (double counting) fail",
+      _va_specs(parent_meta={"validityRules": rules}), "p", "validityRuleOverlap")
+    for tid, rows, cnt, code in (
+            ("VA-N11a", [[1, 2]], 2, "validityRuleRowCountMismatch"),
+            ("VA-N11b", [[2, 1]], 1, "validityRuleRangeMalformed"),
+            ("VA-N11c", [[1, 99]], 98, "validityRuleRangeMalformed"),
+            ("VA-N11d", [[1, 2], [1, 2]], 2, "validityRuleRangeMalformed"),
+            ("VA-N11e", [[True, 2]], 1, "validityRuleRangeMalformed"),
+            ("VA-N11f", [], 0, "validityRuleRangeMalformed")):
+        rules = _va_rules()
+        rules[0] = {**rules[0], "rows": rows, "rowCount": cnt}
+        N(tid, f"F02 V-08: rule rows {rows} rowCount {cnt} fail ({code})",
+          _va_specs(parent_meta={"validityRules": rules}), "p", code)
+    rules = _va_rules()
+    rules[0] = {**rules[0], "rows": [[2, 3]]}
+    N("VA-N12", "F02 V-09: a rule whose rows hold another class fails",
+      _va_specs(parent_meta={"validityRules": rules}), "p", "validityRuleClassMismatch")
+    rules = _va_rules()
+    rules[0] = {**rules[0], "class": "unflagged"}
+    N("VA-N13a", "F02 V-08: a rule declared for 'unflagged' fails",
+      _va_specs(parent_meta={"validityRules": rules}), "p", "validityRuleUnflaggedClass")
+    N("VA-N13b", "F02 V-10: validityRules without validityChannel fails",
+      [("p", _VA_P, "float", "int", {"validityRules": _va_rules()}, None)], "p",
+      "validityRulesWithoutChannel")
+    N("VA-N18a", "F02 V-02: a named companion without channelRole fails",
+      _va_specs(comp_meta={"channelRole": _DROP}), "p", "validityCompanionRoleMissing")
+    N("VA-N18b", "F02 S01: a non-string channelRole is a structured failure",
+      _va_specs(comp_meta={"channelRole": 7}), "p#validity", "invalidChannelRole")
+    N("VA-N19a", "F02 V-02: a validity-role channel no parent names (orphan) fails",
+      [("p", _VA_P, "float", "int", {}, None),
+       ("p#validity", _VA_C, "string", "int",
+        {"channelRole": "validity", "validityOf": "p", "rowAlignedWith": "p"}, None)],
+      "p#validity", "validityCompanionOrphan")
+    N("VA-N19b", "F02 V-02: validityOf differing from the naming parent fails",
+      _va_specs(comp_meta={"validityOf": "other"}), "p#validity", "validityOfMismatch")
+    N("VA-N20a", "F02 V-06: a companion carrying storedUnit fails",
+      _va_specs(comp_meta={"storedUnit": "V"}), "p#validity", "validityCompanionHasUnit")
+    sp = _va_specs()
+    sp[1] = sp[1][:5] + ("V",)
+    N("VA-N20b", "F02 V-06: a companion with an item-level unit fails",
+      sp, "p#validity", "validityCompanionHasUnit")
+    N("VA-N21", "F02 V-A06: a '#validity'-named channel without the role is not a "
+                "validity companion; a parent naming it fails",
+      _va_specs(comp_meta={"channelRole": _DROP, "validityOf": _DROP}), "p",
+      "validityCompanionRoleMissing")
+    # N14-N17: measurement_mask() integrity (V-A04)
+    P = [(0, 1.0), (1, 2.0), (2, float("inf"))]
+    C = [(0, "unflagged"), (1, "suspected"), (2, "unflagged")]
+    cases = [("VA-N14", "unequal lengths", P, C[:2]),
+             ("VA-N15", "a differing timestamp", P, [(0, "unflagged"), (9, "suspected"),
+                                                     (2, "unflagged")]),
+             ("VA-N16", "a malformed class", P, [(0, "unflagged"), (1, "bogus"),
+                                                 (2, "unflagged")]),
+             ("VA-N17", "a flag at a non-finite row", P, [(0, "unflagged"),
+                                                          (1, "unflagged"),
+                                                          (2, "suspected")])]
+    for tid, what, pp, cc in cases:
+        raised = _raises(ValueError, ts.measurement_mask, pp, cc)
+        raised2 = _raises(ValueError, ts.value_quality_counts_with_validity, pp, cc)
+        report(tid, f"F02 V-A04: measurement_mask() raises on {what} (no truncation, "
+                    f"no default to unflagged)", raised and raised2,
+               f"maskRaised={raised} tallyRaised={raised2}")
+    # N22: census never counts validity rows as samples; coverage that does is refused
+    r, raised, _ = _va_verify(_va_specs())
+    c = (r or {}).get("census", {})
+    r2, raised2, _ = _va_verify(_va_specs(), coverage_all=True)
+    ok = (raised is None and c.get("samplesExcludingValidity") == len(_VA_P)
+          and c.get("validityRows") == len(_VA_C)
+          and raised2 is None and r2["allOk"] is False
+          and "extractedCountReconciliationMismatch" in r2["datasetIssues"])
+    report("VA-N22", "F02 V-A08: the census never counts validity rows as samples, and "
+                     "coverage that counts them as extracted samples fails reconciliation",
+           ok, f"census={c} inflatedIssues={(r2 or {}).get('datasetIssues')}")
+
+
+def va_s01_malformed_metadata_is_structured():
+    N = _va_neg
+    N("VA-S01a", "F02 S01: a validity companion declaring its own validity companion "
+                 "fails", _va_specs(comp_meta={"validityChannel": "p"}), "p#validity",
+      "validityCompanionHasValidity")
+    N("VA-S01b", "F02 S01: a validity-role channel acting as a measurement parent "
+                 "fails", _va_specs(parent_meta={"channelRole": "validity",
+                                                 "validityOf": "p#validity"}),
+      "p", "validityParentIsCompanion")
+    N("VA-S01c", "F02 S01: validityRules that is not a list is a structured failure",
+      _va_specs(parent_meta={"validityRules": {"a": 1}}), "p", "invalidChannelMetadata")
+    N("VA-S01d", "F02 S01: a rule that is not an object is a structured failure",
+      _va_specs(parent_meta={"validityRules": [5] + _va_rules()}), "p",
+      "validityRuleMalformed")
+    N("VA-S01e", "F02 S01: an unrecognised rule class is a structured failure",
+      _va_specs(parent_meta={"validityRules": [{**_va_rules()[0], "class": "odd"}]
+                                              + _va_rules()[1:]}),
+      "p", "validityRuleMalformed")
+    N("VA-S01f", "F02 S01: a self-referencing validityChannel fails",
+      [("p", _VA_P, "float", "int", {"validityChannel": "p"}, None)], "p",
+      "validityChannelSelfReference")
+
+
+def va_s02_mask_semantics_documented():
+    doc = ts.measurement_mask.__doc__ or ""
+    st = ts.validity_status(False)
+    ok = ("never establishes calibrated physical accuracy" in " ".join(doc.split())
+          and st == {"validityAssessed": False,
+                     "validMeaning": ts.VALID_MEANING_UNASSESSED}
+          and "not independently validated" in st["validMeaning"])
+    report("VA-S02", "F02 S02: a True mask means eligible under the available "
+                     "classification, not calibrated accuracy; an unassessed channel "
+                     "keeps today's behaviour with its status explicit", ok,
+           f"status={st}")
+
+
+VA_TESTS = [va_p01_four_classes_verify_and_tally,
+            va_p02_parent_bytes_identical_with_and_without_companion,
+            va_p03_measurement_mask, va_p04_sentinel_like_value_without_rule_not_flagged,
+            va_p05_pre_f02_dataset_verification_unchanged,
+            va_p06_publication_with_companion_deterministic,
+            va_p07_valid_key_retained_for_unassessed_channels,
+            va_p08_channel_level_vs_row_level_no_assessment, va_p09_census,
+            va_p10_disjoint_rules_reconcile_with_scope_text, va_negatives,
+            va_s01_malformed_metadata_is_structured, va_s02_mask_semantics_documented]
+
+
+# ------------------------------------------- F02 corrective (REPORT.md §52)
+# A DECLARED validity assessment is not a COMPLETED one. These tests read the
+# PARENT's verification entry, not only the dataset's allOk.
+
+def _vc_run(specs, mutate=None, publish=False):
+    """Verify (and optionally try to publish) a generation; mutate(gen_dir)
+    runs first. Returns (result, raised, current generation after the
+    publish attempt)."""
+    root, gen_id, gen_dir, env = _va_generation(specs)
+    try:
+        if mutate:
+            mutate(gen_dir)
+        try:
+            r = ts.finalize_generation(root, gen_id) if publish else \
+                ts.verify_dataset(gen_dir, require_envelope=True)
+            raised = None
+        except Exception as e:                                   # S01: never
+            r, raised = None, f"{type(e).__name__}: {e}"
+        cur = ts.current_generation(root)
+        return r, raised, cur
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def _vc_failed_parent(p):
+    """The parent entry of a FAILED assessment (§52)."""
+    return (p.get("ok") is False
+            and "validityAssessmentFailed" in p.get("issues", [])
+            and p.get("validityAssessed") is False
+            and p.get("validityAssessment") == ts.VALIDITY_ASSESSMENT_FAILED
+            and p.get("validMeaning") == ts.VALID_MEANING_FAILED
+            and p.get("valueQuality") is None)
+
+
+def _vc_mask_raises(parent, comp):
+    try:
+        ts.measurement_mask(parent, comp)
+        return False
+    except ValueError:
+        return True
+
+
+def _vc_case(tid, label, specs, comp_code, mask_case=None, mutate=None,
+             diagnostic=False):
+    r, raised, cur = _vc_run(specs, mutate=mutate, publish=True)
+    p = (r if r is not None else {}).get("channels", {}).get("p", {})
+    c = (r if r is not None else {}).get("channels", {}).get("p#validity", {})
+    where = p.get("issues", []) + c.get("issues", [])
+    mask = None if mask_case is None else _vc_mask_raises(*mask_case)
+    ok = (raised is None and r["allOk"] is False and cur is None
+          and _vc_failed_parent(p) and comp_code in where
+          and p.get("valueLevelQuality") == ts.value_quality_counts(_VA_P)
+          and (mask is None or mask is True)
+          and (("validityDiagnosticTally" in p) is diagnostic))
+    report(tid, label, ok,
+           f"raised={raised} allOk={(r if r is not None else {}).get('allOk')} published={cur} "
+           f"parent ok={p.get('ok')} assessed={p.get('validityAssessed')} "
+           f"assessment={p.get('validityAssessment')} vq={p.get('valueQuality')} "
+           f"issues p={p.get('issues')} c={c.get('issues')} maskRaises={mask} "
+           f"diag={p.get('validityDiagnosticTally')}")
+
+
+def vc_parent_reports_failed_assessments():
+    bad = list(_VA_C)
+    bad[0] = (0, "bogus")
+    _vc_case("VC-1", "F02 §52: an invalid companion class fails the PARENT (not ok, "
+                     "validityAssessed false, assessment 'failed', no valueQuality, "
+                     "value-level tally kept separately); publication refused; "
+                     "measurement_mask() refuses the same pairing",
+             _va_specs(comp=bad), "validityClassInvalid", mask_case=(_VA_P, bad))
+    bad = list(_VA_C)
+    bad[3] = (20, "suspected")
+    _vc_case("VC-2", "F02 §52: a flag on a non-finite parent value fails the PARENT; "
+                     "measurement_mask() refuses it",
+             _va_specs(comp=bad, parent_meta={"validityRules": _va_rules() + [
+                 {"ruleId": "r-x", "class": "suspected", "basis": "b", "evidence": "e",
+                  "rows": [[3, 4]], "rowCount": 1}]}),
+             "validityClassInconsistentWithValue", mask_case=(_VA_P, bad))
+
+    def drop(g):
+        (g / "p_validity.tsv").unlink()
+    _vc_case("VC-3a", "F02 §52: a missing companion file fails the PARENT",
+             _va_specs(), "validityNotVerifiable", mutate=drop)
+
+    def corrupt(g):
+        (g / "p_validity.tsv").write_bytes(b"\xff\xfe not a sample file\n")
+    _vc_case("VC-3b", "F02 §52: an unreadable (corrupt) companion fails the PARENT",
+             _va_specs(), "validityNotVerifiable", mutate=corrupt)
+    _vc_case("VC-3c", "F02 §52: a companion named but absent from the dataset fails "
+                      "the PARENT",
+             _va_specs(parent_meta={"validityChannel": "nope"})[:1],
+             "validityChannelUnknown")
+    shifted = [(t + (1 if i == 2 else 0), c) for i, (t, c) in enumerate(_VA_C)]
+    _vc_case("VC-4a", "F02 §52: a companion timestamp mismatch fails the PARENT; "
+                      "measurement_mask() refuses it",
+             _va_specs(comp=shifted), "rowAlignmentTimestampMismatch",
+             mask_case=(_VA_P, shifted))
+    _vc_case("VC-4b", "F02 §52: a companion row-count mismatch fails the PARENT; "
+                      "measurement_mask() refuses it",
+             _va_specs(comp=_VA_C[:-1]), "rowAlignmentCountMismatch",
+             mask_case=(_VA_P, _VA_C[:-1]))
+    _vc_case("VC-5", "F02 §52: failed rule reconciliation fails the PARENT; the tally "
+                     "computed by the classification walk is kept ONLY as "
+                     "validityDiagnosticTally, never as valueQuality",
+             _va_specs(parent_meta={"validityRules": _va_rules()[1:]}),
+             "validityClassCountMismatch", diagnostic=True)
+
+
+def vc_diagnostic_tally_matches_core_function():
+    r, raised, _ = _vc_run(_va_specs(parent_meta={"validityRules": _va_rules()[1:]}))
+    p = (r or {}).get("channels", {}).get("p", {})
+    want = ts.value_quality_counts_with_validity(_VA_P, _VA_C)
+    ok = raised is None and p.get("validityDiagnosticTally") == want
+    report("VC-5b", "F02 §52: the diagnostic tally of a rule-reconciliation failure "
+                    "equals value_quality_counts_with_validity() on the same rows",
+           ok, f"diag={p.get('validityDiagnosticTally')} want={want}")
+
+
+def vc_successful_assessment():
+    r, raised, cur = _vc_run(_va_specs(), publish=True)
+    p = (r or {}).get("channels", {}).get("p", {})
+    c = (r or {}).get("channels", {}).get("p#validity", {})
+    want = ts.value_quality_counts_with_validity(_VA_P, _VA_C)
+    mask = ts.measurement_mask(_VA_P, _VA_C)
+    ok = (raised is None and r["allOk"] is True and cur is not None
+          and p.get("ok") is True and p.get("validityAssessed") is True
+          and p.get("validityAssessment") == ts.VALIDITY_ASSESSMENT_COMPLETED
+          and p.get("validMeaning") == ts.VALID_MEANING_ASSESSED
+          and p.get("valueQuality") == want and sum(mask) == want["valid"]
+          and "valueLevelQuality" not in p and "validityDiagnosticTally" not in p
+          and c.get("validityAssessment") == ts.VALIDITY_ASSESSMENT_AUXILIARY
+          and c.get("channelRole") == "validity")
+    report("VC-6", "F02 §52: a successful assessment publishes; the parent is ok, "
+                   "'completed', validityAssessed true, with the extended tally equal "
+                   "to the core function and measurement_mask(); the companion is "
+                   "'auxiliary'", ok,
+           f"parent={ {k: p.get(k) for k in ('ok', 'validityAssessed', 'validityAssessment')} } "
+           f"vq={p.get('valueQuality')} mask={sum(mask)} companion={c.get('validityAssessment')}")
+
+
+def vc_channel_without_companion():
+    r, raised, cur = _vc_run([("p", _VA_P, "float", "int", {}, None)], publish=True)
+    p = (r or {}).get("channels", {}).get("p", {})
+    ok = (raised is None and r["allOk"] is True and cur is not None
+          and p.get("ok") is True and p.get("validityAssessed") is False
+          and p.get("validityAssessment") == ts.VALIDITY_ASSESSMENT_NOT_DECLARED
+          and p.get("validMeaning") == ts.VALID_MEANING_UNASSESSED
+          and p.get("valueQuality") == ts.value_quality_counts(_VA_P)
+          and sum(ts.measurement_mask(_VA_P)) == p["valueQuality"]["valid"]
+          and "valueLevelQuality" not in p)
+    report("VC-7", "F02 §52: a channel with no declared companion is unchanged: ok, "
+                   "'notDeclared', validityAssessed false, the value-level tally as "
+                   "before (equal to measurement_mask() without a companion)",
+           ok, f"parent={p}")
+
+
+def vc_census_not_sum_of_valid():
+    r, raised, _ = _vc_run(_va_specs())
+    total_valid = sum((c.get("valueQuality") or {}).get("valid", 0)
+                      for c in r["channels"].values())
+    meas_valid = sum((c.get("valueQuality") or {}).get("valid", 0)
+                     for c in r["channels"].values() if c.get("channelRole") != "validity")
+    ok = (raised is None and total_valid != meas_valid
+          and meas_valid == r["channels"]["p"]["valueQuality"]["valid"]
+          and r["census"]["validityChannels"] == 1)
+    report("VC-8", "F02 §52 (documentation): summing valueQuality.valid over ALL "
+                   "channels counts the companion's string rows too; filtering on "
+                   "channelRole and the census gives the measurement figure",
+           ok, f"sumAll={total_valid} sumMeasurement={meas_valid} census={r['census']}")
+
+
+VC_TESTS = [vc_parent_reports_failed_assessments, vc_diagnostic_tally_matches_core_function,
+            vc_successful_assessment, vc_channel_without_companion,
+            vc_census_not_sum_of_valid]
+
+
 def main():
     tests = [
         t01_exact_match_is_coverage_complete,
@@ -2299,6 +3103,19 @@ def main():
         e33b01_empty_samples_coverage_level_is_structured,
         e33b02_non_dict_channel_meta_is_structured,
         e33b03_non_dict_embedded_calibration_is_structured,
+        ra01_aligned_companions_publish_and_unaligned_channels_unaffected,
+        ra02_unknown_parent_refused,
+        ra03_self_reference_refused,
+        ra04_cycle_refused,
+        ra05_count_mismatch_refused,
+        ra06_timestamp_mismatch_refused,
+        ra07_timestamp_type_mismatch_refused,
+        ra08_clock_identity_mismatch_refused,
+        ra09_invalid_reference_refused,
+        ra10_unreadable_parent_is_not_verifiable,
+        ra11_documented_limitation_value_permutation_within_equal_timestamps,
+        ra12_no_envelope_means_no_alignment_claim,
+        *VA_TESTS, *VC_TESTS,
     ]
     for t in tests:
         t()
