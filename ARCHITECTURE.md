@@ -97,12 +97,15 @@ reopening E3.2 itself.
 
 ## Not yet designed or accepted
 
-Status updated 2026-12-10 at the E3.4 closeout. The MaxxECU (E3.3) and
-AiM (E3.4) adapter designs are now accepted; see their sections in this
-file. No design exists yet for the owner's next priorities: MoTeC M1 and
-legacy MoTeC ECU Manager configuration and calibration extraction, then
-further data-logging formats (ENGINEERING_BACKLOG.md). This file gains a
-new section only once such a design is accepted.
+Status updated 2026-12-14. The MaxxECU (E3.3) and AiM (E3.4) adapter
+designs are accepted; see their sections in this file. The MoTeC M1
+package adapter (`motec-m1-pkg`, `adef/adapters/motec_m1_*`) is implemented
+through C1-r2 and is in `main`, unregistered. Its independent
+implementation review is pending, so it has no section here yet
+(GOVERNANCE.md §B). No design exists yet for legacy MoTeC ECU Manager
+configuration and calibration extraction, or for further data-logging
+formats (ENGINEERING_BACKLOG.md). This file gains a new section only once
+such a design is accepted.
 
 ## E3.4-B — AiM .xrk adapter and row alignment (REPORT.md §46, §47; ACCEPTED WITH DOCUMENTED LIMITATIONS)
 

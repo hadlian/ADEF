@@ -91,7 +91,7 @@ closed 2026-12-09; E3.4-A and E3.4-B accepted 2026-12-09; E3.4-C,
 including F02 and the H4–H7 final holdout evaluation, accepted with
 documented limitations 2026-12-10, REPORT.md §54; E3.4 committed and
 pushed to `origin/main` as `8bf3c66`, the accepted baseline; MoTeC M1-A
-authorized 2026-12-10):
+authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-14:
 
 - **MoTeC M1-A is AUTHORIZED** (2026-12-10, owner) for investigation,
   validation and adapter design ONLY, from baseline `8bf3c66`. Binding
@@ -163,10 +163,11 @@ authorized 2026-12-10):
   - no adapter registration;
   - no H1/H2 holdout evaluation;
   - no live ECU connection or flashing;
-  - no commit, push or tag, except the owner-authorized C1-r2
-    implementation checkpoint (2026-12-14): committed and pushed on
-    branch `m1-b/c1-r2-implementation` only, with no merge into `main`
-    and no tag.
+  - no commit, push or tag without specific owner authorization. Two have
+    been given, both on 2026-12-14: the C1-r2 implementation checkpoint
+    (`d3b1b06`, branch `m1-b/c1-r2-implementation`), and then its merge
+    into `main` with this documentation update, pushed to `origin/main`.
+    No tag is authorized.
 
   M1-B stops at its independent implementation review gate, with a
   review package in the Drive reviews directory.
@@ -178,6 +179,9 @@ authorized 2026-12-10):
     `reviews/M1-B-corrective-C1-r2-implementation`. The owner accepted it
     for focused independent implementation review. It is not yet accepted,
     and C2 is not authorized.
+  - **C1-r2 is merged into `main` ahead of that review** (2026-12-14, owner
+    instruction). The merge is not an acceptance. `8bf3c66` remains the last
+    accepted baseline, and any review finding is corrected in new commits.
 
 - **E3.3-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
   MaxxECU investigation, validation and adapter design (REPORT.md §38).

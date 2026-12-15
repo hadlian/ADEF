@@ -391,7 +391,12 @@ ECU engineering is the priority following AiM XRK closeout.
   (`local/motec-m1/work/run-019/`).
 - **M1-B** (production adapter `motec-m1-pkg`, unregistered; plan r4, test
   spec r3) is authorized and in progress. Restrictions are in GOVERNANCE.md
-  §B.
+  §B. C1-r2 (adapter 0.2.0, checkpoint `d3b1b06`) is implemented and was
+  merged into `main` on 2026-12-14 on the owner's instruction.
+  - **Open now:** independent implementation review of C1-r2. It is not yet
+    accepted.
+  - **After acceptance, each needing owner authorization:** C2–C5 extraction
+    engineering.
 - **M1-C** (holdouts H1/H2, after the implementation freeze) is not
   authorized.
 
