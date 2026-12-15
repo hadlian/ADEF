@@ -57,13 +57,18 @@ because those recordings do not contain it.
 **E3.4 is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-10, ChatGPT and
 Grok; final acceptance record REPORT.md §54): `aim-xrk-shim` 0.5.0,
 unregistered, with a combined suite of 306/306 (52 + 148 time-series +
-34 MaxxECU + 16 AiM validation + 56 AiM adapter). The closeout is
-prepared, but the E3.4 work is not yet committed, pushed or tagged; that
-awaits the owner's authorization. Compatibility is claimed only for the
+34 MaxxECU + 16 AiM validation + 56 AiM adapter), committed and pushed
+as `8bf3c66` (not tagged). Compatibility is claimed only for the
 recordings this work has tested. There is no claim of general XRK
-compatibility. This is not a finished framework. The next priorities,
-not started, are MoTeC M1, then legacy MoTeC ECU Manager configuration
-and calibration extraction, then further data-logging formats.
+compatibility. This is not a finished framework. **MoTeC M1-A** (investigation,
+validation and adapter design only; GOVERNANCE.md §B) was authorized
+2026-12-10 and finally reconciled after two review rounds. **M1-B**
+(production adapter `motec-m1-pkg`, not registered) was authorized
+2026-12-10. Its C1-r2 corrections are implemented and checkpointed on
+branch `m1-b/c1-r2-implementation`, not merged into `main`. They await
+independent implementation review and are not yet accepted.
+Legacy MoTeC ECU Manager configuration
+and calibration extraction, then further data-logging formats, follow.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For

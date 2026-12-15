@@ -1,0 +1,137 @@
+{
+ "description": "ADEF-authored demonstrated-compatibility records for motec-m1-pkg optional enrichment (owner decisions D-6, D-8). Hashes, identifiers, counts and evidence references only; no manufacturer content. A hardware record enables I/O names only when board, reference SHA-256, embedded hardware.xml SHA-256, system version, firmware TuneConfig XML SHA-256 and firmware GUID all match. A record is added only by the same evidence standard (strict-slot resolution with native-export name agreement) and never after the implementation freeze. Version ordering grants nothing. Units records list the stored->display symbol pairs whose conversion through that exact file reproduces native M1 Tune observations; every other conversion is reported as manufacturer_documented. deg/s->rpm is deliberately absent: the file's truncated constants give 8000.000072 where M1 Tune shows 8000 (M1-A r2.3 s7).",
+ "version": "m1-compat-1",
+ "hardware": [
+  {
+   "id": "hw-0108-v01",
+   "board": 4,
+   "systemVersion": "01.04.00.0108",
+   "referenceSha256": "cea7f763394f25a9def767157af525f9fb4d7b7a3dba2a73fdd91be56db25fd2",
+   "hardwareXmlSha256": "a3f54147c18677a07b41f4cd4bafb5da8c7a541000c0434d3a8d0da8f91fa40f",
+   "tuneConfigXmlSha256": "60ade2407ccae58b9b8fe419eed56e08e90645ac48d83c54318618ab5f718c7b",
+   "firmwareGuid": "b08d1bc3d0ce85449f41ebaa0a5be5cb",
+   "firmwareVersion": "01.00.0051",
+   "evidence": "K-08 V01: 16/16 assigned I/O records resolved strictly by slot; names equal the native Export Configuration (run-013)"
+  },
+  {
+   "id": "hw-0108-v02",
+   "board": 5,
+   "systemVersion": "01.04.00.0108",
+   "referenceSha256": "cea7f763394f25a9def767157af525f9fb4d7b7a3dba2a73fdd91be56db25fd2",
+   "hardwareXmlSha256": "a3f54147c18677a07b41f4cd4bafb5da8c7a541000c0434d3a8d0da8f91fa40f",
+   "tuneConfigXmlSha256": "cfa031d132f86e7c861e971716e5b187001239bfcb1219702f10e111d9b64183",
+   "firmwareGuid": "91ba1c61a037a74190ea04b9660010b1",
+   "firmwareVersion": "01.06.0013",
+   "evidence": "K-08 V02: 57/57 assigned I/O records resolved strictly by slot; names equal the native Export Configuration (run-013)"
+  },
+  {
+   "id": "hw-0108-v03",
+   "board": 7,
+   "systemVersion": "01.04.00.0108",
+   "referenceSha256": "cea7f763394f25a9def767157af525f9fb4d7b7a3dba2a73fdd91be56db25fd2",
+   "hardwareXmlSha256": "a3f54147c18677a07b41f4cd4bafb5da8c7a541000c0434d3a8d0da8f91fa40f",
+   "tuneConfigXmlSha256": "d39db887530d627134efbb93d479eb616462d20828fff1aa12b4e54da80d1fd3",
+   "firmwareGuid": "6fae08133e4b2849b11985f0e779dd19",
+   "firmwareVersion": "01.00.0037",
+   "evidence": "K-08 V03: 50/50 assigned I/O records resolved strictly by slot; names equal the native Export Configuration (run-013)"
+  },
+  {
+   "id": "hw-0108-v04",
+   "board": 7,
+   "systemVersion": "01.04.00.0108",
+   "referenceSha256": "cea7f763394f25a9def767157af525f9fb4d7b7a3dba2a73fdd91be56db25fd2",
+   "hardwareXmlSha256": "a3f54147c18677a07b41f4cd4bafb5da8c7a541000c0434d3a8d0da8f91fa40f",
+   "tuneConfigXmlSha256": "245042f128c720ed1e58885c00b9b6682c0ccb7f297ad46f8ef360432aabebf1",
+   "firmwareGuid": "463cdf846fc28e4f8857a72deb2aca19",
+   "firmwareVersion": "01.11.0170",
+   "evidence": "K-08 V04: 75/75 assigned I/O records resolved strictly by slot; names equal the native Export Configuration (run-013)"
+  },
+  {
+   "id": "hw-0108-v06",
+   "board": 5,
+   "systemVersion": "01.04.00.0108",
+   "referenceSha256": "cea7f763394f25a9def767157af525f9fb4d7b7a3dba2a73fdd91be56db25fd2",
+   "hardwareXmlSha256": "a3f54147c18677a07b41f4cd4bafb5da8c7a541000c0434d3a8d0da8f91fa40f",
+   "tuneConfigXmlSha256": "077044cc49b7307063babbfdc179af5a335a180a404cf4f3d800f6e725084599",
+   "firmwareGuid": "72ea7085acd41a4fbabd4b24e0aac244",
+   "firmwareVersion": "01.06.0552",
+   "evidence": "K-08 V06-run008-S0: 42/42 assigned I/O records resolved strictly by slot; names equal the native Export Configuration (run-009)"
+  }
+ ],
+ "units": [
+  {
+   "id": "units-d-2024-07",
+   "unitsSha256": "051e23da21923605050990fecf7b546514bcd44ccc5db41a8bcc988c4b2848f9",
+   "note": "installed copy on the M1 Tune 1.5 drive (55,491 B); equals the Antigravity copy",
+   "nativelyObserved": [
+    {
+     "from": "deg",
+     "to": "dBTDC",
+     "evidence": "M1-A r2.3 s7: V06 378/378 cells (clipboard), V02/V04 controlled edits"
+    },
+    {
+     "from": "deg",
+     "to": "dRTD",
+     "evidence": "M1-A r2.3 s7: V06 Knock Ignition Timing Limit 96/96 cells (clipboard)"
+    },
+    {
+     "from": "deg",
+     "to": "dADV",
+     "evidence": "D-10 run-018: V04 stored C14CCCCD, clipboard 12.800000190734863 (exact negation)"
+    },
+    {
+     "from": "Pa",
+     "to": "kPa",
+     "evidence": "M1-A r2.3 s7: V03 Boost Margin screen 34.5 kPa = 34,473.8 Pa"
+    },
+    {
+     "from": "ratio",
+     "to": "%",
+     "evidence": "M1-A r2.3 s7: V06 clipboard tables"
+    },
+    {
+     "from": "ratio",
+     "to": "%Trim",
+     "evidence": "M1-A r2.3 s7: V06 clipboard tables"
+    }
+   ]
+  },
+  {
+   "id": "units-c-2024-03",
+   "unitsSha256": "fe7cf7e614c5c18d3b07b00c4307897600667f45751508d3944d7ae5cdaef595",
+   "note": "second installed copy (54,728 B); differs from units-d only by added aliases; scalars and offsets identical",
+   "nativelyObserved": [
+    {
+     "from": "deg",
+     "to": "dBTDC",
+     "evidence": "M1-A r2.3 s7: V06 378/378 cells (clipboard), V02/V04 controlled edits"
+    },
+    {
+     "from": "deg",
+     "to": "dRTD",
+     "evidence": "M1-A r2.3 s7: V06 Knock Ignition Timing Limit 96/96 cells (clipboard)"
+    },
+    {
+     "from": "deg",
+     "to": "dADV",
+     "evidence": "D-10 run-018: V04 stored C14CCCCD, clipboard 12.800000190734863 (exact negation)"
+    },
+    {
+     "from": "Pa",
+     "to": "kPa",
+     "evidence": "M1-A r2.3 s7: V03 Boost Margin screen 34.5 kPa = 34,473.8 Pa"
+    },
+    {
+     "from": "ratio",
+     "to": "%",
+     "evidence": "M1-A r2.3 s7: V06 clipboard tables"
+    },
+    {
+     "from": "ratio",
+     "to": "%Trim",
+     "evidence": "M1-A r2.3 s7: V06 clipboard tables"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+{
+ "description": "MoTeC M1 holdout lock (R-09, N33). SHA-256 of whole files only. A package whose SHA-256 is listed here is refused before any unwrap, decompression or parse, until M1-C is separately authorized.",
+ "sha256": [
+  "3d0bad127fd65d6eec4de876af8de7867ab104e9fc7a0cf4380dd893c1ecc202",
+  "5ace8740d2b7cbd2dd457776f6c686980163223c9df3ee75363c121f2354b1d1"
+ ]
+}

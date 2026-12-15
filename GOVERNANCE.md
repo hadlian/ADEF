@@ -89,8 +89,95 @@ current without checking the live status in
 As of 2026-12-10 (REPORT.md §36, §37, §43, §44–§54; E3.3 accepted and
 closed 2026-12-09; E3.4-A and E3.4-B accepted 2026-12-09; E3.4-C,
 including F02 and the H4–H7 final holdout evaluation, accepted with
-documented limitations 2026-12-10, REPORT.md §54; E3.4 closeout prepared,
-commit awaiting owner authorization):
+documented limitations 2026-12-10, REPORT.md §54; E3.4 committed and
+pushed to `origin/main` as `8bf3c66`, the accepted baseline; MoTeC M1-A
+authorized 2026-12-10):
+
+- **MoTeC M1-A is AUTHORIZED** (2026-12-10, owner) for investigation,
+  validation and adapter design ONLY, from baseline `8bf3c66`. Binding
+  amendments:
+  1. the official MoTeC TuneAPI is the prioritized native extraction
+     route;
+  2. establish whether the API returns actual offline package calibration
+     values rather than defaults or ECU-side values;
+  3. controlled calibration changes are permitted on disposable offline
+     working copies only (scalars, enumerations, table cells, axes, I/O
+     assignments); original sources remain unchanged;
+  4. independent decoding is distinguished from corroboration through
+     several interfaces of the same underlying application;
+  5. Garage's firmware dictionary is validated before it is used as a
+     completeness denominator;
+  6. equivalent calibration identity is established before any
+     cross-container comparison; byte-identical duplicates show
+     repeatability, not accuracy;
+  7. genuinely distinct holdout packages are reserved before development;
+  8. third-party packages are used only where analysis is authorized, with
+     confidentiality and source integrity preserved;
+  9. no live ECU connection, ECU writing or flashing;
+  10. REA/Ghidra only for technically justified investigation of file
+      structures, authorized application behaviour and data
+      representations; no circumvention of access controls or passwords;
+  11. every extraction snapshot is bound to source sha256, firmware
+      identity, extraction provider and version, and native software
+      version;
+  12. milestone-status documentation is corrected through independent
+      review;
+  13. the manufacturer-independent architecture and all established
+      safeguards are preserved;
+  14. no production adapter, core change, adapter registration, or
+      modification of Garage, AEL or DSSS;
+  15. accepted AiM engineering is not reopened.
+
+  Claude Code is the sole repository writer. Results go to ChatGPT
+  (technical review) and Grok (independent audit). M1-A stops at its
+  review gate; M1-B needs separate owner authorization.
+  - **M1-A first review: AMEND BEFORE FINAL ACCEPTANCE** (ChatGPT
+    M1-F01–F15; Grok audit). The owner then authorized one **consolidated
+    corrective round** (corrective investigation and design only; 20
+    binding items). Holdouts H1/H2 get hash-only checks until M1-C, after
+    production implementation freeze. Antigravity may research separately;
+    its findings authorize no repository change. The round's results are at
+    the M1-A review gate.
+  - **M1-A final reconciliation complete** (2026-12-10). ChatGPT round 2:
+    CONDITIONAL ACCEPT (C01–C17). Antigravity AG-01–AG-16 dispositioned.
+    Owner decisions D-1–D-10 made; D-5 (the committed-store rule) supersedes
+    the earlier "differing copies non-definitive" policy, within the
+    demonstrated scope only. Grok corrective-round audit: CONDITIONAL ACCEPT,
+    with G01/G02/G03/G05 closed and G04 binding on M1-B. No blocker
+    (`local/motec-m1/work/run-019/GROK-R2-RECONCILIATION.md`).
+- **MoTeC M1-B is AUTHORIZED** (2026-12-10, owner, conditional on that
+  reconciliation, which is now met): production implementation of the
+  `motec-m1-pkg` adapter under plan revision 4 and test specification
+  revision 3. Requirements:
+  - mandatory stored-value extraction, plus optional manufacturer-reference
+    enrichment;
+  - all positive, negative and corpus tests;
+  - D-1–D-10, C01–C17, AG-01–AG-16 and Grok G01–G05 incorporated;
+  - 306/306 regression preserved;
+  - strict numerical accuracy, provenance, privacy and fail-closed behaviour.
+
+  **Restrictions:**
+  - no change to `adef/core`;
+  - no change to Garage, AEL or DSSS;
+  - no reopening of AiM;
+  - no adapter registration;
+  - no H1/H2 holdout evaluation;
+  - no live ECU connection or flashing;
+  - no commit, push or tag, except the owner-authorized C1-r2
+    implementation checkpoint (2026-12-14): committed and pushed on
+    branch `m1-b/c1-r2-implementation` only, with no merge into `main`
+    and no tag.
+
+  M1-B stops at its independent implementation review gate, with a
+  review package in the Drive reviews directory.
+  - **C1 review verdict: AMEND BEFORE C2.** The owner approved the final
+    corrective plan (r3 decision register) and authorized the C1-r2
+    corrections.
+  - **C1-r2 is implemented** (2026-12-14; combined gate ACCEPT on
+    implementation-author evidence only). The exit package is in
+    `reviews/M1-B-corrective-C1-r2-implementation`. The owner accepted it
+    for focused independent implementation review. It is not yet accepted,
+    and C2 is not authorized.
 
 - **E3.3-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
   MaxxECU investigation, validation and adapter design (REPORT.md §38).
@@ -130,8 +217,7 @@ commit awaiting owner authorization):
   and adapter design), E3.4-B (production adapter), E3.4-C (final accuracy
   validation and closeout). All three are accepted. The limitations of
   REPORT.md §52.7 and §53.13 stand, and no further decoding coverage is
-  pursued. The closeout is prepared; commit and push await the owner's
-  separate authorization.
+  pursued. The closeout was committed and pushed as `8bf3c66` (no tag).
   - **E3.4-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09;
     REPORT.md §44, §45, §46.1). F01–F06 are accepted; F04 is subject to
     the source-specific restriction below.
@@ -238,15 +324,14 @@ commit awaiting owner authorization):
   registering the AiM adapter; reopening E3.1, E3.2 or E3.3 (including
   MaxxECU engineering); modifying Garage, AEL or DSSS; new architecture;
   any further REPORT.md redaction; rewriting Git history; any new
-  release tag; any commit or push of the E3.4 work until the owner
-  authorizes it; starting the next manufacturer milestone. The
-  owner-directed priorities, recorded in ENGINEERING_BACKLOG.md and not
-  begun, are: (1) MoTeC M1 ECU configuration and calibration extraction;
-  (2) legacy MoTeC ECU Manager configuration and calibration extraction;
-  (3) additional data-logging formats afterward. Both MoTeC families are
-  to be developed toward reliable, independently validated extraction.
-  The next milestone begins only after the owner approves the AiM XRK
-  closeout.
+  release tag; any MoTeC work beyond M1-B (M1-C holdout evaluation,
+  adapter registration, legacy ECU Manager).
+  The owner-directed priorities, recorded in ENGINEERING_BACKLOG.md, are:
+  (1) MoTeC M1 ECU configuration and calibration extraction (M1-B in
+  progress); (2) legacy MoTeC ECU Manager configuration and calibration
+  extraction; (3) additional data-logging formats afterward. Both MoTeC
+  families are to be developed toward reliable, independently validated
+  extraction.
 - **No new release tag beyond `v0.2.1-e2`** is authorized yet; that tag
   and its underlying commit must remain unchanged.
 - E3.1's accepted architecture (Part B) carries eight mandatory
