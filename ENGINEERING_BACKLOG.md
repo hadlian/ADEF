@@ -382,12 +382,23 @@ Validation and closeout only; no code changed.
     `rowAlignedWith`, implemented in E3.4-B);
   - Garage discrepancies need to be referred to Garage's owner.
 
-## Next — owner-directed, not started (recorded 2026-12-10, confirmed at E3.4 closeout)
+## Next — owner-directed (recorded 2026-12-10; M1-B authorized 2026-12-10)
 
-ECU engineering is the priority following AiM XRK closeout. These are
-recorded only. No implementation has begun, and none is authorized until
-a later instruction says so. The next milestone begins only after the
-owner approves the AiM XRK closeout (REPORT.md §54).
+ECU engineering is the priority following AiM XRK closeout.
+
+- **M1-A** (investigation, validation and adapter design) is finally
+  reconciled. Grok's G01–G05 are closed or binding, with no blocker
+  (`local/motec-m1/work/run-019/`).
+- **M1-B** (production adapter `motec-m1-pkg`, unregistered; plan r4, test
+  spec r3) is authorized and in progress. Restrictions are in GOVERNANCE.md
+  §B. C1-r2 (adapter 0.2.0, checkpoint `d3b1b06`) is implemented and was
+  merged into `main` on 2026-12-14 on the owner's instruction.
+  - **Open now:** independent implementation review of C1-r2. It is not yet
+    accepted.
+  - **After acceptance, each needing owner authorization:** C2–C5 extraction
+    engineering.
+- **M1-C** (holdouts H1/H2, after the implementation freeze) is not
+  authorized.
 
 1. MoTeC M1 ECU configuration and calibration extraction.
 2. Legacy MoTeC ECU Manager configuration and calibration extraction.
@@ -395,6 +406,56 @@ owner approves the AiM XRK closeout (REPORT.md §54).
 
 Both MoTeC ECU families are to be developed toward reliable,
 independently validated extraction.
+
+### M1-B C1-r2 — deferred nonblocking findings (recorded 2026-12-14; not scheduled)
+
+Recorded at the C1-r2 implementation exit (final plan r3). None blocks
+extraction accuracy, calibration integrity or the C1-r2 gate. Each needs
+its own authorization.
+
+- **Public limits digest (OD-P2, deferred).** The effective-configuration
+  digest is in test transcripts and exit evidence only. Putting it in the
+  canonical output would change content hashes and require baseline
+  regeneration.
+- **Wall time is not bounded.** Only work and memory are budgeted. At the
+  defaults the measured worst cases are about 60–95 s (two stores, display
+  tables) and 45 s (scalar items near the cap).
+- **No runtime memory guarantee.** The tier-S admission figure (model v2,
+  2 GiB) is an estimate from Python-heap measurements (tracemalloc). zlib,
+  expat and liblzma internals, allocator fragmentation and the interpreter
+  baseline (RSS) are not counted, and phases are summed, not interleaved.
+- **Coefficient portability (E-7).** The model coefficients were measured
+  on one CPython 3.13 build. Re-measure (Y-41g) on other versions and
+  platforms before relying on the estimate there.
+- **Recursive container walk.** `Node.walk` is still a recursive
+  generator. Y-25b/c pass at the `depth` ceiling (256) from a caller about
+  500 frames deep, so no change was made. An iterative walk would remove
+  the remaining dependence on the interpreter's recursion limit.
+- **Tag-guard semantics.** The start-tag guard is a linear scanner with the
+  prototype regex's admit/refuse semantics. The regex form was quadratic on
+  unterminated quotes and comments. Y-40j checks it against expat on the
+  specified constructs only.
+- **Y-40e test dependency.** Y-40e compares the dictionary with C1's parse
+  by loading a hash-checked C1 snapshot from `local/` (HARNESS if absent).
+  A frozen expected digest would make it self-contained.
+
+### Core serialization: non-finite floats (recorded 2026-12-10, owner decision D-9; not scheduled)
+
+`adef/core/envelope.py` `canonical_bytes()` calls `json.dumps` with
+the default `allow_nan=True`. If an adapter passes a NaN or ±infinity
+float in a canonical item, the core emits a bare `NaN`, `Infinity` or
+`-Infinity` token, which is not RFC 8259 JSON. This was found during
+the M1-A Antigravity reconciliation (AG-09;
+`local/motec-m1/work/run-017/AG-07-08-05-09-EVIDENCE.txt`).
+
+- **M1-B:** the MoTeC M1 adapter guards this at its own boundary,
+  with structured non-finite values and a test that serialization
+  succeeds with `allow_nan=False`. `adef/core` is **not** modified
+  during M1-B.
+- **Open:** whether the core should reject non-finite values, or
+  serialize them strictly. That needs its own authorization, a review
+  of every existing adapter's output, and a check of the effect on the
+  content hashes of accepted adapters.
 
 # Deferred — E2/Haltech research and backlog
 

@@ -1,0 +1,797 @@
+{
+ "constants": {
+  "B_node": 181.76,
+  "B_nodeBasis": "mean traced bytes per record node over Tree(buf) on the 13 development packages, Python 3.13.14 (C0)",
+  "baselineManifestSha256": "3dbd4e42209350dfe289acb75eb93d0a53ce3d492cf4ac792dc8848baabe0dad",
+  "expectedNewItemsBasis": "C0-r2: stored pkg.calibrations records and K-12-rule axis-only tables, established on 0.1.0 independently of the C3/C4 code; file local (D-8)",
+  "expectedNewItemsSha256": "d7166b85fb9bb06c76edb6fdeca3f6999183920e7c6b58e82a5fa04562088d9f"
+ },
+ "ledgerVersion": 2,
+ "locked": {},
+ "note": "Owning phase (own) and failing-before expectation (fb) per spec r5/r6 and the C0 clarification record. cause: regular expression the failure detail must match for XFAIL. locked: tests whose early pass was investigated (plan r3 section 1 (a)); FB-pass tests are locked from C0 by rule.",
+ "r3Tests": [
+  "N01",
+  "N02",
+  "N03",
+  "N04",
+  "N05",
+  "N06",
+  "N07",
+  "N08",
+  "N09",
+  "N10",
+  "N11",
+  "N12",
+  "N13",
+  "N14",
+  "N15",
+  "N16",
+  "N17",
+  "N18",
+  "N19",
+  "N20",
+  "N21",
+  "N22",
+  "N23",
+  "N24",
+  "N25",
+  "N26",
+  "N27",
+  "N28",
+  "N29",
+  "N30",
+  "N31",
+  "N32",
+  "N33",
+  "N34",
+  "N35",
+  "N36",
+  "N37",
+  "N38",
+  "N39",
+  "N40",
+  "N41",
+  "N42",
+  "N43",
+  "N44",
+  "N45",
+  "P01",
+  "P02",
+  "P03",
+  "P04",
+  "P05",
+  "P06",
+  "P07",
+  "P08",
+  "P09",
+  "P10",
+  "C-01",
+  "C-02",
+  "C-03",
+  "C-04",
+  "C-05",
+  "C-06",
+  "C-07",
+  "C-08",
+  "C-09",
+  "G-01",
+  "G-02",
+  "G-03",
+  "G-04",
+  "S-01",
+  "S-02",
+  "S-03",
+  "S-04",
+  "S-05",
+  "S-06",
+  "H-01",
+  "H-02",
+  "H-03",
+  "H-04",
+  "H-05",
+  "H-06",
+  "H-07",
+  "H-08",
+  "H-09",
+  "H-10",
+  "H-11",
+  "H-12",
+  "H-13",
+  "U-01",
+  "U-02",
+  "U-03",
+  "U-04",
+  "U-05",
+  "U-06",
+  "U-07",
+  "U-08",
+  "U-09",
+  "U-10",
+  "U-11",
+  "J-01",
+  "J-02",
+  "J-03",
+  "J-04",
+  "E-01",
+  "E-02",
+  "E-03",
+  "E-04",
+  "X-01",
+  "X-02",
+  "GV-01",
+  "K-01",
+  "K-02",
+  "K-03",
+  "K-04",
+  "K-05",
+  "K-06",
+  "K-07",
+  "K-08",
+  "K-09",
+  "K-10",
+  "K-11"
+ ],
+ "tests": {
+  "C-08b": {
+   "fb": "pass",
+   "own": "C2"
+  },
+  "E-04b": {
+   "cause": "ok=True \\(files=0 ",
+   "causeText": "returns PASS with files=0",
+   "fb": "fail",
+   "own": "C5"
+  },
+  "E-04c": {
+   "cause": "ok=True \\(files=0 ",
+   "causeText": "returns PASS with files=0",
+   "fb": "fail",
+   "own": "C5"
+  },
+  "E-04d": {
+   "cause": "e04: ok=True msg=files=\\d+.*p10: ok=True",
+   "causeText": "both PASS outside a checkout",
+   "fb": "fail",
+   "own": "C5"
+  },
+  "G-05a": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "non-16-byte GUID leaf ignored",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "G-05b": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "non-16-byte GUID leaf ignored",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "G-05c": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "GUID container ignored",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "G-05d": {
+   "cause": "guidRecordCount=None",
+   "causeText": "field absent",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "H-14a": {
+   "cause": "bases=\\['hardware_reference_demonstrated'\\] leaked=True",
+   "causeText": "leaks another board's io",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "H-14b": {
+   "cause": "bases=\\['hardware_reference_demonstrated'\\]",
+   "causeText": "stored (no conflict)",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "H-14c": {
+   "cause": "bases=\\['hardware_reference_demonstrated'\\]",
+   "causeText": "aliased (no conflict)",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "H-14d": {
+   "cause": "'pins': \\['ANone'\\]",
+   "causeText": "'ANone'",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "H-14e": {
+   "cause": "bases=\\['unresolved_handle'\\]",
+   "causeText": "overwritten magic",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "J-05": {
+   "fb": "pass",
+   "own": "C3"
+  },
+  "J-06": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "no strict-JSON guard (returns items)",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "K-03b": {
+   "cause": "\\{'V01': \\(0, 9\\), 'V02': \\(0, 0\\), 'V03': \\(0, 17\\), 'V04': \\(0, 27\\), 'V06': \\(0, 12\\)\\}.*K-03 figures as r3: True",
+   "causeText": "level absent (all 65 proxies unmatched); K-03 figures as r3",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "K-09b": {
+   "cause": "differing packages \\[(?:'[0-9a-f]{8}'(?:, )?){13}\\]",
+   "causeText": "fields absent",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "K-12": {
+   "cause": "axis-only items \\{(?:'[0-9a-f]{8}': 0(?:, )?){13}\\}.*converted with formula: False",
+   "causeText": "0 axis-only items",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "K-13": {
+   "cause": "equal to the export 0/0 \\(want 10/10\\); proxy_not_stored 65",
+   "causeText": "level absent",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "K-14": {
+   "fb": "pass",
+   "own": "C0"
+  },
+  "L-01": {
+   "fb": "pass",
+   "own": "C0"
+  },
+  "N13b": {
+   "cause": "'code': 'chunk_check_failed'",
+   "causeText": "chunk_check_failed instead of header_pad_nonzero",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "N13c": {
+   "cause": "'code': 'chunk_check_failed'",
+   "causeText": "chunk_check_failed instead of header_pad_nonzero",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "N13d": {
+   "fb": "pass",
+   "own": "C2"
+  },
+  "N35b": {
+   "fb": "pass",
+   "own": "C1"
+  },
+  "N46a": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "trailing zeros accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "N46b": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "trailing zeros accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "N46c": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "trailing zeros accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "N46d": {
+   "fb": "pass",
+   "own": "C1"
+  },
+  "N46e": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "trailing zeros accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "N46f": {
+   "fb": "pass",
+   "own": "C1"
+  },
+  "N47": {
+   "cause": "root pad: extracted \\(no refusal\\) \\| sibling pad: extracted \\(no refusal\\)",
+   "causeText": "non-zero alignment pad accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "N47b": {
+   "fb": "pass",
+   "own": "C1"
+  },
+  "P04b": {
+   "cause": "status=plausible",
+   "causeText": "extracted with mismatched sites",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "P04c": {
+   "cause": "status=plausible",
+   "causeText": "extracted with mismatched sites",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "P04d": {
+   "fb": "pass",
+   "own": "C2"
+  },
+  "P04e": {
+   "cause": "status=plausible",
+   "causeText": "extracted with mismatched sites",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "P11a": {
+   "cause": "calibration-selections items=0; \\{\\}; counts=None",
+   "causeText": "level absent",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "P11b": {
+   "cause": "^i value not x09: extracted.*ii child not x0A: extracted.*iii one child: extracted.*iii three children: extracted.*iv value not a string: extracted.*iv key not a string: extracted.*v no schema group: extracted.*v not a proxy key: extracted",
+   "causeText": "no refusal",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "P11c": {
+   "cause": "control: withheld=False.*65 chars: withheld=False.*non-ASCII: withheld=False",
+   "causeText": "level absent",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "P11d": {
+   "cause": "same: extracted \\(no refusal\\) \\| different: extracted",
+   "causeText": "no refusal",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "P11e": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "only block 0 read",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "P11f-i": {
+   "cause": "refused code=package_properties_ambiguous",
+   "causeText": "the recursive scan reads the nested allowlisted record",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "P11f-ii": {
+   "cause": "refused code=package_properties_ambiguous",
+   "causeText": "the recursive scan reads the nested record (different code)",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "P11g": {
+   "fb": "pass",
+   "own": "C3"
+  },
+  "R-DIFF": {
+   "fb": "pass",
+   "own": "C0"
+  },
+  "R-XZ": {
+   "fb": "pass",
+   "own": "C0"
+  },
+  "S-06b": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "negative SectionGroup accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "S-07a": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "wrapper not checked (accepted)",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "S-07b": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "wrapper not checked (accepted)",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "S-07c": {
+   "cause": "x08 missing: extracted.*x08 0 bytes: extracted.*x08 doubled: extracted.*x07 missing: refused code=unsupported_store_structure.*x07 doubled: extracted",
+   "causeText": "accepted; x07 missing gives a different (whole-package) code",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "S-07d": {
+   "cause": "'wrapperMagic2': None, 'wrapperLabelCount': None, 'signatureLeafBytes': None",
+   "causeText": "fields absent",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "S-07e": {
+   "cause": "\\(191, None, 'extracted \\(no refusal\\)'\\), \\(300, None",
+   "causeText": "field absent",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "U-12a": {
+   "cause": "raised OverflowError",
+   "causeText": "OverflowError",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-12b": {
+   "cause": "warning=False; mandatory identical=True",
+   "causeText": "accepted",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-12c": {
+   "cause": "raised ValueError: Exceeds the limit",
+   "causeText": "ValueError",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-12d": {
+   "cause": "Eng.Big value=2e\\+60 status=manufacturer_documented",
+   "causeText": "converted (float 1e60)",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-12d2": {
+   "cause": "Eng.Big value=-1e\\+61 status=manufacturer_documented",
+   "causeText": "converted",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-12e": {
+   "cause": "Fraction called with the 10,000-digit text=True",
+   "causeText": "Fraction built from the full text",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-12f": {
+   "cause": "\\(33, False, True, \\d+\\)",
+   "causeText": "33 characters accepted, Fraction called",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-12g": {
+   "cause": "raised OverflowError: integer division result too large for a float",
+   "causeText": "OverflowError from float() of the composed k = 10^600",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-12h": {
+   "cause": "41 digits: Eng.Big value=2e\\+40 status=manufacturer_documented",
+   "causeText": "41 digits converted",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-13a": {
+   "cause": "no enrichment-display item for the axis-only table",
+   "causeText": "no item",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-13b": {
+   "fb": "pass",
+   "own": "C4"
+  },
+  "U-13c": {
+   "cause": "premise: float\\(k\\)\\*cell=inf \\(no exception\\); item provenance=named status=manufacturer_documented body=\\[1e\\+300, None\\]; counts=\\{'expected': 9, 'discovered': 9, 'extracted': 9, 'unknown': 0\\}",
+   "causeText": "float overflow gives inf without an exception; the cell becomes null and the item stays named, counted extracted",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-13d": {
+   "cause": "display-bearing N=9; expected=8",
+   "causeText": "expected counts emitted items only (axis-only table missing)",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "U-13e": {
+   "fb": "pass",
+   "own": "C4"
+  },
+  "U-13f": {
+   "cause": "\\(i\\) None \\| \\(ii\\) None",
+   "causeText": "no item",
+   "fb": "fail",
+   "own": "C4"
+  },
+  "X-03a": {
+   "fb": "pass",
+   "own": "C1"
+  },
+  "X-03b": {
+   "cause": "raised Blown: node constructions reached 1002",
+   "causeText": "all nodes are constructed before the record budget is checked (node count exceeds records+1)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-03c": {
+   "cause": "nested: raised Blown.*embedded: raised Blown",
+   "causeText": "same: all nodes constructed first, nested and embedded",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-03d": {
+   "cause": "result=Blown; nodes constructed=200002",
+   "causeText": "nodes constructed past records+1 (0.1.0 would build all 3M; stopped by the counter)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04a": {
+   "cause": "^extracted \\(no refusal\\); decoders=1",
+   "causeText": "extracts after creating a decompressor (no static dictionary cap)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04b": {
+   "cause": "^extracted \\(no refusal\\); decoders=2",
+   "causeText": "extracts; a decompressor is created for the over-cap leaf",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04c": {
+   "cause": "^extracted \\(no refusal\\); decoders=1",
+   "causeText": "block 2's dictionary is not detected",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04d": {
+   "fb": "pass",
+   "own": "C1"
+  },
+  "X-04e": {
+   "fb": "pass",
+   "note": "r5 predicted fail; r6 section 4 limits X-04e to the identified TuneConfig after its peek, which 0.1.0 already does (CLAR-05)",
+   "own": "C1"
+  },
+  "X-04f": {
+   "cause": "refused code=dictionary_ambiguous.*decoders=2 fullDecodes=2",
+   "causeText": "both candidates fully decoded",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04g": {
+   "cause": "^extracted \\(no refusal\\).*memlimits=\\[None\\]",
+   "causeText": "no memlimit (extracts)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04h": {
+   "cause": "^extracted \\(no refusal\\).*memlimits=\\[None\\]",
+   "causeText": "no memlimit (extracts)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04i": {
+   "cause": "^extracted \\(no refusal\\)",
+   "causeText": "no static dictionary cap (extracts)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04j": {
+   "cause": "i BCJ\\+LZMA2: NO extracted.*ii delta\\+LZMA2: NO extracted.*iii props 41: NO refused code=dictionary_unparseable[^|]*decoders=1.*iv reserved flag: NO refused code=dictionary_unparseable[^|]*decoders=1.*v overrun: NO refused code=dictionary_unparseable[^|]*decoders=1",
+   "causeText": "(i)/(ii) extract; (iii)-(v) refused only after a decompressor is created",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04k": {
+   "cause": "backward size: NO refused code=dictionary_unparseable[^|]*decoders=1.*index sizes: NO refused code=dictionary_unparseable[^|]*decoders=1.*other leaf index sizes: NO refused code=dictionary_unparseable[^|]*decoders=2",
+   "causeText": "the code is right but only liblzma finds the inconsistency, after a decompressor is created (no pre-decode walk)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04l": {
+   "cause": "^messages 'Memory usage limit exceeded' / 'Corrupt input data'; memlimit: extracted \\(no refusal\\).*corrupt: refused code=dictionary_unparseable",
+   "causeText": "messages as pinned; (i) memlimit unmapped (no memlimit: extracts); (ii) already mapped",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04m": {
+   "cause": "\\(i\\) truncated: refused code=dictionary_unparseable.*\\(ii-a\\) TuneConfig prefix: refused code=dictionary_unparseable[^|]*decoders=1.*\\(ii-b\\) other-leaf prefix: extracted",
+   "causeText": "(i) passes; (ii-a) refused only after decoding; (ii-b) accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-04n": {
+   "fb": "pass",
+   "own": "C1"
+  },
+  "X-05a": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "trailing data accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-05b": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "trailing data accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-05c": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "stream padding accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-05d": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "trailing data on a non-TuneConfig leaf accepted",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-06a": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "the module-level objs_prop_bytes is used",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-06b": {
+   "cause": "Tab.One status=plausible",
+   "causeText": "limits are not passed to the table decoder",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-06c": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "the module-level security_groups is used",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-06d": {
+   "cause": "warnings=\\['reference_units: sha256=[0-9a-f]{64} version=9\\.9'\\]; mandatory identical=True",
+   "causeText": "reference_bytes not forwarded (reference accepted)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-06e": {
+   "cause": "warnings=\\['reference_system: sha256=[0-9a-f]{64} [^\\]]*'\\]; mandatory identical=True",
+   "causeText": "m1sys_bytes not forwarded (reference accepted)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-06f": {
+   "cause": "sites: \\['motec_m1_adapter:\\d+', 'motec_m1_dictionary:\\d+'\\]",
+   "causeText": "2 LIMITS[...] sites (adapter objs_prop_bytes, dictionary security_groups)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-06g": {
+   "cause": "^(?!.*ValueError).*RuntimeError\\(sentinel input accessed\\)",
+   "causeText": "the input is read before limits are validated (no limits_invalid)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-06h": {
+   "cause": "^(?!.*ValueError).*RuntimeError\\(sentinel input accessed\\)",
+   "causeText": "the input is read before limits are validated (accepted)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-06i": {
+   "fb": "pass",
+   "own": "C1"
+  },
+  "X-06j": {
+   "cause": "^0/12 entries reject invalid limits before reading input",
+   "causeText": "no module entry validates limits; the input is read first (0/12)",
+   "fb": "fail",
+   "own": "C1"
+  },
+  "X-07a": {
+   "fb": "pass",
+   "own": "C5"
+  },
+  "X-07b": {
+   "fb": "pass",
+   "own": "C5"
+  },
+  "X-07c": {
+   "fb": "pass",
+   "own": "C5"
+  },
+  "X-07d": {
+   "fb": "pass",
+   "own": "C5"
+  },
+  "X-07e": {
+   "fb": "pass",
+   "own": "C5"
+  },
+  "X-07f": {
+   "fb": "pass",
+   "own": "C5"
+  },
+  "X-07g": {
+   "fb": "pass",
+   "own": "C5"
+  },
+  "X-07h": {
+   "fb": "pass",
+   "own": "C5"
+  },
+  "X-07i": {
+   "fb": "pass",
+   "own": "C5"
+  },
+  "X-08a": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "second root block ignored",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "X-08b": {
+   "cause": "^extracted \\(no refusal\\)$",
+   "causeText": "second root block ignored",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "X-08c": {
+   "cause": "rootPropertyBlocks=None",
+   "causeText": "field absent",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "X-08d": {
+   "cause": "rootPropertyBlocks=None",
+   "causeText": "field absent",
+   "fb": "fail",
+   "own": "C2"
+  },
+  "X-09a": {
+   "cause": "'value null': False, 'withheld marker': False, 'warning': False, 'sentinel absent': False",
+   "causeText": "emitted",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "X-09b": {
+   "cause": "'value null': False, 'withheld marker': False, 'warning': False, 'sentinel absent': False",
+   "causeText": "emitted",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "X-09c": {
+   "cause": "'value null': False, 'withheld marker': False, 'warning': False, 'sentinel absent': False",
+   "causeText": "emitted",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "X-09d": {
+   "cause": "sentinel present=True",
+   "causeText": "emitted in the reference warning",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "X-09e": {
+   "cause": "65 chars: \\{'value null': False.*control: \\{'value null': False",
+   "causeText": "emitted",
+   "fb": "fail",
+   "own": "C3"
+  },
+  "X-09f": {
+   "fb": "pass",
+   "own": "C3"
+  },
+  "X-09g": {
+   "cause": "io bases=\\['compatibility_not_established'\\]; withheld warning=False",
+   "causeText": "version emitted and used; no withheld warning",
+   "fb": "fail",
+   "own": "C3"
+  }
+ }
+}

@@ -57,13 +57,19 @@ because those recordings do not contain it.
 **E3.4 is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-10, ChatGPT and
 Grok; final acceptance record REPORT.md §54): `aim-xrk-shim` 0.5.0,
 unregistered, with a combined suite of 306/306 (52 + 148 time-series +
-34 MaxxECU + 16 AiM validation + 56 AiM adapter). The closeout is
-prepared, but the E3.4 work is not yet committed, pushed or tagged; that
-awaits the owner's authorization. Compatibility is claimed only for the
+34 MaxxECU + 16 AiM validation + 56 AiM adapter), committed and pushed
+as `8bf3c66` (not tagged). Compatibility is claimed only for the
 recordings this work has tested. There is no claim of general XRK
-compatibility. This is not a finished framework. The next priorities,
-not started, are MoTeC M1, then legacy MoTeC ECU Manager configuration
-and calibration extraction, then further data-logging formats.
+compatibility. This is not a finished framework. **MoTeC M1-A** (investigation,
+validation and adapter design only; GOVERNANCE.md §B) was authorized
+2026-12-10 and finally reconciled after two review rounds. **M1-B**
+(production adapter `motec-m1-pkg`, not registered) was authorized
+2026-12-10. Its C1-r2 corrections (adapter 0.2.0) are implemented:
+checkpoint `d3b1b06`, merged into `main` on 2026-12-14 on the owner's
+instruction. The merge is not an acceptance. They still await independent
+implementation review, and C2 has not started.
+Legacy MoTeC ECU Manager configuration
+and calibration extraction, then further data-logging formats, follow.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For
@@ -92,11 +98,19 @@ adef/adapters/     9 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
                    supplied, never-bundled schema + either an unlocked
                    calibration XML or a generic externally-decoded
                    map_entries JSON, instead of NSP's live UI; REPORT.md
-                   §28/§29)
+                   §28/§29). Not among the 9, because they are standalone and
+                   unregistered: maxxecu_log (E3.3, accepted), aim_xrk (E3.4,
+                   accepted) and motec_m1 (M1-B `motec-m1-pkg`, independent
+                   review pending)
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
 tests/run_tests.py T1-T28 + N1-N22, measured and printed, no framework
+tests/run_timeseries_tests.py, run_maxxecu_log_tests.py,
+                   run_aim_xrk_adapter_tests.py, run_aim_xrk_validation_tests.py
+                   the rest of the 306-test regression suite
+tests/run_motec_m1_tests.py, m1_c1r2_gate.py  the M1-B suite and its C1-r2
+                   combined gate; both need the git-ignored local M1 corpus
 tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
                    drive the live, offline NSP session via UI Automation +
                    Win32 (bring the window forward, read the active page,
