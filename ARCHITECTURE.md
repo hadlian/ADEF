@@ -97,11 +97,12 @@ reopening E3.2 itself.
 
 ## Not yet designed or accepted
 
-Status updated 2026-12-15. The MaxxECU (E3.3) and AiM (E3.4) adapter
+Status updated 2026-12-16. The MaxxECU (E3.3) and AiM (E3.4) adapter
 designs are accepted; see their sections in this file. The MoTeC M1
-package adapter is closed; see its section below. No design exists yet for legacy MoTeC ECU Manager
-configuration and calibration extraction, or for further data-logging
-formats (ENGINEERING_BACKLOG.md). This file gains a new section only once
+package adapter is closed; see its section below. Legacy MoTeC ECU Manager
+(M800) extraction is closed as a standalone tool, not an adapter
+(`tools/motec_m800_extract.py`). No design exists yet for further
+data-logging formats (ENGINEERING_BACKLOG.md). This file gains a new section only once
 such a design is accepted.
 
 ## MoTeC M1 — package adapter (REPORT.md §55; CLOSED WITH DOCUMENTED LIMITATIONS, 2026-12-15)

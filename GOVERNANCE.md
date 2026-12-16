@@ -353,12 +353,12 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   MaxxECU engineering); modifying Garage, AEL or DSSS; new architecture;
   any further REPORT.md redaction; rewriting Git history; any new
   release tag; reopening closed MoTeC M1 engineering or registering its
-  adapter; legacy ECU Manager engineering (next in order; it starts on the
-  owner's instruction).
+  adapter; reopening closed legacy ECU Manager (M800) engineering; the next
+  initiative (it starts on the owner's instruction).
   The owner-directed priorities, recorded in ENGINEERING_BACKLOG.md, are:
   (1) MoTeC M1 ECU configuration and calibration extraction (closed
   2026-12-15); (2) legacy MoTeC ECU Manager configuration and calibration
-  extraction; (3) additional data-logging formats afterward. Both MoTeC
+  extraction (closed 2026-12-16); (3) additional data-logging formats afterward. Both MoTeC
   families are to be developed toward reliable, independently validated
   extraction.
 - **No new release tag beyond `v0.2.1-e2`** is authorized yet; that tag

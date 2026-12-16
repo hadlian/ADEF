@@ -75,9 +75,12 @@ it has 0 wrong and 0 missing values (test K-15).
 has 0 wrong and 0 missing values, and is accepted with documented
 limitations. Adapter 0.3.1 corrects the two defects that run found.
 **MoTeC M1 is CLOSED with documented limitations** (2026-12-15, owner;
-REPORT.md §55). Next is legacy MoTeC ECU Manager configuration and
-calibration extraction, started 2026-12-15
-(`tools/motec_m800_extract.py`); then further data-logging formats.
+REPORT.md §55). **Legacy MoTeC ECU Manager (M800) extraction is CLOSED with
+documented limitations** (2026-12-16, owner; `tools/motec_m800_extract.py`
+0.2.0). It was compared with ECU Manager on genuine files, except the 4D
+table levels, which were checked only on controlled test copies
+(ENGINEERING_BACKLOG.md). The next initiative starts on the owner's
+instruction.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For

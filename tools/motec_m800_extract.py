@@ -31,7 +31,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from motec_m1_extract import write_csv  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 E35_SIZE = 73728
 FEATURE = "inferredFeatureStatus"        # the report template's "hide" filter
 OFF = -32768, 32767
@@ -55,6 +55,13 @@ WARN_HI, WARN_LO, DIAG_LO, DIAG_HI = 0x8A34, 0x8AB4, 0x8B34, 0x8BB4
 AXIS_X_CHANNEL, AXIS_Y_CHANNEL = 0x8C34, 0x8F54
 USER_NAMES, COMMENTS, USER_SHORT = 0x8002, 0x80F2, 0xD82E
 FIRING_ORDER, LOG_RATE = 0x2CB9, 0x6FC7
+
+# 4D main tables, one table per Z site: setting, its sign, table numbers of the levels,
+# table number of the Z sites.
+FOUR_D = (("SET_e4d", 1, range(3, 14), 14), ("SET_l4d", 1, range(245, 256), 262),
+          ("SET_l4d", -1, range(256, 262), 263), ("SET_d4d", 1, range(274, 280), 280))
+LEVELS = {n for f in FOUR_D for n in f[2]}
+INTERNAL = 58, 59                        # battery voltage and ECU temperature: no input pin
 
 
 class Refusal(Exception):
@@ -179,7 +186,7 @@ class Program:
         for k in range(120):
             a = (CUSTOM_CALS if custom else SENSOR_CALS) + 20 * k
             if struct.unpack_from("<i", self.x, a)[0] == (code - 256 if custom else code):
-                return self.text(self.u32(a + 16)), self.text(self.u32(a + 4)), self.u32(a + 8), custom
+                return re.sub(r"\$\((.*?)\)", r"\1", self.text(self.u32(a + 16))), self.text(self.u32(a + 4)), self.u32(a + 8), custom
         return "calibration %d" % code, "", 0, True
 
 
@@ -210,14 +217,15 @@ def ascending(d, off, limit):
 class Calibration:
     def __init__(self, path, program):
         self.d, self.p = path.read_bytes(), program
+        # ECU Manager tells file versions apart by the extension alone (.e10 to .e35).
+        if re.fullmatch(r"\.[ef]\d\d", path.suffix.lower()) and path.suffix.lower() != ".e35":
+            raise Refusal("%s files are not version 3.5; convert the file with File > Convert Old Files in ECU "
+                          "Manager, then extract the .e35 file it writes" % path.suffix)
         if len(self.d) != E35_SIZE or self.d[2:4] == b"\0\0":
             raise Refusal("not an M800-family .e35 calibration file")
         self.sha = hashlib.sha256(self.d).hexdigest()
         self.settings, self.by_name, self.tables = [], {}, []
         self.inputs, self.pins, self.warnings = [], [], []
-        if self.d[0x793B] != 20:
-            self.warnings.append("This file has an older layout number (%d, checked: 20). ECU Manager converts "
-                                 "such files when it opens them; values may differ." % self.d[0x793B])
         self._read_inputs()
         self._read_screens()
         self._read_tables()
@@ -303,7 +311,7 @@ class Calibration:
 
     def _user_name(self, i):
         if 34 <= i < 42:
-            return (cstr(self.d, USER_NAMES + 30 * (i - 34)).strip(), cstr(self.d, USER_SHORT + 10 * (i - 34)).strip())
+            return (cstr(self.d, USER_NAMES + 30 * (i - 34)).strip(), cstr(self.d, USER_SHORT + 8 * (i - 34)).strip())
         return "", ""
 
     def channel(self, i):
@@ -322,26 +330,36 @@ class Calibration:
         d, h = self.d, lambda base, i: struct.unpack_from("<h", self.d, base + 2 * i)[0]
         for i in range(1, 64):
             pin, code = d[PIN + i], d[CAL + i]
-            if not pin:
+            if not pin and i not in INTERNAL:
                 continue
             name, short, unit, dec = self.channel(i)
             cal, cal_unit, _, custom = self.p.sensor_cal(code)
             unit = unit or cal_unit
             lo, hi, wl, wh = h(DIAG_LO, i), h(DIAG_HI, i), h(WARN_LO, i), h(WARN_HI, i)
             from_pins = i in (1, 29, 30, 31)        # throttle sensors use their Hi/Lo settings
-            volts = lambda v: "not used" if from_pins else str(v) if v in OFF else fixed(v, 3)
             none = (wl, wh) == (0, 0)
-            pulses = 54 <= i <= 57 and code >= 128       # wheel speeds
+            warn = {"warnLo": "off" if none or wl == OFF[0] else fixed(wl, dec),
+                    "warnHi": "off" if none or wh == OFF[1] else fixed(wh, dec)}
+            if not pin:
+                self.inputs.append({"channel": "%s (%s)" % (name, short), "pin": "none (internal)", "calibration": "Internal",
+                                    "unit": unit, "default": "not used", "diagLo": "not used", "diagHi": "not used",
+                                    "filter": "not used", **warn, "number": i, FEATURE: "on"})
+                continue
+            pin = self.p.text(self.p.u32(INPUT_PINS + 4 * (pin - 1)))
+            counts = pin.startswith("Dig")          # digital inputs measure counts, not volts
+            volts = lambda v: "not used" if from_pins else str(v) if counts or v in OFF else fixed(v, 3)
             self.inputs.append({
-                "channel": "%s (%s)" % (name, short), "pin": self.p.text(self.p.u32(INPUT_PINS + 4 * (pin - 1))),
-                "calibration": ("1-to-1: " if pulses else "Custom: " if custom else "") + cal, "unit": unit,
+                "channel": "%s (%s)" % (name, short), "pin": pin,
+                "calibration": ("" if not custom else "1-to-1: " if self._pass_through(i) else "Custom: ") + cal, "unit": unit,
                 "default": fixed(h(DEFAULT, i), dec), "diagLo": volts(lo), "diagHi": volts(hi),
-                "filter": d[FILTER + i],
-                "warnLo": "off" if none or wl == OFF[0] else fixed(wl, dec),
-                "warnHi": "off" if none or wh == OFF[1] else fixed(wh, dec),
-                "number": i, FEATURE: "on"})
+                "filter": d[FILTER + i], **warn, "number": i, FEATURE: "on"})
             if not from_pins:
                 self._curve(i, name, unit, dec)
+
+    def _pass_through(self, i):
+        off = struct.unpack_from("<H", self.p.x, TABLE_RECORDS + 24 * (147 + i))[0]
+        ends = struct.pack("<2h", -20000, 20000)
+        return self.d[off:off + 4] == ends == self.d[self.p.axes[147 + i, "x"]:][:4]
 
     def _curve(self, i, name, unit, dec):
         r = struct.unpack_from("<HHH", self.p.x, TABLE_RECORDS + 24 * (147 + i))
@@ -360,9 +378,7 @@ class Calibration:
 
     def _read_tables(self):
         x, n = self.p.x, int(float(self._value("SET_cyls", 12)))
-        four_d = [k for k in ("SET_e4d", "SET_l4d", "SET_d4d") if float(self._value(k, 0))]
-        if four_d:
-            self.warnings.append("4D main tables are switched on; this tool reads only their first level.")
+        levels, hidden = self._levels()
         running = {p["pin"]: p["function"] for p in self.pins}
         aux = [("Auxiliary Out %d" % k) for k in range(1, 9)] + [("Ignition Out %d" % k) for k in range(1, 7)] + \
               [("Injector Out %d" % k) for k in range(1, 9)]
@@ -372,10 +388,18 @@ class Calibration:
             t, p = self.p.at(r[4]), r[6]
             if t is None or p in seen or not 0 < p < 289:
                 continue
+            if p in hidden or p in LEVELS and p not in levels:
+                continue
             title, unit = (self.p.text(self.p.u32(t)) or "").strip(), (self.p.text(self.p.u32(t + 4)) or "").strip(" ()")
-            if "Z = " in title or "Z Sites" in title or p in (273, 22, 21, 23, 26):
+            if "Z Sites" in title or p in (22, 21, 23, 26):
                 continue
             seen.add(p)
+            if p in levels:
+                z, source = levels[p]
+                title = ("" if title.startswith("4D") else "4D ") + title.replace("<unassigned>", z)
+                found.append(self._table(p, title, unit, abs(n)))
+                found[-1]["z"], found[-1]["zSource"] = z, source
+                continue
             if 36 <= p <= 47 or 64 <= p <= 75:
                 cyl = p - 35 if p <= 47 else p - 63
                 if cyl > abs(n):
@@ -387,6 +411,29 @@ class Calibration:
                 continue                            # shares cylinder trim cells unless the pin uses it
             found.append(self._table(p, title, unit, abs(n)))
         self.tables = [t for t in found if t] + self.tables
+
+    def _levels(self):
+        """({table number: (Z site, what Z is)} in use, table numbers the program hides).
+
+        4D tables share their cells with the ordinary main tables, so only one kind is real.
+        """
+        out, hidden = {}, set()
+        on = {k: int(float(self._value(k, 0))) for k in ("SET_e4d", "SET_l4d", "SET_d4d")}
+        for key, sign, numbers, z in FOUR_D:
+            if on[key] * sign > 0:
+                off, limit = struct.unpack_from("<HH", self.p.x, TABLE_RECORDS + 24 * z)
+                body = self.p.help.get(key, ("", ""))[1]
+                m = re.search(r"^\s*%d\s*:\s*(\S[^\n]*)" % abs(on[key]), body, re.M)
+                source = re.sub(r"\s+", " ", m[1]).strip() if m else "method %d" % on[key]
+                for number, site in zip(numbers, ascending(self.d, off, limit)):
+                    out[number] = fixed(site, 1), source
+        if on["SET_e4d"]:
+            hidden.add(2)
+        if on["SET_l4d"]:
+            hidden |= {17, 273}
+        else:
+            hidden.add(17 if on["SET_d4d"] else 273)
+        return out, hidden
 
     def _value(self, name, default):
         row = self.by_name.get(name)
@@ -461,7 +508,7 @@ def write_outputs(out, cal, source):
            "inputs": cal.inputs, "pins": cal.pins, "logging": cal.logging}
     (out / "extraction.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False), encoding="utf-8")
     for t in cal.tables:
-        t["note"] = "file address " + t["address"]
+        t["note"] = ("Z is %s \u00b7 " % t["zSource"] if "z" in t else "") + "file address " + t["address"]
     page = dict(doc)
     page["tables"] = [{k: v for k, v in t.items() if k != "stored"} for t in cal.tables]
     page["settings"] = [{k: v for k, v in r.items() if k != "help"} for r in cal.settings]
@@ -504,7 +551,7 @@ def main(argv=None):
     write_outputs(out, cal, source)
     print("%s: %d settings, %d tables (%d with data), %d sensor inputs, %d pins in use, %d logged channels"
           % (source.name, len(cal.settings), len(cal.tables), sum(t[FEATURE] == "on" for t in cal.tables),
-             len(cal.inputs), sum(p[FEATURE] == "on" for p in cal.pins), len(cal.logging)))
+             sum(i["number"] not in INTERNAL for i in cal.inputs), sum(p[FEATURE] == "on" for p in cal.pins), len(cal.logging)))
     for w in cal.warnings:
         print("Warning: " + w)
     print("Report: %s" % (out / "report.html"))

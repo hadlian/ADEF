@@ -396,17 +396,31 @@ ECU engineering is the priority following AiM XRK closeout.
   - **Retained limitations (not open for engineering):** listed in
     REPORT.md §55.4. The 31 deferred C2–C5 strictness rows stay XFAIL.
   - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
-- **Legacy MoTeC ECU Manager** configuration and calibration extraction:
-  started 2026-12-15 on the owner's instruction. `tools/motec_m800_extract.py`
+- **Legacy MoTeC ECU Manager (M800)** configuration and calibration
+  extraction is **CLOSED with documented limitations** (2026-12-16, owner;
+  started 2026-12-15). No further M800 engineering is open. `tools/motec_m800_extract.py`
   writes an M800 `.e35` file out as a report, CSV and JSON, taking names,
   units and layouts at run time from the user's own ECU Manager 3.5.4.2.
-  Compared by eye with ECU Manager on one Z4 file (selected screens, not
-  every table).
-  - **Limitations:** many smaller tables and setup screens not compared;
-    older-layout files (layout 2) extract with a warning, values unchecked;
-    only the first level of 4D main tables is read; battery voltage and ECU
-    temperature warning limits are not listed; only ECU Manager 3.5.4.2 is
-    accepted.
+  Version 0.2.0 reads all 4D main-table levels and the battery voltage and
+  ECU temperature warning limits.
+  - **Validated on genuine files:** compared by eye with ECU Manager on a Z4
+    file, an R1 file and MoTeC's own Start.e35 (selected screens, not every
+    table). This covers the battery voltage and ECU temperature limits. All
+    19 collected files extract; their settings and table values are the same
+    as in version 0.1.0.
+  - **Validated only on controlled test copies:** the 4D table levels (fuel
+    11, ignition 11 or 6, drive-by-wire 6). No collected file uses 4D, so
+    copies of the Z4 file were filled with known values and opened in ECU
+    Manager; the columns visible on screen matched in every level. This is
+    not evidence from a genuine 4D calibration.
+  - **File versions:** ECU Manager tells versions apart by extension. Files
+    older than `.e35` are refused; convert them first with its File >
+    Convert Old Files. Version 0.1.0's "older layout" warning was wrong: the
+    value it read is the Logging Start RPM setting.
+  - **Retained limitations (not open for engineering):** many smaller tables
+    and setup screens not compared; 4D extraction not validated on a genuine
+    file; no older-version file was available to try the conversion; only
+    ECU Manager 3.5.4.2 is accepted.
   - **Garage M800 parser inaccuracies, for future correction** (Garage is
     read-only here; nothing changed). Identified from ECU Manager's own
     table definitions:
@@ -427,7 +441,8 @@ ECU engineering is the priority following AiM XRK closeout.
     installed on the owner's computer and can provide that.
 
 1. MoTeC M1 ECU configuration and calibration extraction (closed 2026-12-15).
-2. Legacy MoTeC ECU Manager configuration and calibration extraction.
+2. Legacy MoTeC ECU Manager configuration and calibration extraction (closed
+   2026-12-16).
 3. Additional data-logging formats afterward.
 
 Both MoTeC ECU families are to be developed toward reliable,
