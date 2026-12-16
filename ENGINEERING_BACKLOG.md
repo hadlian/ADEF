@@ -396,6 +396,24 @@ ECU engineering is the priority following AiM XRK closeout.
   - **Retained limitations (not open for engineering):** listed in
     REPORT.md §55.4. The 31 deferred C2–C5 strictness rows stay XFAIL.
   - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
+- **GM E92** calibration extraction is **active** (started 2026-12-16, owner;
+  not yet accepted). `tools/gm_e92_extract.py` 0.1.0 writes 39 calibrations
+  from a full E92 flash file (operating system 12678648 only) as a report,
+  CSV and JSON. Addresses and scaling come from Antigravity's reverse
+  engineering package, whose file is kept unchanged.
+  - **Private inputs:** the definitions file and the HP Tuners reference
+    (tables copied from VCM Editor, and the corrections they support) stay in
+    git-ignored `local/gm-e92/`. The tool needs the definitions file.
+  - **Checked** on the factory 2017 Corvette LT1 manual file against its `.hpt`
+    in VCM Editor: 27 of 39 items confirmed, 14 of them after a correction to
+    the name, axes or size. The report keeps firmware confidence and the HP
+    Tuners result apart. Stored values match the supplied extractor.
+  - **Open:** 10 items that HP Tuners does not show (coolant, oil, ambient and
+    humidity sensor curves, a pressure sensor pair, secondary and gear torque
+    limits, a throttle curve, trouble code modes); the MAF 2 flag; the meaning
+    of the 200 rpm value at 0x07AD6E; whether the cranking SOI table is the
+    high or low pressure one. The other nine files extract but were not
+    compared with their `.hpt` files.
 - **MaxxECU** configuration and calibration extraction is **CLOSED with
   documented limitations** (2026-12-16, owner; started the same day). No
   further MaxxECU engineering is open. `tools/maxxecu_extract.py` 0.2.0 writes a `.MaxxECU-save` file out
