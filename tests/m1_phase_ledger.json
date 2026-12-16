@@ -208,6 +208,12 @@
    "fb": "fail",
    "own": "E1"
   },
+  "H-14f": {
+   "cause": "\\[\\]",
+   "causeText": "pins of linked devices empty",
+   "fb": "fail",
+   "own": "E1"
+  },
   "J-05": {
    "fb": "pass",
    "own": "C3"
@@ -249,6 +255,12 @@
   "K-15": {
    "cause": "AttributeError",
    "causeText": "no extraction tool; sensor library and fixed I/O absent",
+   "fb": "fail",
+   "own": "E1"
+  },
+  "K-16": {
+   "cause": "\\[\\]",
+   "causeText": "pins of linked devices empty",
    "fb": "fail",
    "own": "E1"
   },

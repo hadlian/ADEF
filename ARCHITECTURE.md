@@ -99,12 +99,28 @@ reopening E3.2 itself.
 
 Status updated 2026-12-15. The MaxxECU (E3.3) and AiM (E3.4) adapter
 designs are accepted; see their sections in this file. The MoTeC M1
-package adapter (`motec-m1-pkg`, `adef/adapters/motec_m1_*`) is in `main`,
-unregistered, and accepted through C1-r2 (GOVERNANCE.md §B); extraction
-engineering continues, so its section is added when M1-B closes. No design exists yet for legacy MoTeC ECU Manager
+package adapter is closed; see its section below. No design exists yet for legacy MoTeC ECU Manager
 configuration and calibration extraction, or for further data-logging
 formats (ENGINEERING_BACKLOG.md). This file gains a new section only once
 such a design is accepted.
+
+## MoTeC M1 — package adapter (REPORT.md §55; CLOSED WITH DOCUMENTED LIMITATIONS, 2026-12-15)
+
+`motec-m1-pkg` 0.3.1, `adef/adapters/motec_m1_*`, standard library only,
+unregistered. It reads `.m1pkg` and `.m1pkg-archive` files; it never writes
+them and never connects to an ECU.
+
+- **Pipeline:** holdout lock → container → TuneConfig dictionary →
+  committed calibration store → decoded values → canonical items. Each stage
+  is one module: `container`, `dictionary`, `store`, `values`, `adapter`.
+- **Stored facts and enrichment stay separate.** Values are in stored units.
+  Display units and I/O pin names are separate items, produced only from
+  MoTeC reference files the caller names (`reference`).
+- **I/O names** are emitted as canonical facts only for a firmware with a
+  demonstrated-compatibility record (`motec_m1_compatibility.json`).
+- **`tools/motec_m1_extract.py`** writes the HTML, CSV and JSON reports and
+  compares with an M1 Tune export. `inferredFeatureStatus` is an inference in
+  the report only. It is never a canonical fact and hides nothing by default.
 
 ## E3.4-B — AiM .xrk adapter and row alignment (REPORT.md §46, §47; ACCEPTED WITH DOCUMENTED LIMITATIONS)
 

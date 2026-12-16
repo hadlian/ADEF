@@ -2023,7 +2023,17 @@ def k15(cp):
 
 K15_EXPORTS = {"V01": "V01", "V02": "V02", "V03": "V03", "V04": "V04", "V06": "V06",
                "V06-S1": "V06-run010-S1", "V02-S1": "V02-run012-S1", "V04-S1": "V04-run013-S1"}
-K_NEW = {"K-15": (k15, "extraction tool against all 8 M1 Tune exports: 0 wrong, 0 missing (settings, options, tables, axes, I/O, sensor library)"),
+def k16(cp):
+    """Pins of linked devices as M1 Tune's Resources screen shows them (M142, read 2026-12-15)."""
+    from adef.adapters import motec_m1_reference as R
+    disp = R.board_tables(R.load_system(cp.ref("system-0108"))["root"], 7)[1]
+    want = {"DIFF_KNOCK1": ["D7", "D13"], "DIFF_KNOCK2": ["A13", "A14"], "BRIDGE_4": ["B20", "B21"], "AV1": ["C14"]}
+    got = {k: disp[k][1] for k in want}
+    return got == want, f"{got}"
+
+
+K_NEW = {"K-16": (k16, "connector pins of linked devices equal M1 Tune's Resources screen"),
+         "K-15": (k15, "extraction tool against all 8 M1 Tune exports: 0 wrong, 0 missing (settings, options, tables, axes, I/O, sensor library)"),
          "K-03b": (k03b, "proxies: calibration-selections 5/0/0/4/1, proxy_not_stored 4/0/17/23/11"),
          "K-09b": (k09b, "GUID records 9 per store; wrapper 0x14 / 1 / 192 on every A store (observation)"),
          "K-12": (k12, "axis-only display items per package (units-d)"),
@@ -2229,7 +2239,7 @@ def r_diff():
             if RD.at(phase, "C1"):
                 v1(n)
             if RD.at(phase, "E1"):
-                find(n, "snapshot")["meta"]["adapterVersion"] = "0.3.0"
+                find(n, "snapshot")["meta"]["adapterVersion"] = "0.3.1"
                 fixed(n)
             if RD.at(phase, "C2"):
                 c2(n)
@@ -2321,6 +2331,8 @@ def r_diff():
                                         "meta is not"), None),
         "calibration-selection provenance": ((upto("E1", add_sel(sel_with(provenance="unknown")), **NS), "E1", K3,
                                               "provenance is not"), None),
+        "pins on a plain I/O": ((upto("E1", set_("enrichment-io", "value", {"io": "AV1", "display": "x", "pins": ["Z9"]})), "E1", K3,
+                                 "field value changed"), None),
         "fixed I/O before E1": ((upto("C1", fixed), "C1", {}, "new item not permitted"), (upto("E1"), "E1", K3)),
         "fixed I/O missing": ((upto("E1", lambda n: n["items"].remove(find(n, "io-fixed"))), "E1", K3, "missing 1"), None),
         "fixed I/O value": ((upto("E1", set_("io-fixed", "value", None)), "E1", K3, "not a conforming fixed"), None),

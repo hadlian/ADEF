@@ -389,23 +389,26 @@ ECU engineering is the priority following AiM XRK closeout.
 - **M1-A** (investigation, validation and adapter design) is finally
   reconciled. Grok's G01–G05 are closed or binding, with no blocker
   (`local/motec-m1/work/run-019/`).
-- **M1-B** (production adapter `motec-m1-pkg`, unregistered; plan r4, test
-  spec r3) is authorized and in progress. Restrictions are in GOVERNANCE.md
-  §B. C1-r2 (adapter 0.2.0, checkpoint `d3b1b06`) is implemented and was
-  merged into `main` on 2026-12-14 on the owner's instruction.
-  It was accepted with documented limitations on 2026-12-15 (owner).
-  - **Open now:** extraction engineering against genuine development
-    packages and M1 Tune reference data (authorized 2026-12-15). Delivered
-    so far: adapter 0.3.0 and `tools/motec_m1_extract.py` (README.md).
-    `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
-  - **Known gaps:** native exports exist for 5 firmwares only; I/O pin names
-    on any other firmware are shown as unconfirmed (D-6). Which features are
-    switched off is inferred (GPRP Pro: 4,211 of 4,347 items agree with M1
-    Tune). The remaining C2–C5 strictness rows (31 XFAIL) are deferred.
-- **M1-C** (holdouts H1/H2, after the implementation freeze) is not
-  authorized.
+- **M1-B and M1-C are CLOSED with documented limitations** (2026-12-15,
+  owner). Adapter `motec-m1-pkg` 0.3.1, unregistered. Record: REPORT.md §55.
+  - **Corrected in 0.3.1:** M1C-01 (blank connector pins on linked devices)
+    and M1C-02 (the report hid items by an inferred feature status).
+  - **Retained limitations (not open for engineering):** listed in
+    REPORT.md §55.4. The 31 deferred C2–C5 strictness rows stay XFAIL.
+  - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
+- **Next: legacy MoTeC ECU Manager** configuration and calibration
+  extraction. Not started; it begins on the owner's instruction. Starting
+  point, from what is already in the repository:
+  - `adef/adapters/motec_e35_adapter.py` (`motec-e35-shim` 0.1.0, registered) wraps
+    Garage's unmodified M800 `.e35` parser: 8 named tables, plus typed
+    blocks without names.
+  - Only 3 of Garage's 20 `.e35` files have values checked against ECU
+    Manager's own screen.
+  - The main gap is therefore names, units and axes for the rest of the
+    file, and an independent reference for them. MoTeC ECU Manager is
+    installed on the owner's computer and can provide that.
 
-1. MoTeC M1 ECU configuration and calibration extraction.
+1. MoTeC M1 ECU configuration and calibration extraction (closed 2026-12-15).
 2. Legacy MoTeC ECU Manager configuration and calibration extraction.
 3. Additional data-logging formats afterward.
 

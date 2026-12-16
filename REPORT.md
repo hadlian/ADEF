@@ -63,6 +63,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 52. E3.4-C F02 — final corrective engineering: validity-assessment reporting (2026-12-10, submitted for independent review)
 - 53. E3.4-C final independent holdout validation, H4–H7; F02 accepted (2026-12-10, submitted for independent review)
 - 54. E3.4 final acceptance record — E3.4-A, B and C ACCEPTED WITH DOCUMENTED LIMITATIONS; closeout prepared, commit not yet authorized (2026-12-10)
+- 55. MoTeC M1 closeout — M1-A, M1-B and M1-C closed with documented limitations (2026-12-15)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -10257,3 +10258,67 @@ DSSS, and MoTeC engineering. No new release tag is proposed; `v0.2.1-e2`
 stays on `b301d42`.
 
 Earlier sections are unchanged.
+
+---
+
+## 55. MoTeC M1 closeout — M1-A, M1-B and M1-C closed with documented limitations (2026-12-15)
+
+**Status: CLOSED WITH DOCUMENTED LIMITATIONS (owner, 2026-12-15).** Adapter
+`motec-m1-pkg` 0.3.1, unregistered, no tag. Evidence is git-ignored under
+`local/motec-m1/work/` (D-8).
+
+### 55.1 Validation against M1 Tune's own exports
+
+| | Development (0.3.0 and 0.3.1) | Blind holdouts H1 and H2 (0.3.0, frozen) |
+|---|---|---|
+| Exports / firmwares | 8 / 5 | 2 / 2 |
+| Table cells | 250,729 | 57,206 |
+| Axis sites | 26,309 | 4,809 |
+| Settings | 7,592 | 1,068 |
+| I/O assignments | 1,297 | 276 |
+| Wrong / missing | 0 / 0 | 0 / 0 |
+
+Every f32 value is bit-exact against the export.
+
+### 55.2 M1-C blind run
+
+- Parser frozen at `da60995` before H1 or H2 was opened. Freeze manifest
+  SHA-256 `a3184be5e61dc597aeb6d5b3a5fb462397e4fbb17f009a3d2963487f01675ebd`.
+- Outputs sealed before M1 Tune was opened. Digest list SHA-256
+  `9b7513d1cfd021fb521138494fc9991e00132d148a0aed88f8c1070285d7375c`.
+- H1 is a firmware family absent from development (board M142). H2 is a
+  different build of a development firmware (board M130).
+- Disclosure: both are calibration-value holdouts, not unseen packages.
+  Firmware identity and container hashes were recorded at the corpus freeze.
+- Evidence: `run-035/`, unchanged by the corrections below.
+
+### 55.3 Defects found by M1-C, corrected in 0.3.1
+
+- **M1C-01:** connector pins were blank for linked devices. The hardware
+  reference lists them on the member I/Os, which are now followed. For H1
+  the pins equal M1 Tune's Resources screen.
+- **M1C-02:** the report hid items by an inferred feature status. It now
+  shows everything; the status is an optional filter, labelled a guess.
+- Item-by-item comparison of 0.3.1 with 0.3.0 on H1, H2 and one development
+  package (19,065 items): the only differences are the adapter version and
+  pins that were blank (`run-036/`).
+- Suites: M1 gate E2 met (31 deferred rows XFAIL), Y-series 101/101,
+  regression 306/306.
+
+### 55.4 Retained limitations
+
+- Validated on 7 firmwares. I/O names on any firmware without a
+  compatibility record are labelled unconfirmed; H1 and H2 have none, though
+  every name matched M1 Tune.
+- M1 Tune's exports omit switched-off features, so those extracted values
+  have no native comparison.
+- The inferred feature status disagrees with M1 Tune for some items.
+- Used axis sites are inferred from the strictly increasing prefix.
+- A sensor library choice is reported only when stored; M1 Tune shows the
+  others as Manual.
+- Display units and pin names need MoTeC's own reference files.
+- The shipped holdout lock still refuses H1 and H2 by hash.
+- Deferred C2–C5 strictness work and the C1-r2 deferred findings
+  (ENGINEERING_BACKLOG.md).
+
+Earlier sections are unchanged apart from the added index line.

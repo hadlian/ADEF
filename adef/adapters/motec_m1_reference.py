@@ -153,9 +153,15 @@ def board_tables(root, board):
     for io in root.iter("io"):                       # shared definitions, never another board's
         if io.get("id") and io.get("display") and io not in others:
             disp.setdefault(io.get("id"), (io.get("display"), [], False))
+    own = {}
+    for io in ecu.iter("io"):
+        own.setdefault(io.get("id"), io)
     for io in ecu.iter("io"):
         if io.get("id") and io.get("display"):
             pins = list(io.iter("pin"))
+            if not pins:                             # a linked device (knock pair, bridge, serial): its members' pins
+                members = [own.get(c.get("io")) for c in io if c.tag in SLOTS.values()]
+                pins = [p for m in members if m is not None for p in m.iter("pin")]
             whole = [p for p in pins if p.get("connector") and p.get("position")]
             disp[io.get("id")] = (io.get("display"), ["%s%s" % (p.get("connector"), p.get("position")) for p in whole],
                                   len(whole) != len(pins))

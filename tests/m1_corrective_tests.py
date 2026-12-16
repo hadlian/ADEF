@@ -1818,6 +1818,22 @@ def h14d():
     return ok, f"values={[i.value for i in io]} pinsIncomplete={[i.meta.get('pinsIncomplete') for i in io]} 'ANone' present={'ANone' in text}"
 
 
+@test("H-14f", "linked device without own pins -> its members' pins, in order")
+def h14f():
+    hw = M.hardware_xml(ecu_extra='<io id="L1" display="Linked 1"><io_din index="0" io="X1"/><io_din index="1" io="X2"/></io>')
+    root = __import__("xml.etree.ElementTree").etree.ElementTree.fromstring(hw)
+    d = R.board_tables(root, 9)[1]
+    want = d["X1"][1] + d["X2"][1]
+    import m1_regression_diff as RD                  # the contract permits added pins on a linked device only
+    v = lambda io, pins, show="n": {"io": io, "display": show, "pins": pins}
+    contract = [RD._linked_pins(v("BRIDGE_1", []), v("BRIDGE_1", ["C18", "C1"])),
+                RD._linked_pins(v("AV1", []), v("AV1", ["C14"])),
+                RD._linked_pins(v("BRIDGE_1", ["C1"]), v("BRIDGE_1", ["C2"])),
+                RD._linked_pins(v("BRIDGE_1", []), v("BRIDGE_1", ["C1"], "other"))]
+    ok = len(want) == 2 and d["L1"] == ("Linked 1", want, False) and contract == [True, False, False, False]
+    return ok, f"L1={d['L1']} members={want} contract={contract}"
+
+
 @test("H-14e", "duplicate device_type id with a different magic -> reference_conflict")
 def h14e():
     hw = M.hardware_xml().replace(b"</device_types>",

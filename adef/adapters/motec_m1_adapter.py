@@ -36,6 +36,10 @@ existing value: ``calibration-selections`` (the stored sensor/injector/fuel
 library choice of each ``*.Calibration.Proxy``), ``io-fixed`` (I/O pins the
 firmware fixes, which are not stored in the calibration) and
 ``meta.enableTags`` on the items whose value switches a feature or resource.
+
+0.3.1 (M1-C defect M1C-01): connector pins of linked devices (differential
+knock inputs, bridge outputs, digital input pairs, serial ports), which the
+hardware reference lists on the member I/Os. Nothing else changes.
 """
 from __future__ import annotations
 
@@ -48,7 +52,7 @@ from adef.adapters import motec_m1_store as S
 from adef.adapters import motec_m1_values as V
 
 ADAPTER_ID = "motec-m1-pkg"
-ADAPTER_VERSION = "0.3.0"
+ADAPTER_VERSION = "0.3.1"
 FORMATS = (".m1pkg", ".m1pkg-archive")
 
 M1Refusal = C.M1Refusal

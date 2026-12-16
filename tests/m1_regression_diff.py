@@ -15,13 +15,14 @@ strings and structures exactly. A difference is permitted only where the
 contract names it, and only from the phase that introduces it:
 
   C1  snapshot adapterVersion 0.1.0 -> 0.2.0, limitsVersion -> m1-limits-2
-  E1  (extraction engineering, owner 2026-12-15) adapterVersion 0.3.0; new
+  E1  (extraction engineering, owner 2026-12-15) adapterVersion 0.3.1; new
       level calibration-selections: exactly the stored selections
       established independently at C0 (identity, value, kind
       calibration-selection, provenance named, meta {basis: stored_selection});
       new level io-fixed: exactly one item per dictionary IOResourceConstant,
       with enrichment-io-fixed when a hardware reference is given; new meta
-      key enableTags on value items
+      key enableTags on value items; connector pins on an existing
+      enrichment-io item of a linked device, where the baseline has none
   E2  new enrichment-display items: exactly the axis-only tables established
       independently at C0 (value {body: null, axes}, bodyStatus
       no_display_unit, meta.axes with per-axis status, named / axes_only);
@@ -53,6 +54,7 @@ from __future__ import annotations
 import hashlib
 import json
 import pathlib
+import re
 import struct
 
 PHASES = ("C0", "C1", "E1", "E2", "C2", "C3", "C4", "C5")
@@ -245,11 +247,24 @@ def _structure(doc, label, out):
     return ok
 
 
+LINKED_IO = re.compile(r"DIFF_KNOCK\d+|BRIDGE_\d+|UDIG_PAIR\d+|SERIAL_\d+(_TX|_RX)?|RS232")
+
+
+def _linked_pins(b, n):
+    """Only pins were added, to a linked device that had none."""
+    return (isinstance(b, dict) and isinstance(n, dict) and b.get("pins") == [] and bool(n.get("pins"))
+            and all(isinstance(p, str) and re.fullmatch(r"[A-Z]\d+", p) for p in n["pins"])
+            and bool(LINKED_IO.fullmatch(str(b.get("io")))) and same(dict(n, pins=[]), b))
+
+
 def _cmp_item(b, n, phase, out):
     key = f"{b['level']}:{b['id']}"
     for f in ("kind", "provenance", "value", "unit", "warnings"):
-        if not same(b[f], n[f]):
-            out.append(f"{key}: field {f} changed")
+        if same(b[f], n[f]):
+            continue
+        if f == "value" and b["level"] == "enrichment-io" and at(phase, "E1") and _linked_pins(b[f], n[f]):
+            continue
+        out.append(f"{key}: field {f} changed")
     bm, nm = b["meta"], n["meta"]
     for k, v in bm.items():
         if k not in nm:
@@ -257,7 +272,7 @@ def _cmp_item(b, n, phase, out):
             continue
         if same(v, nm[k]):
             continue
-        if b["level"] == "snapshot" and k == "adapterVersion" and at(phase, "C1") and nm[k] == ("0.3.0" if at(phase, "E1") else "0.2.0"):
+        if b["level"] == "snapshot" and k == "adapterVersion" and at(phase, "C1") and nm[k] == ("0.3.1" if at(phase, "E1") else "0.2.0"):
             continue
         if b["level"] == "snapshot" and k == "limitsVersion" and at(phase, "C1") and nm[k] == "m1-limits-2":
             continue

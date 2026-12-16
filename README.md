@@ -67,13 +67,16 @@ validation and adapter design only; GOVERNANCE.md §B) was authorized
 2026-12-10. Its C1-r2 corrections (adapter 0.2.0) are implemented:
 checkpoint `d3b1b06`, merged into `main` on 2026-12-14 on the owner's
 instruction, and **accepted with documented limitations** on 2026-12-15
-(owner; GOVERNANCE.md §B). Extraction engineering is in progress: adapter
-0.3.0 adds sensor library selections, firmware-fixed I/O and axis-only
-display tables, and `tools/motec_m1_extract.py` writes a package out as a
+(owner; GOVERNANCE.md §B). Adapter 0.3.0 added sensor library selections, firmware-fixed I/O and axis-only
+display tables, and `tools/motec_m1_extract.py`, which writes a package out as a
 readable report, CSV and JSON. Against all 8 M1 Tune exports of 5 firmwares
-it has 0 wrong and 0 missing values (test K-15). 0.3.0 is not yet accepted.
-Legacy MoTeC ECU Manager configuration
-and calibration extraction, then further data-logging formats, follow.
+it has 0 wrong and 0 missing values (test K-15).
+0.3.0 is accepted (`da60995`). The **M1-C** blind holdout run with it also
+has 0 wrong and 0 missing values, and is accepted with documented
+limitations. Adapter 0.3.1 corrects the two defects that run found.
+**MoTeC M1 is CLOSED with documented limitations** (2026-12-15, owner;
+REPORT.md §55). Next is legacy MoTeC ECU Manager configuration and
+calibration extraction, not started; then further data-logging formats.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For
@@ -104,7 +107,7 @@ adef/adapters/     9 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
                    map_entries JSON, instead of NSP's live UI; REPORT.md
                    §28/§29). Not among the 9, because they are standalone and
                    unregistered: maxxecu_log (E3.3, accepted), aim_xrk (E3.4,
-                   accepted) and motec_m1 (M1-B `motec-m1-pkg`, C1-r2 accepted)
+                   accepted) and motec_m1 (M1-B `motec-m1-pkg` 0.3.1, closed)
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching

@@ -17,8 +17,11 @@ Writes to DIR:
 installation. Without them, values are in stored units and pins are unnamed.
 
 Two columns are inferences, and are labelled as such:
-  inUse        whether the item's feature or resource is switched on. From the
-               firmware's Feature/Resource tags. Nothing is left out because of it.
+  inferredFeatureStatus
+               "on" or "off": whether the item's feature or resource seems to be
+               switched on, from the firmware's Feature/Resource tags. Not
+               authoritative: M1 Tune disagrees for some items. Nothing is left
+               out or hidden because of it; the report offers it as a filter.
   pin status   "unconfirmed" when the pin name was resolved, but this firmware
                has not been checked against an M1 Tune export (D-6).
 """
@@ -38,6 +41,7 @@ sys.path.insert(0, str(ROOT))
 from adef.adapters import motec_m1_adapter as A  # noqa: E402
 from adef.adapters import motec_m1_reference as R  # noqa: E402
 
+FEATURE = "inferredFeatureStatus"
 VALUE_LEVELS = ("parameters", "enums", "io-resources", "tables")
 
 
@@ -70,7 +74,7 @@ def is_off(item):
 
 
 def in_use(values):
-    """{id: bool}, inferred: an item is unused when a Feature/Resource item in
+    """{id: "on" | "off"}, inferred: an item is "off" when a Feature/Resource item in
     one of its enclosing groups is off. The switch itself stays in use."""
     switches = {}
     for i in values:
@@ -84,7 +88,7 @@ def in_use(values):
         groups = {".".join(parts[:n]) for n in range(1, len(parts))}
         if i.meta.get("enableTags"):
             groups.discard(own)
-        out[i.id] = not (groups & off)
+        out[i.id] = "off" if groups & off else "on"
     return out
 
 
@@ -128,7 +132,7 @@ def build(path, references):
             else:
                 row = pin(i)
             io.append({"name": key(i.id), "input": row[0], "pins": row[1], "status": row[2],
-                       "source": "calibration", "inUse": used[i.id]})
+                       "source": "calibration", FEATURE: used[i.id]})
         elif i.level == "tables":
             tables.append(_table(i, display.get(i.id), used[i.id]))
         else:
@@ -142,12 +146,12 @@ def build(path, references):
                 shown, unit = shown_number(i.value), i.unit or ""
             params.append({"name": key(i.id), "value": shown, "unit": unit, "stored": number(i.value),
                            "storedUnit": i.unit or "", "type": i.meta["type"], "status": i.meta["status"],
-                           "inUse": used[i.id]})
+                           FEATURE: used[i.id]})
     for i in items:
         if i.level == "io-fixed":
             n, p, st = pin(i)
             io.append({"name": key(i.meta["itemRef"]), "input": n, "pins": p, "status": st,
-                       "source": "fixed by firmware", "inUse": True})
+                       "source": "fixed by firmware", FEATURE: "on"})
     library = [{"name": i.id[:-len(A.CAL_SUFFIX)], "selection": i.value or "(withheld: unexpected format)"}
                for i in items if i.level == "calibration-selections"]
     facts = {k: snap[k] for k in ("firmwareName", "firmwareVersion", "product", "boardType",
@@ -158,7 +162,7 @@ def build(path, references):
 
 
 def _table(i, d, used):
-    out = {"name": key(i.id), "inUse": used, "status": i.meta["status"], "axes": {}, "cells": []}
+    out = {"name": key(i.id), FEATURE: used, "status": i.meta["status"], "axes": {}, "cells": []}
     if i.value is None:
         return out
     shown = d.value if d is not None and d.value is not None else None
@@ -286,10 +290,10 @@ def compare(items, model, cfg_path):
                           name, "[%d,%d,%d]" % (x, y, z), text)
         if good:
             ok["whole table"] = ok.get("whole table", 0) + 1
-    used = {r["name"]: r["inUse"] for k in ("parameters", "tables", "io") for r in model[k]}
+    used = {r["name"]: r[FEATURE] for k in ("parameters", "tables", "io") for r in model[k]}
     ids = [i.id for i in items if i.level in VALUE_LEVELS]
     return {"ok": ok, "wrong": wrong, "missing": missing, "notExported": sum(1 for p in ids if p not in seen),
-            "inUseAgrees": sum(used[key(p)] == (p in seen) for p in ids), "inUseTotal": len(ids)}
+            "inUseAgrees": sum((used[key(p)] == "on") == (p in seen) for p in ids), "inUseTotal": len(ids)}
 
 
 def comparison_text(c):
@@ -297,7 +301,7 @@ def comparison_text(c):
            "WRONG: %d    MISSING: %d" % (len(c["wrong"]), len(c["missing"])), "", "Matching:"]
     out += ["  %-48s %7d" % kv for kv in sorted(c["ok"].items())]
     out += ["", "Extracted but not in the export (Tune leaves out switched-off features): %d" % c["notExported"],
-            "The inferred inUse column agrees with the export for %d of %d items."
+            "The inferred feature status agrees with the export for %d of %d items."
             % (c["inUseAgrees"], c["inUseTotal"])]
     for title in ("wrong", "missing"):
         if c[title]:
@@ -316,9 +320,9 @@ def write_csv(path, header, rows):
 
 def write_outputs(out, items, counts, warnings, model):
     out.mkdir(parents=True, exist_ok=True)
-    cols = ["name", "value", "unit", "stored", "storedUnit", "type", "status", "inUse"]
+    cols = ["name", "value", "unit", "stored", "storedUnit", "type", "status", FEATURE]
     write_csv(out / "parameters.csv", cols, ([p[c] for c in cols] for p in model["parameters"]))
-    cols = ["name", "input", "pins", "status", "source", "inUse"]
+    cols = ["name", "input", "pins", "status", "source", FEATURE]
     write_csv(out / "io.csv", cols, ([p[c] for c in cols] for p in model["io"]))
 
     def cells():
@@ -329,9 +333,9 @@ def write_outputs(out, items, counts, warnings, model):
                         site = [t["axes"][r]["sites"][n] if r in t["axes"] else ""
                                 for r, n in (("x", x), ("y", y), ("z", z))]
                         yield [t["name"], x, y, z] + site + [v, t["unit"], t["stored"][z][y][x],
-                                                             t["storedUnit"], t["status"], t["inUse"]]
+                                                             t["storedUnit"], t["status"], t[FEATURE]]
     write_csv(out / "tables.csv", ["table", "xIndex", "yIndex", "zIndex", "x", "y", "z", "value", "unit",
-                                   "stored", "storedUnit", "status", "inUse"], cells())
+                                   "stored", "storedUnit", "status", FEATURE], cells())
     doc = {"counts": counts, "warnings": warnings, "items": [vars(i) for i in items]}
     (out / "extraction.json").write_text(json.dumps(doc, indent=1, allow_nan=False, ensure_ascii=False, default=list),
                                          encoding="utf-8")

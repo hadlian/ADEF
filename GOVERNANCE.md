@@ -161,13 +161,15 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   - no change to Garage, AEL or DSSS;
   - no reopening of AiM;
   - no adapter registration;
-  - no H1/H2 holdout evaluation;
+  - no H1/H2 holdout evaluation (until M1-C, authorized 2026-12-15; below);
   - no live ECU connection or flashing;
-  - no commit, push or tag without specific owner authorization. Two have
-    been given, both on 2026-12-14: the C1-r2 implementation checkpoint
+  - no commit, push or tag without specific owner authorization. Four have
+    been given. Two on 2026-12-14: the C1-r2 implementation checkpoint
     (`d3b1b06`, branch `m1-b/c1-r2-implementation`), and then its merge
     into `main` with this documentation update, pushed to `origin/main`.
-    No tag is authorized.
+    Two on 2026-12-15: adapter 0.3.0 and the extraction tool (`da60995`),
+    and then the M1 closeout with adapter 0.3.1, both pushed to
+    `origin/main`. No tag is authorized.
 
   M1-B stops at its independent implementation review gate, with a
   review package in the Drive reviews directory.
@@ -189,6 +191,21 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
     product. No further engineering plans, review packages or resource
     hardening; nonessential improvements are deferred. Holdout isolation
     (H1/H2) and every other restriction above still apply.
+  - **Adapter 0.3.0 is ACCEPTED** (2026-12-15, owner), with
+    `tools/motec_m1_extract.py`. Accepted implementation: `da60995` in
+    `main`. Its known gaps are in ENGINEERING_BACKLOG.md. This does not
+    authorize registration or a tag.
+  - **M1-C is AUTHORIZED** (2026-12-15, owner) for blind extraction of H1
+    and H2 with the frozen 0.3.0 parser and comparison with M1 Tune. The
+    parser is not modified during validation; defects are reported only.
+    The shipped holdout lock file is unchanged; the lock was lifted in the
+    run's process only.
+  - **M1-C is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-15, owner).
+    The owner then authorized correcting its two defects (adapter 0.3.1),
+    and nothing else.
+  - **MoTeC M1 (M1-A, M1-B, M1-C) is CLOSED WITH DOCUMENTED LIMITATIONS**
+    (2026-12-15, owner; REPORT.md §55). Reopening it, registration and a
+    tag each need separate owner authorization.
 
 - **E3.3-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
   MaxxECU investigation, validation and adapter design (REPORT.md §38).
@@ -335,11 +352,12 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   registering the AiM adapter; reopening E3.1, E3.2 or E3.3 (including
   MaxxECU engineering); modifying Garage, AEL or DSSS; new architecture;
   any further REPORT.md redaction; rewriting Git history; any new
-  release tag; any MoTeC work beyond M1-B (M1-C holdout evaluation,
-  adapter registration, legacy ECU Manager).
+  release tag; reopening closed MoTeC M1 engineering or registering its
+  adapter; legacy ECU Manager engineering (next in order; it starts on the
+  owner's instruction).
   The owner-directed priorities, recorded in ENGINEERING_BACKLOG.md, are:
-  (1) MoTeC M1 ECU configuration and calibration extraction (M1-B in
-  progress); (2) legacy MoTeC ECU Manager configuration and calibration
+  (1) MoTeC M1 ECU configuration and calibration extraction (closed
+  2026-12-15); (2) legacy MoTeC ECU Manager configuration and calibration
   extraction; (3) additional data-logging formats afterward. Both MoTeC
   families are to be developed toward reliable, independently validated
   extraction.
