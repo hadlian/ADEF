@@ -396,9 +396,9 @@ ECU engineering is the priority following AiM XRK closeout.
   - **Retained limitations (not open for engineering):** listed in
     REPORT.md §55.4. The 31 deferred C2–C5 strictness rows stay XFAIL.
   - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
-- **MaxxECU** configuration and calibration extraction is **in progress**
-  (started 2026-12-16 on the owner's instruction, ahead of the data-logging
-  formats). `tools/maxxecu_extract.py` 0.1.0 writes a `.MaxxECU-save` file out
+- **MaxxECU** configuration and calibration extraction is **CLOSED with
+  documented limitations** (2026-12-16, owner; started the same day). No
+  further MaxxECU engineering is open. `tools/maxxecu_extract.py` 0.2.0 writes a `.MaxxECU-save` file out
   as a report, CSV and JSON. It uses Garage's unmodified parser and reads
   units, limits and channel names at run time from the user's own MTune.
   - **Labels:** MTune's files do not hold screen names or option meanings, and
@@ -409,14 +409,31 @@ ECU engineering is the priority following AiM XRK closeout.
   - **Checked:** the Porsche 914 file of 2024-05-13 against MTune. All 851
     fields that could be compared agree; for 552 of them the label was learned
     without using that file. VE, lambda and ignition tables and the output
-    assignments were compared by eye. The 2023 file extracts but was not
-    compared.
+    assignments were compared by eye. The 2023-04-26 file was compared on
+    2026-12-16 the same way. With 0.2.0 the comparable fields are 884 (2024)
+    and 391 (2023), none different; 36 and 5 could not be judged, mostly
+    because the option text is not known.
+  - **Names (0.2.0):** settings without an MTune name in the 2024 short view
+    fell from 167 to 23 (112 named, 32 hidden as GEN2-only or unused log
+    slots); tables with data that have a title rose from 36 to 93 of 166. The
+    trim tables learned by the ECU are now shown as tables. No value or table
+    cell from 0.1.0 changed.
   - **Garage parser gap** (Garage is read-only here; nothing changed):
     thresholds marked `noscalesave` are returned as raw whole numbers, for
     example 1020 for a 102.0 °C coolant warning. The tool converts them.
-  - **Open:** 1,585 of 9,699 settings have an MTune label, the rest show
-    MTune's internal names; some tables have no title or unit; three-axis
-    tables are not supported (none has been seen).
+  - **Retained for later (not open; each needs the owner's authorization):**
+    1. Unnamed settings: 23 in the 2024 short view and 22 in the 2023 one,
+       mainly uneven-firing cylinder angles, spare gear sensor positions and
+       test functions. Overall 2,261 of the 2024 file's 9,699 settings have an
+       MTune label; the rest show MTune's internal names.
+    2. Table identification: 73 of the 2024 file's 166 tables with data have
+       no MTune title, mainly nitrous, torque and power management and some
+       boost tables. Three-axis tables are not supported (none has been seen).
+    3. Labels-file portability: the labels exist only in git-ignored `local/`
+       on the owner's computer. Elsewhere the tool shows internal names.
+    4. Broader hardware validation: only two files have been checked, both
+       from the same Porsche 914 and the same RACE hardware version (13). No
+       other model, GEN2 hardware or add-on module calibration was available.
 - **Legacy MoTeC ECU Manager (M800)** configuration and calibration
   extraction is **CLOSED with documented limitations** (2026-12-16, owner;
   started 2026-12-15). No further M800 engineering is open. `tools/motec_m800_extract.py`

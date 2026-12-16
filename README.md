@@ -79,9 +79,10 @@ REPORT.md §55). **Legacy MoTeC ECU Manager (M800) extraction is CLOSED with
 documented limitations** (2026-12-16, owner; `tools/motec_m800_extract.py`
 0.2.0). It was compared with ECU Manager on genuine files, except the 4D
 table levels, which were checked only on controlled test copies
-(ENGINEERING_BACKLOG.md). **MaxxECU calibration extraction is in progress**
-(2026-12-16, owner's instruction; `tools/maxxecu_extract.py` 0.1.0, not yet
-accepted).
+(ENGINEERING_BACKLOG.md). **MaxxECU calibration extraction is CLOSED with
+documented limitations** (2026-12-16, owner; `tools/maxxecu_extract.py`
+0.2.0). It was compared with MTune on two files from one Porsche 914
+(ENGINEERING_BACKLOG.md).
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For

@@ -30,7 +30,7 @@ sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "vendor" / "garage-snapshot")]
 from motec_m1_extract import write_csv  # noqa: E402
 from parsers import maxxecu_save as garage  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 FEATURE = "inferredFeatureStatus"        # the report template's "hide" filter
 LABELS = ROOT / "local" / "maxxecu-save" / "mtune-labels.json"
 # MTune names a unit class, not a unit; these are its metric units.
@@ -40,7 +40,10 @@ CLASS_UNIT = {"temp": "\u00b0C", "tempRel": "\u00b0C", "abspressure": "kPa", "re
 PRIVATE = re.compile(r"\b(PIN|Password|Passcode|Serial|MAC)\b|SSID|Lock ?code", re.I)
 # Two lists that belong together: a sensor or correction curve.
 CURVES = ((" Input Voltage", " Output Temperature", "V", "\u00b0C"), (" Table Voltage", " Table Value", "V", ""),
-          (" BaroPT", " TrimPT", "kPa", "%"), (" VBattPt", " BattcorrPt", "V", "%"), (" MAPPt", " CorrPt", "kPa", "%"))
+          (" BaroPT", " TrimPT", "kPa", "%"), (" VBattPt", " BattcorrPt", "V", "%"), (" MAPPt", " CorrPt", "kPa", "%"),
+          (" BattVPt", " TimePt", "Battery voltage V", "ms"), (" CLTpt", " RPMpt", "Coolant temp \u00b0C", "rpm"),
+          (" RPMPt", " FreqPt", "RPM rpm", "cycles/s"), (" RPMPt", " TrigVoltagePt", "RPM rpm", "V"),
+          (" RPMPt", " HomeVoltagePt", "RPM rpm", "V"))
 # Channels the user names: definition name -> settings holding the name and the unit.
 USER_NAMES = ((r"User AIN(\d+) ", "USERAIN %s Name", "USERAIN %s Unit"), (r"User CAN(\d+) ", "CANInVal %s TextName", "CANInVal %s TextUnit"),
               (r"Math(?: channel)? ?(\d+) ", "Math %s TextName", "Math %s TextUnit"),
@@ -54,6 +57,8 @@ PARTNER = ((r"(.* )(?:Compare|Hysteresis)$", r"\1ID"), (r"(WarnSys CH\d+ )Level\
 MODULES = ((r"PDM1 |CANMOD PDM1 ", "HaveCAN PDM1"), (r"TracMod |CANMOD Trac", "HaveCAN TracMod"),
            (r"CAN ECU Keypad \d |Keypad\d ", "HaveCAN Keypad1"), (r"CANAIN |CANTEMP ", "HaveCAN Input1"),
            (r"EThrottleModAIN ", "HaveCAN DBW1"))
+# Hardware versions on which MTune itself shows no GEN2 inputs. Any other version keeps them in the short view.
+GEN1_HARDWARE = ("13",)
 TOPICS = ("Configuration", "Tuning", "Fuel", "Ignition", "Inputs", "Outputs", "Limits")      # shown first
 
 
@@ -121,6 +126,7 @@ class Calibration:
             if e.get("name") in self.text:
                 repeated.append(e.get("name"))
             self.text[e.get("name")] = (e.text or "").strip()
+        self.hardware = (root.findtext(".//ECUHWVersion") or "").strip()
         if repeated:
             self.warnings.append("%d settings appear twice; the last one is shown" % len(repeated))
         self._read_settings()
@@ -141,7 +147,18 @@ class Calibration:
         return re.sub(r"[ ,]*\{[xy]\}", "", name).strip(), "" if "{" in unit else unit
 
     def _fitted(self, name):
+        """False for a setting that cannot act: module not fitted, GEN2 hardware only, or an unused log slot."""
+        slot = re.match(r"LoggingV2 (?:RateLimit )?CH(\d+)$", name)
+        if slot and int(slot[1]) > (number(self.text.get("Logging CH Count")) or 0):
+            return False
+        if self.m.setting(name).get("gen") == "2" and self.hardware in GEN1_HARDWARE:
+            return False
         return not any(re.match(p, name) and self.text.get(have) == "0" for p, have in MODULES)
+
+    def _help(self, name):
+        """The first sentence of MTune's own help; numbered copies share the text of the first."""
+        text = self.m.help.get(name) or self.m.help.get(re.sub(r"\d+", "1", name, count=1)) or ""
+        return re.split(r"(?<=[.!?])\s|\n", text.strip())[0]
 
     def _scale(self, index):
         """What one step of a channel is worth, or None when its resolution option is not known."""
@@ -179,7 +196,7 @@ class Calibration:
     def _read_settings(self):
         self.settings = []
         for name, text in self.text.items():
-            d, label = self.m.setting(name), self.labels["settings"].get(name, {})
+            d, label = self.m.setting(name), self.labels["settings"].get(name) or self._table_part(name)
             value, status = number(text), "plausible"
             lo, hi = number(d.get("minValue")), number(d.get("maxValue"))
             option = bool(label.get("options")) or (number(d.get("scale", 1)) == 1 and (hi or 0) <= 255)
@@ -202,9 +219,29 @@ class Calibration:
             self.settings.append({
                 "screen": label.get("screen", ""), "group": label.get("group", ""), "name": label.get("label") or name,
                 "value": re.sub(r"\s*\n\s*", " / ", text), "unit": unit, "meaning": note, "status": status, "setting": name,
+                "help": self._help(name),
                 "link": label.get("evidence", ""), FEATURE: "off" if same or text == "" or not self._fitted(name) else "on"})
-        self.settings.sort(key=lambda r: (TOPICS.index(r["screen"].split(" > ")[0]) if r["screen"].split(" > ")[0] in TOPICS
+        # log slots go after everything with a page: they have a tab of their own
+        self.settings.sort(key=lambda r: (r["setting"].startswith("LoggingV2 ") and len(TOPICS) + .5 or TOPICS.index(r["screen"].split(" > ")[0]) if r["screen"].split(" > ")[0] in TOPICS
                                           else len(TOPICS) + (r["screen"] == ""), screen_key(r["screen"])))
+
+    def _table_part(self, name):
+        """An axis or data list of a table with a known MTune title is named after that table."""
+        tables = self.labels["tables"]
+        part = re.match(r"(.* )(X|Y|Z) (axis|size|dataitem)$|(.* )(data|InterpolateMode)$", name)
+        if part:
+            stem, what = part[1] or part[4], part[5] or "%s axis" % part[2]
+            what = {"InterpolateMode": "interpolation"}.get(what, what) + {"size": " size", "dataitem": " channel"}.get(part[3], "")
+            label = tables.get(stem + "data")
+        else:
+            label = tables.get(name)
+            what = "values"
+            for x, y, _, _ in CURVES:
+                if not label and name.endswith(x):
+                    label, what = tables.get(name[:-len(x)] + y), "axis"
+        if not label:
+            return {}
+        return {"screen": label["screen"], "label": "%s: %s" % (label["title"], what), "evidence": "part of a named table"}
 
     def _axis(self, values, name, unit):
         return {"sites": [garage_text(v) for v in values], "unit": ("%s %s" % (name, unit)).strip(),
@@ -236,6 +273,29 @@ class Calibration:
                 digits = decimals(self.m.setting(t["name"]).get("scale"))
                 entry["cells"] = [[[garage_text(v, digits) for v in r] for r in t["rows"]]]
             self.tables.append(entry)
+        known = {t["setting"] for t in self.tables}
+        for name in self.text:                   # trims learned by the ECU are saved as plain settings, not as tables
+            if re.match(r"Trim .* Table data$", name) and name not in known:
+                stem, label, axes = name[:-len("data")], self.labels["tables"].get(name, {}), {}
+                rows = [[number(v) for v in r.split(",")] for r in self.text[name].split("\n") if r.strip()]
+                for a in "XY":
+                    axis = stem + a + " axis"
+                    channel = self.channel(int(number(self.text.get(stem + a + " dataitem")) or 0))
+                    real = self._raw_value(axis, self.text.get(axis, ""))
+                    axes[a.lower()] = {"sites": (real[0] if real else self.text.get(axis, "")).split(","),
+                                       "unit": " ".join(channel).strip(), "channel": channel[0], "disabled": False}
+                entry = {"name": label.get("title") or stem.strip(), "setting": name, "unit": label.get("unit", ""),
+                         "screen": label.get("screen", ""), "axes": axes, "cells": [],
+                         "shape": [len(axes["x"]["sites"]), len(axes["y"]["sites"])], "status": "plausible",
+                         "note": " \u00b7 ".join(q for q in (label.get("screen", ""), "MTune name " + name) if q),
+                         FEATURE: "on" if any(v for r in rows for v in r) else "off"}
+                if len(rows) == entry["shape"][1] and all(len(r) == entry["shape"][0] for r in rows) and None not in sum(rows, []):
+                    digits = decimals(self.m.setting(name).get("scale"))
+                    entry["cells"] = [[[garage_text(v, digits) for v in r] for r in rows]]
+                else:
+                    entry["status"] = "size in the file does not match its data"
+                    self.warnings.append("table %s is not readable" % name)
+                self.tables.append(entry)
         for name in self.text:
             for x, y, xu, yu in CURVES:
                 if not name.endswith(x) or name[:-len(x)] + y not in self.text:
@@ -243,12 +303,14 @@ class Calibration:
                 stem = name[:-len(x)]
                 a, b = self.text[name].split(","), self.text[stem + y].split(",")
                 if len(a) == len(b) > 1:
-                    own = self.text.get(stem + " Name", "")
+                    own, label = self.text.get(stem + " Name", ""), self.labels["tables"].get(stem + y, {})
                     self.tables.append({
-                        "name": stem + (" (%s)" % own if own else "") + " curve", "setting": stem + y, "screen": "",
+                        "name": label.get("title") or stem + (" (%s)" % own if own else "") + " curve",
+                        "setting": stem + y, "screen": label.get("screen", ""),
                         "unit": yu or self.text.get(stem + " Unit", ""),
                         "axes": {"x": {"sites": a, "unit": xu, "channel": x.strip(), "disabled": False}}, "cells": [[b]],
-                        "shape": [len(a), 1], "status": "plausible", "note": "lists %s and %s" % (name, stem + y),
+                        "shape": [len(a), 1], "status": "plausible", "note": " \u00b7 ".join(
+                            q for q in (label.get("screen", ""), "MTune lists %s and %s" % (name, stem + y)) if q),
                         FEATURE: "on" if self._fitted(stem + " ") and any(number(v) for v in b) else "off"})
         self.tables.sort(key=lambda t: (not re.match(r"(VE|Lambda|IgnAdv) Table \d data$", t["setting"]),
                                         not t["screen"].startswith("Tuning")))
@@ -264,7 +326,9 @@ class Calibration:
             source = number(self.text.get("LoggingV2 CH%d" % k))
             if source is not None:
                 name, unit = self.channel(int(source))
-                self.logging.append({"slot": str(k), "channel": name, "unit": unit, "number": str(int(source))})
+                every = number(self.text.get("LoggingV2 RateLimit CH%d" % k))      # milliseconds; 0 is no limit
+                self.logging.append({"slot": str(k), "channel": name, "unit": unit, "number": str(int(source)),
+                                     "rate": "" if every is None else "limit to %g Hz" % (1000 / every) if every else "full"})
         value = self.text.get
         option = lambda s: self.labels["settings"].get(s, {}).get("options", {}).get(value(s, ""), value(s, ""))
         for k in range(1, 100):
@@ -300,10 +364,10 @@ def decimals(scale):
 def write_outputs(out, cal, source):
     out.mkdir(parents=True, exist_ok=True)
     rows = lambda file, cols, items: write_csv(out / file, cols, ([r[c] for c in cols] for r in items))
-    cols = ["screen", "group", "name", "value", "unit", "meaning", "status", "setting"]
+    cols = ["screen", "group", "name", "value", "unit", "meaning", "status", "setting", "help"]
     rows("settings.csv", cols, cal.settings)
     rows("inputs.csv", ["input", "name", "type", "detail", "unit"], cal.inputs)
-    rows("logging.csv", ["slot", "channel", "unit", "number"], cal.logging)
+    rows("logging.csv", ["slot", "channel", "unit", "number", "rate"], cal.logging)
 
     def cells():
         for t in cal.tables:
@@ -327,12 +391,12 @@ def write_outputs(out, cal, source):
         "facts": " \u00b7 ".join(["MaxxECU %s calibration" % p["hw_type"], "firmware " + p["firmware"], "saved " + p["edit_time"],
                                   "file " + cal.sha[:16]] + cal.warnings),
         "note": notes, "hide": "Hide empty tables, unused inputs, modules not fitted, and settings MTune's default file has no different value for",
-        "tabs": {"settings": ["Settings", ["screen", "group", "name", "shown", "status", "setting"],
-                              ["MTune page", "Section", "Setting", "Value", "Check", "MTune name"]],
+        "tabs": {"settings": ["Settings", ["screen", "group", "name", "shown", "help", "status", "setting"],
+                              ["MTune page", "Section", "Setting", "Value", "What it does (MTune help)", "Check", "MTune name"]],
                  "tables": ["Tables"],
                  "inputs": ["Analog and CAN inputs", ["input", "name", "type", "detail", "unit"],
                             ["Input", "Name", "Type", "Details", "Unit"]],
-                 "logging": ["Logged channels", ["slot", "channel", "unit"], ["Slot", "Channel", "Unit"]]}}
+                 "logging": ["Logged channels", ["slot", "channel", "unit", "rate"], ["Slot", "Channel", "Unit", "Log rate"]]}}
     data = json.dumps(page, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
     tpl = (ROOT / "tools" / "motec_m1_report.html").read_text(encoding="utf-8")
     (out / "report.html").write_text(tpl.replace("@@TITLE@@", html.escape(source.name)).replace("@@DATA@@", data),
