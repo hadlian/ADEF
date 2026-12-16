@@ -396,9 +396,27 @@ ECU engineering is the priority following AiM XRK closeout.
   - **Retained limitations (not open for engineering):** listed in
     REPORT.md §55.4. The 31 deferred C2–C5 strictness rows stay XFAIL.
   - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
-- **Next: legacy MoTeC ECU Manager** configuration and calibration
-  extraction. Not started; it begins on the owner's instruction. Starting
-  point, from what is already in the repository:
+- **Legacy MoTeC ECU Manager** configuration and calibration extraction:
+  started 2026-12-15 on the owner's instruction. `tools/motec_m800_extract.py`
+  writes an M800 `.e35` file out as a report, CSV and JSON, taking names,
+  units and layouts at run time from the user's own ECU Manager 3.5.4.2.
+  Compared by eye with ECU Manager on one Z4 file (selected screens, not
+  every table).
+  - **Limitations:** many smaller tables and setup screens not compared;
+    older-layout files (layout 2) extract with a warning, values unchecked;
+    only the first level of 4D main tables is read; battery voltage and ECU
+    temperature warning limits are not listed; only ECU Manager 3.5.4.2 is
+    accepted.
+  - **Garage M800 parser inaccuracies, for future correction** (Garage is
+    read-only here; nothing changed). Identified from ECU Manager's own
+    table definitions:
+    - 0x469D is labelled Ign MAP Comp; it is Ign Comp 1 (26x11). Ign MAP
+      Comp is at 0x47D5 (26x1).
+    - 0x2FDE (unknown) is Fuel Comp 1; 0x57B4 (unidentified) is Ign Dwell.
+    - Ign Main's axes are at 0xB610 / 0xB67E, not 0xAF5C / 0xAF84, which
+      belong to Inj Timing. The values coincide in the Z4 file compared.
+
+  Starting point before this work:
   - `adef/adapters/motec_e35_adapter.py` (`motec-e35-shim` 0.1.0, registered) wraps
     Garage's unmodified M800 `.e35` parser: 8 named tables, plus typed
     blocks without names.

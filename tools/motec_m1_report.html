@@ -24,31 +24,32 @@ th{background:var(--head);font-weight:600}
 .list button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0}
 @media(max-width:760px){.split{grid-template-columns:minmax(0,1fr)}.list{max-height:260px}}
 </style></head><body>
-<header><h1>@@TITLE@@</h1><div class="dim" id="facts"></div></header>
+<header><h1>@@TITLE@@</h1><div class="dim" id="facts"></div><div id="note"></div></header>
 <nav><span id="tabs"></span><input type="search" id="q" placeholder="Filter by name or value" aria-label="Filter">
-<label><input type="checkbox" id="off"> Hide features that seem switched off (a guess, not from MoTeC)</label><span class="dim" id="n"></span></nav>
+<label><input type="checkbox" id="off"> <span id="hide">Hide features that seem switched off (a guess, not from MoTeC)</span></label><span class="dim" id="n"></span></nav>
 <main id="m"></main>
 <script type="application/json" id="d">@@DATA@@</script>
 <script>
 const D=JSON.parse(document.getElementById('d').textContent),$=i=>document.getElementById(i);
 const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
-const s=D.snapshot;
-$('facts').textContent=`Board ${s.boardType} · system ${s.systemVersionReferenced} · file ${s.sourceSha256.slice(0,16)} · adapter ${s.adapterVersion}`;
-const T={parameters:['Settings',['name','value','unit','status'],['Setting','Value','Unit','Check']],
+const s=D.snapshot,ui=D.ui;
+$('facts').textContent=ui?ui.facts:`Board ${s.boardType} · system ${s.systemVersionReferenced} · file ${s.sourceSha256.slice(0,16)} · adapter ${s.adapterVersion}`;
+if(ui){$('note').textContent=ui.note;$('hide').textContent=ui.hide}
+const T=ui?ui.tabs:{parameters:['Settings',['name','value','unit','status'],['Setting','Value','Unit','Check']],
  tables:['Tables'],io:['I/O pins',['name','input','pins','source','status'],['Function','Input or output','Connector pin','Set by','Pin name']],
  library:['Sensor library',['name','selection'],['Item','Selected calibration']]};
 const chk=s=>s==='plausible'?'ok':s.startsWith('outside_validator')?'outside the firmware\'s stated range ('+s+')':s;
-let tab='parameters',cur=null;
+let tab=Object.keys(T)[0],cur=null;
 for(const k in T){const b=el('button',`${T[k][0]} (${D[k].length})`);b.dataset.k=k;b.onclick=()=>{tab=k;draw()};b.style.marginRight='6px';$('tabs').append(b)}
 function rows(){const q=$('q').value.toLowerCase(),hide=$('off').checked;
- return D[tab].filter(r=>!(hide&&r.inferredFeatureStatus==='off')&&(!q||[r.name,r.value,r.input,r.pins,r.selection].some(v=>v&&String(v).toLowerCase().includes(q))))}
+ return D[tab].filter(r=>!(hide&&r.inferredFeatureStatus==='off')&&(!q||(ui?Object.values(r):[r.name,r.value,r.input,r.pins,r.selection]).some(v=>v&&String(v).toLowerCase().includes(q))))}
 function flat(R){const[,c,h]=T[tab],t=el('table'),tr=el('tr');h.forEach(x=>tr.append(el('th',x)));t.append(tr);
- for(const r of R){const w=el('tr');c.forEach(x=>w.append(el('td',x==='status'&&tab==='parameters'?chk(r[x]):r[x])));t.append(w)}
+ for(const r of R){const w=el('tr');c.forEach(x=>w.append(el('td',x==='status'&&(ui||tab==='parameters')?chk(r[x]):r[x])));t.append(w)}
  const b=el('div',null,'scroll');b.append(t);return b}
 function grid(t){const b=el('div'),A=t.axes,u=a=>a&&a.unit?` [${a.unit}]`:'';
  b.append(el('h2',t.name));
  if(!t.cells.length){b.append(el('p','Not readable: '+t.status));return b}
- b.append(el('p',`${t.unit?'Values in '+t.unit:'No unit'} · ${t.shape.filter((n,i)=>A['xyz'[i]]&&!A['xyz'[i]].disabled).join(' × ')||1} used sites · check: ${chk(t.status)}${t.inferredFeatureStatus==='off'?' · feature may be switched off (inferred)':''}`,'dim'));
+ b.append(el('p',`${t.unit?'Values in '+t.unit:'No unit'} · ${t.shape.filter((n,i)=>A['xyz'[i]]&&!A['xyz'[i]].disabled).join(' × ')||1} used sites · check: ${chk(t.status)}${t.inferredFeatureStatus==='off'?(ui?' · all zero':' · feature may be switched off (inferred)'):''}${t.note?' · '+t.note:''}`,'dim'));
  t.cells.forEach((p,z)=>{if(A.z&&!A.z.disabled)b.append(el('h3',`Z${u(A.z)} = ${A.z.sites[z]}`));
   const g=el('table',null,'grid'),h=el('tr');h.append(el('th',(A.y?'Y'+u(A.y)+' \\ ':'')+(A.x?'X'+u(A.x):'')));
   p[0].forEach((_,x)=>h.append(el('th',A.x?A.x.sites[x]:'')));g.append(h);
