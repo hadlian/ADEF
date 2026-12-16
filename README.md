@@ -83,8 +83,9 @@ table levels, which were checked only on controlled test copies
 documented limitations** (2026-12-16, owner; `tools/maxxecu_extract.py`
 0.2.0). It was compared with MTune on two files from one Porsche 914
 (ENGINEERING_BACKLOG.md). **GM E92 calibration extraction is active**
-(started 2026-12-16; `tools/gm_e92_extract.py` 0.1.0, not yet accepted). It
-was compared with HP Tuners on one 2017 Corvette LT1 file
+(started 2026-12-16; `tools/gm_e92_extract.py` 0.2.0, not yet accepted). It
+was compared with HP Tuners on one stock and one tuned 2017 Corvette LT1
+file, and in part on an LT1 automatic and an LT4 file
 (ENGINEERING_BACKLOG.md).
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
