@@ -2001,7 +2001,30 @@ def k14(cp):
         f"convert computes float(k) * stored + float(c) once: {prec}")
 
 
-K_NEW = {"K-03b": (k03b, "proxies: calibration-selections 5/0/0/4/1, proxy_not_stored 4/0/17/23/11"),
+def k15(cp):
+    """The extraction tool against every M1 Tune export: nothing wrong, nothing missing."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import motec_m1_extract as X
+    refs = {"units": cp.ref("units-d"), "system": cp.ref("system-0108")}
+    ok, bad, n = {}, [], 0
+    for e, k in K15_EXPORTS.items():
+        cp.raw(k)                                    # SHA-256 and holdout check before the path is used
+        items, _, _, model = X.build(cp.loc["packages"][k]["path"], refs)
+        f = pathlib.Path(cp.loc["exports"][e]["path"])
+        if hashlib.sha256(f.read_bytes()).hexdigest() != cp.loc["exports"][e]["sha256"]:
+            return False, f"export {e}: digest differs from the locator"
+        r = X.compare(items, model, f)
+        n += 1
+        bad += [(e, len(r["wrong"]), len(r["missing"]))] if r["wrong"] or r["missing"] else []
+        for a, b in r["ok"].items():
+            ok[a] = ok.get(a, 0) + b
+    return not bad and n == 8 and ok.get("I/O fixed by firmware") == 160, f"{n} exports; (export, wrong, missing) {bad or 'none'}; matching {ok}"
+
+
+K15_EXPORTS = {"V01": "V01", "V02": "V02", "V03": "V03", "V04": "V04", "V06": "V06",
+               "V06-S1": "V06-run010-S1", "V02-S1": "V02-run012-S1", "V04-S1": "V04-run013-S1"}
+K_NEW = {"K-15": (k15, "extraction tool against all 8 M1 Tune exports: 0 wrong, 0 missing (settings, options, tables, axes, I/O, sensor library)"),
+         "K-03b": (k03b, "proxies: calibration-selections 5/0/0/4/1, proxy_not_stored 4/0/17/23/11"),
          "K-09b": (k09b, "GUID records 9 per store; wrapper 0x14 / 1 / 192 on every A store (observation)"),
          "K-12": (k12, "axis-only display items per package (units-d)"),
          "K-13": (k13, "stored selections 10/10 equal to the exports; 55 proxy_not_stored"),
@@ -2178,23 +2201,48 @@ def r_diff():
         m = find(n, "snapshot")["meta"]
         m.update(adapterVersion="0.2.0", limitsVersion="m1-limits-2")
 
+    # one firmware-fixed I/O constant in the baseline, so its E1 rows bind
+    base["items"].append({"id": "Eng.Fixed.Value", "level": "dictionary", "kind": "dictionary-entry", "provenance": "named",
+                          "value": None, "unit": None, "warnings": [], "meta": {"category": "IOResourceConstant"}})
+
+    def fixed(n):
+        ids = sorted(RD._fixed_io(base))
+        for i in ids:
+            n["items"].append({"id": i, "level": "io-fixed", "kind": "io-fixed-resource", "provenance": "named",
+                               "value": {"io": "X1"}, "unit": None, "warnings": [],
+                               "meta": {"itemRef": i[len("fixed-io:"):], "basis": "firmware_constant"}})
+            if phase_units[0]:
+                n["items"].append({"id": "enrichment-io:" + i, "level": "enrichment-io-fixed", "kind": "io-name",
+                                   "provenance": "unknown", "value": None, "unit": None, "warnings": [],
+                                   "meta": {"basis": "unresolved_io"}})
+        c = {"expected": len(ids), "discovered": len(ids), "extracted": len(ids), "unknown": 0}
+        n["counts"]["io-fixed"] = c
+        if phase_units[0]:
+            n["counts"]["enrichment-io-fixed"] = dict(c, extracted=0, unknown=len(ids))
+
+    phase_units = [False]
+
     def upto(phase, *more, sel_=True, axo_=True):
-        """Everything a conforming output has at ``phase`` (C3+: the expected
-        selection; C4+: the expected axis-only item), then ``more``."""
+        """Everything a conforming output has at ``phase`` (E1+: the expected
+        selection; E2+: the expected axis-only item), then ``more``."""
         def f(n):
             if RD.at(phase, "C1"):
                 v1(n)
+            if RD.at(phase, "E1"):
+                find(n, "snapshot")["meta"]["adapterVersion"] = "0.3.0"
+                fixed(n)
             if RD.at(phase, "C2"):
                 c2(n)
-            if RD.at(phase, "C3") and sel_:
+            if RD.at(phase, "E1") and sel_:
                 add_sel()(n)
-            if RD.at(phase, "C4") and axo_:
+            if RD.at(phase, "E2") and axo_:
                 add_axo()(n)
             for g in more:
                 g(n)
         return f
 
     def run(mut, phase, **kw):
+        phase_units[0] = bool(kw.get("has_units"))
         n = _copy.deepcopy(base)
         mut(n)
         return RD.diff(base, n, phase, **kw)
@@ -2258,21 +2306,29 @@ def r_diff():
         "mandatory value bits (+0.0 -> -0.0)": ((set_("parameters", "value", -0.0, "Eng.Floor"), "C0", {}, "field value"), None),
         "mandatory value type (int -> float)": ((set_("parameters", "value", -5.0, "Eng.Count"), "C0", {}, "field value"), None),
         "store meta key before C2": ((set_("stores", "guidRecordCount", 9, meta=True), "C1", {}, "not permitted at C1"),
-                                     (upto("C2"), "C2", {})),
+                                     (upto("C2"), "C2", K4)),
         "item removed": ((upto("C5", lambda n: n["items"].remove(find(n, "parameters", "Eng.Mask"))), "C5", K4, "item removed"),
                          (upto("C5"), "C5", K4)),
-        "calibration-selections before C3": ((upto("C2", add_sel()), "C2", {}, "new item not permitted"), (upto("C3"), "C3", K3)),
-        "calibration-selections count": ((upto("C3", add_sel(count=False), **NS), "C3", K3, "counts.calibration-selections absent"), None),
-        "calibration-selections missing": ((upto("C3", **NS), "C3", K3, "missing 1"), None),
-        "calibration-selection identity": ((upto("C3", add_sel(sel_with(id="Other.Calibration.Proxy")), **NS), "C3", K3,
+        "calibration-selections before E1": ((upto("C1", add_sel()), "C1", {}, "new item not permitted"), (upto("E1"), "E1", K3)),
+        "calibration-selections count": ((upto("E1", add_sel(count=False), **NS), "E1", K3, "counts.calibration-selections absent"), None),
+        "calibration-selections missing": ((upto("E1", **NS), "E1", K3, "missing 1"), None),
+        "calibration-selection identity": ((upto("E1", add_sel(sel_with(id="Other.Calibration.Proxy")), **NS), "E1", K3,
                                             "not among the expected"), None),
-        "calibration-selection value": ((upto("C3", add_sel(sel_with(value="B")), **NS), "C3", K3, "value is not"), None),
-        "calibration-selection kind": ((upto("C3", add_sel(sel_with(kind="calibration_selection")), **NS), "C3", K3,
+        "calibration-selection value": ((upto("E1", add_sel(sel_with(value="B")), **NS), "E1", K3, "value is not"), None),
+        "calibration-selection kind": ((upto("E1", add_sel(sel_with(kind="calibration_selection")), **NS), "E1", K3,
                                         "kind is not"), None),
-        "calibration-selection meta": ((upto("C3", add_sel(sel_with(meta={"basis": "inferred"})), **NS), "C3", K3,
+        "calibration-selection meta": ((upto("E1", add_sel(sel_with(meta={"basis": "inferred"})), **NS), "E1", K3,
                                         "meta is not"), None),
-        "calibration-selection provenance": ((upto("C3", add_sel(sel_with(provenance="unknown")), **NS), "C3", K3,
+        "calibration-selection provenance": ((upto("E1", add_sel(sel_with(provenance="unknown")), **NS), "E1", K3,
                                               "provenance is not"), None),
+        "fixed I/O before E1": ((upto("C1", fixed), "C1", {}, "new item not permitted"), (upto("E1"), "E1", K3)),
+        "fixed I/O missing": ((upto("E1", lambda n: n["items"].remove(find(n, "io-fixed"))), "E1", K3, "missing 1"), None),
+        "fixed I/O value": ((upto("E1", set_("io-fixed", "value", None)), "E1", K3, "not a conforming fixed"), None),
+        "enableTags before E1": ((upto("C1", set_("parameters", "enableTags", ["Feature"], "Eng.Mask", meta=True)), "C1", {},
+                                  "not permitted at C1"),
+                                 (upto("E1", set_("parameters", "enableTags", ["Feature"], "Eng.Mask", meta=True)), "E1", K3)),
+        "enableTags value": ((upto("E1", set_("parameters", "enableTags", ["x"], "Eng.Mask", meta=True)), "E1", K3,
+                              "meta.enableTags"), None),
         "snapshot meta": ((set_("snapshot", "firmwareName", "X", meta=True), "C5", {}, "meta.firmwareName changed"),
                           (upto("C1"), "C1", {})),
         "adapterVersion at C0": ((set_("snapshot", "adapterVersion", "0.2.0", meta=True), "C0", {}, "meta.adapterVersion"), None),
@@ -2283,34 +2339,34 @@ def r_diff():
         "count object unexpected key": ((lambda n: n["counts"]["parameters"].update(extra=0), "C0", {}, "counts.parameters keys"), None),
         "count object missing key": ((lambda n: n["counts"]["parameters"].pop("unknown"), "C0", {}, "counts.parameters keys"), None),
         "count object non-integer": ((lambda n: n["counts"]["parameters"].update(unknown=0.0), "C0", {}, "not all integers"), None),
-        "enrichment count object unexpected key": ((upto("C4", lambda n: n["counts"]["enrichment-display"].update(axesOnly=0)),
-                                                    "C4", K4, "counts.enrichment-display keys"), None),
+        "enrichment count object unexpected key": ((upto("E2", lambda n: n["counts"]["enrichment-display"].update(axesOnly=0)),
+                                                    "E2", K4, "counts.enrichment-display keys"), None),
         "display formula string": ((lambda n: find(n, "enrichment-display")["meta"]["formula"].update(k="2"), "C0", {},
-                                    "meta.formula changed"), (upto("C4"), "C4", K4)),
-        "bodyStatus on an existing display item": ((upto("C4", lambda n: find(n, "enrichment-display")["meta"].update(
-            bodyStatus="no_display_unit")), "C4", K4, "new meta.bodyStatus not permitted"), None),
-        "axis-only item before C4": ((upto("C3", add_axo()), "C3", K3, "new item not permitted at C3"), None),
-        "axis-only item without units": ((upto("C4", add_axo(), **NA), "C4", {"cal": CAL}, "new item not permitted at C4"),
-                                         (upto("C4", **NA), "C4", {"cal": CAL})),
-        "axis-only identity": ((upto("C4", add_axo(axo_with(id="enrichment-display:Tab.Y", meta_itemRef="Tab.Y")), **NA),
-                                "C4", K4, "not among the expected axis-only"), None),
-        "axis-only missing": ((upto("C4", **NA), "C4", K4, "missing 1"), None),
-        "axis-only body not null": ((upto("C4", add_axo(axo_with(value={"body": [1.0], "axes": {"x": [1.0]}})), **NA), "C4", K4,
+                                    "meta.formula changed"), (upto("E2"), "E2", K4)),
+        "bodyStatus on an existing display item": ((upto("E2", lambda n: find(n, "enrichment-display")["meta"].update(
+            bodyStatus="no_display_unit")), "E2", K4, "new meta.bodyStatus not permitted"), None),
+        "axis-only item before E2": ((upto("E1", add_axo()), "E1", K3, "new item not permitted at E1"), None),
+        "axis-only item without units": ((upto("E2", add_axo(), **NA), "E2", {"cal": CAL}, "new item not permitted at E2"),
+                                         (upto("E2", **NA), "E2", {"cal": CAL})),
+        "axis-only identity": ((upto("E2", add_axo(axo_with(id="enrichment-display:Tab.Y", meta_itemRef="Tab.Y")), **NA),
+                                "E2", K4, "not among the expected axis-only"), None),
+        "axis-only missing": ((upto("E2", **NA), "E2", K4, "missing 1"), None),
+        "axis-only body not null": ((upto("E2", add_axo(axo_with(value={"body": [1.0], "axes": {"x": [1.0]}})), **NA), "E2", K4,
                                      "value is not"), None),
-        "axis-only bodyStatus absent": ((upto("C4", add_axo(axo_with(meta_bodyStatus=None)), **NA), "C4", K4,
+        "axis-only bodyStatus absent": ((upto("E2", add_axo(axo_with(meta_bodyStatus=None)), **NA), "E2", K4,
                                          "bodyStatus is not"), None),
-        "axis-only meta.axes absent": ((upto("C4", add_axo(axo_with(meta_axes={})), **NA), "C4", K4, "meta.axes missing"), None),
-        "axis-only unknown": ((upto("C4", add_axo(axo_with(provenance="unknown", meta_status="unit_unknown"), unknown=1), **NA),
-                               "C4", K4, "required named / axes_only"), None),
-        "axis-only count delta": ((upto("C4", add_axo(delta=2), **NA), "C4", K4, "expected +1"), None),
-        "axis-only unknown raised": ((upto("C4", add_axo(unknown=1), **NA), "C4", K4, "expected +1"), None),
+        "axis-only meta.axes absent": ((upto("E2", add_axo(axo_with(meta_axes={})), **NA), "E2", K4, "meta.axes missing"), None),
+        "axis-only unknown": ((upto("E2", add_axo(axo_with(provenance="unknown", meta_status="unit_unknown"), unknown=1), **NA),
+                               "E2", K4, "required named / axes_only"), None),
+        "axis-only count delta": ((upto("E2", add_axo(delta=2), **NA), "E2", K4, "expected +1"), None),
+        "axis-only unknown raised": ((upto("E2", add_axo(unknown=1), **NA), "E2", K4, "expected +1"), None),
         "enrichment-io basis": ((set_("enrichment-io", "basis", "x", meta=True), "C0", {}, "meta.basis changed"), None),
         "pinsIncomplete": ((set_("enrichment-io", "pinsIncomplete", True, meta=True), "C0", {}, "pinsIncomplete present"), None),
         "withheld": ((set_("snapshot", "withheld", {"product": "format"}, meta=True), "C0", {}, "withheld present"), None),
         "conversion_out_of_range (item status)": ((set_("enrichment-display", "status", "conversion_out_of_range", meta=True),
                                                    "C0", {}, ": conversion_out_of_range"), None),
-        "conversion_out_of_range (axis status)": ((upto("C4", add_axo(axo_with(meta_axes={"x": {"status": "conversion_out_of_range"}})),
-                                                        **NA), "C4", K4, ": conversion_out_of_range"), None),
+        "conversion_out_of_range (axis status)": ((upto("E2", add_axo(axo_with(meta_axes={"x": {"status": "conversion_out_of_range"}})),
+                                                        **NA), "E2", K4, ": conversion_out_of_range"), None),
         "warnings": ((lambda n: n["warnings"].__setitem__(0, n["warnings"][0] + "!"), "C0", {}, "warnings changed"), None),
         "duplicate identity (output)": ((lambda n: n["items"].append(_copy.deepcopy(find(n, "parameters", "Eng.Mask"))),
                                          "C0", {}, "duplicate item identity"), None),
@@ -2320,7 +2376,7 @@ def r_diff():
         "unexpected envelope field": ((lambda n: n.update(envelope={}), "C0", {}, "envelope fields"), None),
         "required rootPropertyBlocks at C2": ((upto("C2", drop_meta("snapshot", "rootPropertyBlocks")), "C2", {},
                                                "meta.rootPropertyBlocks required"), None),
-        "required guidRecordCount at C3": ((upto("C3", drop_meta("stores", "guidRecordCount")), "C3", K3,
+        "required guidRecordCount at C3": ((upto("C3", drop_meta("stores", "guidRecordCount")), "C3", K4,
                                             "meta.guidRecordCount required"), None),
         "required wrapper key on A_wrapped": ((upto("C2", drop_meta("stores", "wrapperMagic2", "A_wrapped")), "C2", {},
                                                "required on an A_wrapped store"), None),

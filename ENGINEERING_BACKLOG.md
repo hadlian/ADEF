@@ -393,10 +393,15 @@ ECU engineering is the priority following AiM XRK closeout.
   spec r3) is authorized and in progress. Restrictions are in GOVERNANCE.md
   §B. C1-r2 (adapter 0.2.0, checkpoint `d3b1b06`) is implemented and was
   merged into `main` on 2026-12-14 on the owner's instruction.
-  - **Open now:** independent implementation review of C1-r2. It is not yet
-    accepted.
-  - **After acceptance, each needing owner authorization:** C2–C5 extraction
-    engineering.
+  It was accepted with documented limitations on 2026-12-15 (owner).
+  - **Open now:** extraction engineering against genuine development
+    packages and M1 Tune reference data (authorized 2026-12-15). Delivered
+    so far: adapter 0.3.0 and `tools/motec_m1_extract.py` (README.md).
+    `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
+  - **Known gaps:** native exports exist for 5 firmwares only; I/O pin names
+    on any other firmware are shown as unconfirmed (D-6). Which features are
+    switched off is inferred (GPRP Pro: 4,211 of 4,347 items agree with M1
+    Tune). The remaining C2–C5 strictness rows (31 XFAIL) are deferred.
 - **M1-C** (holdouts H1/H2, after the implementation freeze) is not
   authorized.
 

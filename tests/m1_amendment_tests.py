@@ -1585,6 +1585,7 @@ def y40e():
         _, xml = D.locate_tuneconfig(t, fw, LIM())
         new = D.parse(bytes(xml), LIM())
         old = c1.parse(bytes(xml), LIM())
+        new = {k: v for k, v in new.items() if k not in ("fixedIo", "enableTags")}   # added in 0.3.0
         res.append(canonical_bytes({"d": new}) == canonical_bytes({"d": old}))
     return all(res) and len(res) == 13, f"{sum(res)}/{len(res)} corpus dictionaries byte-identical (canonical) to C1's parse"
 

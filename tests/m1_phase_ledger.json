@@ -8,7 +8,7 @@
  },
  "ledgerVersion": 2,
  "locked": {},
- "note": "Owning phase (own) and failing-before expectation (fb) per spec r5/r6 and the C0 clarification record. cause: regular expression the failure detail must match for XFAIL. locked: tests whose early pass was investigated (plan r3 section 1 (a)); FB-pass tests are locked from C0 by rule.",
+ "note": "Owning phase (own) and failing-before expectation (fb) per spec r5/r6 and the C0 clarification record. cause: regular expression the failure detail must match for XFAIL. locked: tests whose early pass was investigated (plan r3 section 1 (a)); FB-pass tests are locked from C0 by rule. 2026-12-15 (extraction engineering): phases E1 and E2 deliver the extraction rows of C2-C4 first; the remaining C2-C5 rows are strictness work, deferred.",
  "r3Tests": [
   "N01",
   "N02",
@@ -182,31 +182,31 @@
    "cause": "bases=\\['hardware_reference_demonstrated'\\] leaked=True",
    "causeText": "leaks another board's io",
    "fb": "fail",
-   "own": "C4"
+   "own": "E1"
   },
   "H-14b": {
    "cause": "bases=\\['hardware_reference_demonstrated'\\]",
    "causeText": "stored (no conflict)",
    "fb": "fail",
-   "own": "C4"
+   "own": "E1"
   },
   "H-14c": {
    "cause": "bases=\\['hardware_reference_demonstrated'\\]",
    "causeText": "aliased (no conflict)",
    "fb": "fail",
-   "own": "C4"
+   "own": "E1"
   },
   "H-14d": {
    "cause": "'pins': \\['ANone'\\]",
    "causeText": "'ANone'",
    "fb": "fail",
-   "own": "C4"
+   "own": "E1"
   },
   "H-14e": {
    "cause": "bases=\\['unresolved_handle'\\]",
    "causeText": "overwritten magic",
    "fb": "fail",
-   "own": "C4"
+   "own": "E1"
   },
   "J-05": {
    "fb": "pass",
@@ -222,7 +222,7 @@
    "cause": "\\{'V01': \\(0, 9\\), 'V02': \\(0, 0\\), 'V03': \\(0, 17\\), 'V04': \\(0, 27\\), 'V06': \\(0, 12\\)\\}.*K-03 figures as r3: True",
    "causeText": "level absent (all 65 proxies unmatched); K-03 figures as r3",
    "fb": "fail",
-   "own": "C3"
+   "own": "E1"
   },
   "K-09b": {
    "cause": "differing packages \\[(?:'[0-9a-f]{8}'(?:, )?){13}\\]",
@@ -234,17 +234,23 @@
    "cause": "axis-only items \\{(?:'[0-9a-f]{8}': 0(?:, )?){13}\\}.*converted with formula: False",
    "causeText": "0 axis-only items",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "K-13": {
    "cause": "equal to the export 0/0 \\(want 10/10\\); proxy_not_stored 65",
    "causeText": "level absent",
    "fb": "fail",
-   "own": "C3"
+   "own": "E1"
   },
   "K-14": {
    "fb": "pass",
    "own": "C0"
+  },
+  "K-15": {
+   "cause": "AttributeError",
+   "causeText": "no extraction tool; sensor library and fixed I/O absent",
+   "fb": "fail",
+   "own": "E1"
   },
   "L-01": {
    "fb": "pass",
@@ -338,47 +344,47 @@
    "cause": "calibration-selections items=0; \\{\\}; counts=None",
    "causeText": "level absent",
    "fb": "fail",
-   "own": "C3"
+   "own": "E1"
   },
   "P11b": {
    "cause": "^i value not x09: extracted.*ii child not x0A: extracted.*iii one child: extracted.*iii three children: extracted.*iv value not a string: extracted.*iv key not a string: extracted.*v no schema group: extracted.*v not a proxy key: extracted",
    "causeText": "no refusal",
    "fb": "fail",
-   "own": "C3"
+   "own": "E1"
   },
   "P11c": {
    "cause": "control: withheld=False.*65 chars: withheld=False.*non-ASCII: withheld=False",
    "causeText": "level absent",
    "fb": "fail",
-   "own": "C3"
+   "own": "E1"
   },
   "P11d": {
    "cause": "same: extracted \\(no refusal\\) \\| different: extracted",
    "causeText": "no refusal",
    "fb": "fail",
-   "own": "C3"
+   "own": "E1"
   },
   "P11e": {
    "cause": "^extracted \\(no refusal\\)$",
    "causeText": "only block 0 read",
    "fb": "fail",
-   "own": "C3"
+   "own": "E1"
   },
   "P11f-i": {
    "cause": "refused code=package_properties_ambiguous",
    "causeText": "the recursive scan reads the nested allowlisted record",
    "fb": "fail",
-   "own": "C3"
+   "own": "E1"
   },
   "P11f-ii": {
    "cause": "refused code=package_properties_ambiguous",
    "causeText": "the recursive scan reads the nested record (different code)",
    "fb": "fail",
-   "own": "C3"
+   "own": "E1"
   },
   "P11g": {
    "fb": "pass",
-   "own": "C3"
+   "own": "E1"
   },
   "R-DIFF": {
    "fb": "pass",
@@ -428,31 +434,31 @@
    "cause": "raised OverflowError",
    "causeText": "OverflowError",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-12b": {
    "cause": "warning=False; mandatory identical=True",
    "causeText": "accepted",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-12c": {
    "cause": "raised ValueError: Exceeds the limit",
    "causeText": "ValueError",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-12d": {
    "cause": "Eng.Big value=2e\\+60 status=manufacturer_documented",
    "causeText": "converted (float 1e60)",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-12d2": {
    "cause": "Eng.Big value=-1e\\+61 status=manufacturer_documented",
    "causeText": "converted",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-12e": {
    "cause": "Fraction called with the 10,000-digit text=True",
@@ -470,45 +476,45 @@
    "cause": "raised OverflowError: integer division result too large for a float",
    "causeText": "OverflowError from float() of the composed k = 10^600",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-12h": {
    "cause": "41 digits: Eng.Big value=2e\\+40 status=manufacturer_documented",
    "causeText": "41 digits converted",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-13a": {
    "cause": "no enrichment-display item for the axis-only table",
    "causeText": "no item",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-13b": {
    "fb": "pass",
-   "own": "C4"
+   "own": "E2"
   },
   "U-13c": {
    "cause": "premise: float\\(k\\)\\*cell=inf \\(no exception\\); item provenance=named status=manufacturer_documented body=\\[1e\\+300, None\\]; counts=\\{'expected': 9, 'discovered': 9, 'extracted': 9, 'unknown': 0\\}",
    "causeText": "float overflow gives inf without an exception; the cell becomes null and the item stays named, counted extracted",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-13d": {
    "cause": "display-bearing N=9; expected=8",
    "causeText": "expected counts emitted items only (axis-only table missing)",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "U-13e": {
    "fb": "pass",
-   "own": "C4"
+   "own": "E2"
   },
   "U-13f": {
    "cause": "\\(i\\) None \\| \\(ii\\) None",
    "causeText": "no item",
    "fb": "fail",
-   "own": "C4"
+   "own": "E2"
   },
   "X-03a": {
    "fb": "pass",

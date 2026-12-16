@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>@@TITLE@@</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1b1f24;--dim:#5d6670;--line:#d8dde3;--head:#f3f5f7;--sel:#dbe9fb;--link:#0b5cad}
+@media(prefers-color-scheme:dark){:root{--bg:#15181c;--fg:#e4e7ea;--dim:#9aa4ae;--line:#333a42;--head:#1f242a;--sel:#1f3a5a;--link:#7db8f5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+header{padding:14px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:19px;margin:0 0 2px}h2{font-size:16px;margin:0 0 2px}
+.dim{color:var(--dim)}
+nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:2}
+button{font:inherit;color:var(--fg);background:none;border:1px solid var(--line);border-radius:5px;padding:5px 11px;cursor:pointer}
+button[aria-pressed=true]{background:var(--sel);border-color:var(--link)}
+input[type=search]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:5px 9px;width:260px;max-width:100%}
+main{padding:14px 20px}
+table{border-collapse:collapse}
+th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top}
+th{background:var(--head);font-weight:600}
+.grid td,.grid th{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto;max-width:100%}
+.off{color:var(--dim)}
+.split{display:grid;grid-template-columns:minmax(240px,360px) minmax(0,1fr);gap:20px}
+.list{max-height:calc(100vh - 150px);overflow:auto;border:1px solid var(--line);border-radius:5px}
+.list button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0}
+@media(max-width:760px){.split{grid-template-columns:minmax(0,1fr)}.list{max-height:260px}}
+</style></head><body>
+<header><h1>@@TITLE@@</h1><div class="dim" id="facts"></div></header>
+<nav><span id="tabs"></span><input type="search" id="q" placeholder="Filter by name or value" aria-label="Filter">
+<label><input type="checkbox" id="all"> Show switched-off features (inferred)</label><span class="dim" id="n"></span></nav>
+<main id="m"></main>
+<script type="application/json" id="d">@@DATA@@</script>
+<script>
+const D=JSON.parse(document.getElementById('d').textContent),$=i=>document.getElementById(i);
+const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const s=D.snapshot;
+$('facts').textContent=`Board ${s.boardType} · system ${s.systemVersionReferenced} · file ${s.sourceSha256.slice(0,16)} · adapter ${s.adapterVersion}`;
+const T={parameters:['Settings',['name','value','unit','status'],['Setting','Value','Unit','Check']],
+ tables:['Tables'],io:['I/O pins',['name','input','pins','source','status'],['Function','Input or output','Connector pin','Set by','Pin name']],
+ library:['Sensor library',['name','selection'],['Item','Selected calibration']]};
+const chk=s=>s==='plausible'?'ok':s.startsWith('outside_validator')?'outside the firmware\'s stated range ('+s+')':s;
+let tab='parameters',cur=null;
+for(const k in T){const b=el('button',`${T[k][0]} (${D[k].length})`);b.dataset.k=k;b.onclick=()=>{tab=k;draw()};b.style.marginRight='6px';$('tabs').append(b)}
+function rows(){const q=$('q').value.toLowerCase(),a=$('all').checked;
+ return D[tab].filter(r=>(a||r.inUse!==false)&&(!q||[r.name,r.value,r.input,r.pins,r.selection].some(v=>v&&String(v).toLowerCase().includes(q))))}
+function flat(R){const[,c,h]=T[tab],t=el('table'),tr=el('tr');h.forEach(x=>tr.append(el('th',x)));t.append(tr);
+ for(const r of R){const w=el('tr',null,r.inUse===false?'off':'');c.forEach(x=>w.append(el('td',x==='status'&&tab==='parameters'?chk(r[x]):r[x])));t.append(w)}
+ const b=el('div',null,'scroll');b.append(t);return b}
+function grid(t){const b=el('div'),A=t.axes,u=a=>a&&a.unit?` [${a.unit}]`:'';
+ b.append(el('h2',t.name));
+ if(!t.cells.length){b.append(el('p','Not readable: '+t.status));return b}
+ b.append(el('p',`${t.unit?'Values in '+t.unit:'No unit'} · ${t.shape.filter((n,i)=>A['xyz'[i]]&&!A['xyz'[i]].disabled).join(' × ')||1} used sites · check: ${chk(t.status)}${t.inUse?'':' · feature switched off (inferred)'}`,'dim'));
+ t.cells.forEach((p,z)=>{if(A.z&&!A.z.disabled)b.append(el('h3',`Z${u(A.z)} = ${A.z.sites[z]}`));
+  const g=el('table',null,'grid'),h=el('tr');h.append(el('th',(A.y?'Y'+u(A.y)+' \\ ':'')+(A.x?'X'+u(A.x):'')));
+  p[0].forEach((_,x)=>h.append(el('th',A.x?A.x.sites[x]:'')));g.append(h);
+  for(let y=p.length-1;y>=0;y--){const r=el('tr');r.append(el('th',A.y?A.y.sites[y]:''));p[y].forEach(v=>r.append(el('td',v)));g.append(r)}
+  const w=el('div',null,'scroll');w.append(g);b.append(w)});return b}
+function draw(){document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===tab));
+ const R=rows(),m=$('m');m.textContent='';$('n').textContent=`${R.length} of ${D[tab].length} shown`;
+ if(tab!=='tables'){m.append(flat(R));if(tab==='library')m.append(el('p','Items without a stored selection are not listed. M1 Tune shows those as Manual.','dim'));return}
+ const s=el('div',null,'split'),l=el('div',null,'list'),v=el('div');s.append(l,v);m.append(s);
+ const show=(t,b)=>{cur=t.name;l.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));v.textContent='';v.append(grid(t))};
+ let first=null;for(const t of R){const b=el('button',t.name,t.inUse?'':'off');b.onclick=()=>show(t,b);l.append(b);if(!first||t.name===cur)first=[t,b]}
+ if(first)show(...first)}
+$('q').oninput=draw;$('all').onchange=draw;draw();
+</script></body></html>

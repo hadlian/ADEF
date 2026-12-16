@@ -141,21 +141,29 @@ def board_tables(root, board):
     if len(ecus) != 1:
         return None
     ecu = ecus[0]
+    conflict = False
     magic = {}
     for dt in root.iter("device_type"):
         m = (dt.get("magic") or "").strip("'")
         if len(m) == 1:
-            magic[dt.get("id")] = ord(m)
+            if magic.setdefault(dt.get("id"), ord(m)) != ord(m):
+                conflict = True
     disp = {}
-    for io in root.iter("io"):
-        if io.get("id") and io.get("display"):
-            disp.setdefault(io.get("id"), (io.get("display"), []))
+    others = {io for e in root.iter("ecu") if e is not ecu for io in e.iter("io")}
+    for io in root.iter("io"):                       # shared definitions, never another board's
+        if io.get("id") and io.get("display") and io not in others:
+            disp.setdefault(io.get("id"), (io.get("display"), [], False))
     for io in ecu.iter("io"):
         if io.get("id") and io.get("display"):
-            pins = ["%s%s" % (p.get("connector"), p.get("position")) for p in io.iter("pin")]
-            disp[io.get("id")] = (io.get("display"), pins)
+            pins = list(io.iter("pin"))
+            whole = [p for p in pins if p.get("connector") and p.get("position")]
+            disp[io.get("id")] = (io.get("display"), ["%s%s" % (p.get("connector"), p.get("position")) for p in whole],
+                                  len(whole) != len(pins))
+    types = {t.get("id"): t.get("display") for t in root.iter("io_type") if t.get("display")}
+    for g in ecu.iter("iogroup"):                    # a whole driver group: named by its I/O type, no pins
+        if g.get("id") and g.get("io_type") in types:
+            disp.setdefault(g.get("id"), (types[g.get("io_type")], [], False))
     handles = {k: {} for k in SLOTS.values()}
-    conflict = False
     for dev in ecu.iter("device"):
         hi = magic.get(dev.get("device_type"))
         if hi is None:
@@ -163,10 +171,13 @@ def board_tables(root, board):
         for kind in SLOTS.values():
             for e in dev.iter(kind):
                 try:
-                    h = (hi << 8) | int(e.get("index"))
+                    idx = int(e.get("index"))
                 except (TypeError, ValueError):
+                    idx = -1
+                if not 0 <= idx <= 255:
                     conflict = True
                     continue
+                h = (hi << 8) | idx
                 if h in handles[kind] and handles[kind][h] != e.get("io"):
                     conflict = True
                 handles[kind].setdefault(h, e.get("io"))
@@ -184,15 +195,37 @@ def _compat_match(records, board, sysref, snap):
     return None
 
 
+def resolve_words(tables, w):
+    """Strict per-slot resolution of one stored I/O record. Returns
+    (display entry or None, io id or None, failure basis or None)."""
+    if w[3]:
+        return None, None, "slot3_nonzero_unexplained"
+    _, disp, handles, _ = tables
+    ios = set()
+    for s, kind in SLOTS.items():
+        if w[s]:
+            io = handles[kind].get(w[s])
+            if io is None:
+                return None, None, "unresolved_handle"
+            ios.add(io)
+    if not ios:
+        return None, None, "unresolved_handle"
+    if len(ios) > 1:
+        return None, None, "slots_disagree"
+    io = ios.pop()
+    return (disp[io], io, None) if io in disp else (None, None, "unresolved_handle")
+
+
 def enrich_io(items, snap, sysref, records):
-    io_items = [i for i in items if i.level == "io-resources" and i.value and i.value.get("assigned")]
+    io_items = [i for i in items if i.level == "io-fixed"
+                or (i.level == "io-resources" and i.value and i.value.get("assigned"))]
     out = []
     board = snap.get("boardType")
     tables = board_tables(sysref["root"], board) if board is not None else None
     rec = _compat_match(records, board, sysref, snap)
     for it in io_items:
-        w = it.value["words"]
-        basis, value = None, None
+        fixed = it.level == "io-fixed"
+        basis, value, incomplete = None, None, False
         if snap.get("systemVersionReferenced") is None:
             basis = "system_version_unlocatable"
         elif tables is None:
@@ -201,35 +234,25 @@ def enrich_io(items, snap, sysref, records):
             basis = "reference_conflict"
         elif rec is None:
             basis = "compatibility_not_established"
-        elif w[3]:
-            basis = "slot3_nonzero_unexplained"
         else:
-            _, disp, handles, _ = tables
-            ios, ok = set(), True
-            for s, kind in SLOTS.items():
-                if w[s]:
-                    io = handles[kind].get(w[s])
-                    if io is None:
-                        ok = False
-                    else:
-                        ios.add(io)
-            if not ok or not ios:
-                basis = "unresolved_handle"
-            elif len(ios) > 1:
-                basis = "slots_disagree"
+            if fixed:
+                io = it.value["io"]
+                d = tables[1].get(io)
+                basis = None if d else "unresolved_io"
             else:
-                io = ios.pop()
-                d = disp.get(io)
-                if d is None:
-                    basis = "unresolved_handle"
-                else:
-                    basis = "hardware_reference_demonstrated"
-                    value = {"io": io, "display": d[0], "pins": d[1]}
+                d, io, basis = resolve_words(tables, it.value["words"])
+            if d is not None:
+                basis = "hardware_reference_demonstrated"
+                value = {"io": io, "display": d[0], "pins": d[1]}
+                incomplete = d[2]
         meta = {"itemRef": it.id, "basis": basis, "referenceSha256": sysref["sha256"],
                 "hardwareXmlSha256": sysref["hardwareXmlSha256"],
                 "systemVersion": sysref.get("systemVersion"),
                 "compatibilityRecord": rec.get("id") if rec else None}
-        out.append(CanonicalItem(id="enrichment-io:" + it.id, level="enrichment-io", kind="io-name",
+        if incomplete:
+            meta["pinsIncomplete"] = True
+        out.append(CanonicalItem(id="enrichment-io:" + it.id,
+                                 level="enrichment-io-fixed" if fixed else "enrichment-io", kind="io-name",
                                  provenance="named" if value else "unknown", value=value, meta=meta))
     return out
 
@@ -252,9 +275,10 @@ def load_units(path, limits=C.LIMITS):
             try:
                 rec = {"quantity": qn, "scalar": Fraction(sc), "offset": Fraction(of),
                        "scalarText": sc, "offsetText": of, "symbol": u.get("Symbol")}
-            except (ValueError, ZeroDivisionError):
+                usable = float(rec["scalar"]) != 0 and float(rec["offset"]) is not None
+            except (ValueError, ZeroDivisionError, OverflowError):
                 raise ReferenceError_("reference_unparseable") from None
-            if rec["scalar"] == 0:
+            if not usable:
                 raise ReferenceError_("reference_unparseable")
             syms = {u.get("Symbol")} | {a.get("Symbol") for a in u.findall("Alias")}
             for s in syms:
@@ -281,6 +305,29 @@ def resolve_pair(units, stored, display):
     if len(pairs) > 1:
         return None, "unit_ambiguous"
     return pairs[0], None
+
+
+def _digits(q):
+    return max(len(str(abs(q.numerator))), len(str(q.denominator)))
+
+
+# Conversion failures, most severe first (plan r3 section 8).
+FAILURES = ("conversion_out_of_range", "unit_ambiguous", "quantity_mismatch", "unit_unknown")
+
+
+def factors(units, stored, display, digits):
+    """(pair, k, c, None) or (None, None, None, failure code)."""
+    pair, err = resolve_pair(units, stored, display)
+    if err:
+        return None, None, None, err
+    k, c = compose(*pair)
+    try:
+        float(k), float(c)
+    except OverflowError:
+        return None, None, None, "conversion_out_of_range"
+    if max(_digits(k), _digits(c)) > digits:
+        return None, None, None, "conversion_out_of_range"
+    return pair, k, c, None
 
 
 def convert(v, k, c):
@@ -310,56 +357,98 @@ def _status(records, units, stored, display):
     return "manufacturer_documented"
 
 
-def enrich_display(items, dic, units, records):
+def enrich_display(items, dic, units, records, limits=C.LIMITS):
+    """One item per f32 parameter or f32-body table with a display unit on
+    the value, the body or (tables) an addressed f32 axis. A table whose axes
+    have display units but whose body has none keeps ``body: None`` with
+    ``bodyStatus: no_display_unit``. A finite stored value whose display
+    value overflows makes the item unknown (``conversion_out_of_range``)."""
+    limits = C.validate_limits(limits)
+    digits = limits["rational_digits"]
     by_path = {it["path"]: it for it in dic["items"]}
     chan = dic.get("channelDisplay", {})
     out = []
+
+    def axis_unit(role, d, value_axis):
+        da = d["axes"].get(role) or {}
+        ch = chan.get(da.get("input") or "")
+        if value_axis is not None and value_axis.get("kind") != "addressed":
+            return None
+        if da.get("type") != "f32" or da.get("offset") is None or not ch:
+            return None
+        return da.get("unit"), ch[1].get("DisplayUnit")
+
     for i in items:
         if i.level not in ("parameters", "tables"):
             continue
         d = by_path.get(i.id)
-        if d is None or not d.get("display", {}).get("DisplayUnit"):
+        if d is None:
             continue
-        disp = d["display"]["DisplayUnit"]
-        if i.level == "parameters":
-            if d.get("type") != "f32":
-                continue
-            stored = d.get("unit")
-        else:
+        disp = d.get("display", {}).get("DisplayUnit")
+        table = i.level == "tables"
+        if table:
             if (d["axes"].get("body") or {}).get("type") != "f32":
                 continue
             stored = d["axes"]["body"].get("unit")
-        meta = {"itemRef": i.id, "storedUnit": stored, "displayUnit": disp,
-                "displayDps": d["display"].get("DisplayDPS"), "referenceSha256": units["sha256"]}
-        value = None
-        pair, err = resolve_pair(units, stored, disp)
-        if err or i.value is None:
-            meta["status"] = err or "no_stored_value"
+            if not disp and not any((axis_unit(r, d, None) or (None, None))[1] for r in ("x", "y", "z")):
+                continue
         else:
-            k, c = compose(*pair)
-            meta["formula"] = _formula(pair, k, c, units)
-            meta["status"] = _status(records, units, stored, disp)
-            if i.level == "parameters":
-                value = convert(i.value, k, c)
+            if not disp or d.get("type") != "f32":
+                continue
+            stored = d.get("unit")
+        meta = {"itemRef": i.id, "storedUnit": stored, "displayUnit": disp,
+                "displayDps": d.get("display", {}).get("DisplayDPS"), "referenceSha256": units["sha256"]}
+        value, failed = None, []
+        if i.value is None:
+            meta["status"] = "no_stored_value"
+            if disp:
+                err = resolve_pair(units, stored, disp)[1]
+                meta["status"] = err or meta["status"]
+        else:
+            body = None
+            if disp:
+                pair, k, c, err = factors(units, stored, disp, digits)
+                if err:
+                    failed.append(err)
+                else:
+                    meta["formula"] = _formula(pair, k, c, units)
+                    meta["status"] = _status(records, units, stored, disp)
+                    body = ([convert(v, k, c) for v in i.value["body"]] if table else convert(i.value, k, c))
+                    if body is None or (table and None in body):
+                        failed.append("conversion_out_of_range")
             else:
-                value = {"body": [convert(v, k, c) for v in i.value["body"]], "axes": {}}
-                axm = {}
+                meta["bodyStatus"] = "no_display_unit"
+            value = body
+            if table and not (disp and failed):
+                axes, axm, converted = {}, {}, 0
                 for role, ax in i.value["axes"].items():
-                    da = d["axes"].get(role) or {}
-                    ch = chan.get(da.get("input") or "")
-                    if ax.get("kind") != "addressed" or da.get("type") != "f32" or not ch:
+                    u = axis_unit(role, d, ax)
+                    if u is None:
                         continue
-                    adisp = ch[1].get("DisplayUnit")
-                    p2, e2 = resolve_pair(units, da.get("unit"), adisp) if adisp else (None, "no_display_unit")
+                    base = {"storedUnit": u[0], "displayUnit": u[1]}
+                    if not u[1]:
+                        if disp:
+                            axm[role] = dict(base, status="no_display_unit")
+                        continue
+                    p2, k2, c2, e2 = factors(units, u[0], u[1], digits)
+                    vals = None if e2 else [convert(v, k2, c2) for v in ax["stored"]]
+                    if vals is not None and None in vals:
+                        e2 = "conversion_out_of_range"
                     if e2:
-                        axm[role] = {"status": e2, "storedUnit": da.get("unit"), "displayUnit": adisp}
+                        axm[role] = dict(base, status=e2)
+                        if not disp or e2 == "conversion_out_of_range":
+                            failed.append(e2)
                         continue
-                    k2, c2 = compose(*p2)
-                    value["axes"][role] = [convert(v, k2, c2) for v in ax["stored"]]
-                    axm[role] = {"storedUnit": da.get("unit"), "displayUnit": adisp,
-                                 "formula": _formula(p2, k2, c2, units),
-                                 "status": _status(records, units, da.get("unit"), adisp)}
+                    axes[role] = vals
+                    axm[role] = dict(base, formula=_formula(p2, k2, c2, units),
+                                     status=_status(records, units, u[0], u[1]))
                 meta["axes"] = axm
+                value = {"body": body, "axes": axes}
+                if not disp:
+                    meta["status"] = "axes_only"
+            if failed:
+                value = None
+                meta["status"] = min(failed, key=FAILURES.index)
         out.append(CanonicalItem(id="enrichment-display:" + i.id, level="enrichment-display",
                                  kind="display-conversion",
                                  provenance="named" if value is not None else "unknown",
@@ -392,7 +481,8 @@ def enrich(x, items, references, records=None, limits=C.LIMITS):
             sysref = load_system(references["system"], limits)
             its = enrich_io(items, snap, sysref, records.get("hardware", []))
             out += its
-            counts.update(_counts("enrichment-io", its))
+            for level in ("enrichment-io", "enrichment-io-fixed"):
+                counts.update(_counts(level, [i for i in its if i.level == level]))
             warns.append("reference_system: sha256=%s hardwareXmlSha256=%s systemVersion=%s"
                          % (sysref["sha256"], sysref["hardwareXmlSha256"], sysref.get("systemVersion")))
         except (ReferenceError_, OSError) as e:
@@ -400,7 +490,7 @@ def enrich(x, items, references, records=None, limits=C.LIMITS):
     if references.get("units"):
         try:
             units = load_units(references["units"], limits)
-            its = enrich_display(items, x["dic"], units, records.get("units", []))
+            its = enrich_display(items, x["dic"], units, records.get("units", []), limits)
             out += its
             counts.update(_counts("enrichment-display", its))
             warns.append("reference_units: sha256=%s version=%s" % (units["sha256"], units["version"]))

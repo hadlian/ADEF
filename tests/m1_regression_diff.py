@@ -15,17 +15,23 @@ strings and structures exactly. A difference is permitted only where the
 contract names it, and only from the phase that introduces it:
 
   C1  snapshot adapterVersion 0.1.0 -> 0.2.0, limitsVersion -> m1-limits-2
-  C2  new meta keys: snapshot rootPropertyBlocks; store guidRecordCount,
-      wrapperMagic2, wrapperLabelCount, signatureLeafBytes
-  C3  new level calibration-selections: exactly the stored selections
+  E1  (extraction engineering, owner 2026-12-15) adapterVersion 0.3.0; new
+      level calibration-selections: exactly the stored selections
       established independently at C0 (identity, value, kind
       calibration-selection, provenance named, meta {basis: stored_selection});
-      counts exactly their number
-  C4  new enrichment-display items: exactly the axis-only tables established
+      new level io-fixed: exactly one item per dictionary IOResourceConstant,
+      with enrichment-io-fixed when a hardware reference is given; new meta
+      key enableTags on value items
+  E2  new enrichment-display items: exactly the axis-only tables established
       independently at C0 (value {body: null, axes}, bodyStatus
       no_display_unit, meta.axes with per-axis status, named / axes_only);
       enrichment-display expected/discovered/extracted raised by exactly that
       number, unknown unchanged
+  C2  new meta keys: snapshot rootPropertyBlocks; store guidRecordCount,
+      wrapperMagic2, wrapperLabelCount, signatureLeafBytes
+
+E1 and E2 were C3 and C4 rows; they are delivered before the remaining
+C2-C5 (strictness) work.
 
 Structure is closed (C0-r2): the envelope is exactly {items, counts,
 warnings}; every item has exactly the eight CanonicalItem fields; (level, id)
@@ -49,7 +55,7 @@ import json
 import pathlib
 import struct
 
-PHASES = ("C0", "C1", "C2", "C3", "C4", "C5")
+PHASES = ("C0", "C1", "E1", "E2", "C2", "C3", "C4", "C5")
 CONFIGS = {"mandatory": None,
            "units-d+0108": {"units": "units-d", "system": "system-0108"},
            "units-c+0067": {"units": "units-c", "system": "system-0067"}}
@@ -70,7 +76,9 @@ K12_AXIS_ONLY = {"54a15c8f": 17, "d281c45d": 19, "f4a57267": 19, "183ec63f": 19,
 # 0.1.0 display item has a body display unit, and r2 requires bodyStatus to
 # be absent then (C0-r2, Grok / AG-M1B-C0-06 / owner A.1).
 NEW_KEYS = {"snapshot": {"C2": {"rootPropertyBlocks"}},
-            "stores": {"C2": {"guidRecordCount", "wrapperMagic2", "wrapperLabelCount", "signatureLeafBytes"}}}
+            "stores": {"C2": {"guidRecordCount", "wrapperMagic2", "wrapperLabelCount", "signatureLeafBytes"}},
+            **{lvl: {"E1": {"enableTags"}} for lvl in ("parameters", "enums", "io-resources", "tables")}}
+ENABLE_TAGS = (["Feature"], ["Resource"])
 
 # Keys that become REQUIRED on existing items at a phase (owner A.8). The
 # wrapper keys are required on A_wrapped stores only and forbidden on others.
@@ -249,7 +257,7 @@ def _cmp_item(b, n, phase, out):
             continue
         if same(v, nm[k]):
             continue
-        if b["level"] == "snapshot" and k == "adapterVersion" and at(phase, "C1") and nm[k] == "0.2.0":
+        if b["level"] == "snapshot" and k == "adapterVersion" and at(phase, "C1") and nm[k] == ("0.3.0" if at(phase, "E1") else "0.2.0"):
             continue
         if b["level"] == "snapshot" and k == "limitsVersion" and at(phase, "C1") and nm[k] == "m1-limits-2":
             continue
@@ -258,6 +266,8 @@ def _cmp_item(b, n, phase, out):
     for k in nm.keys() - bm.keys():
         if k not in allowed:
             out.append(f"{key}: new meta.{k} not permitted at {phase}")
+        elif k == "enableTags" and nm[k] not in ENABLE_TAGS:
+            out.append(f"{key}: meta.enableTags {nm[k]!r}")
     # required new metadata at its phase (owner A.8)
     for k in _keys_since(REQUIRED_KEYS, b["level"], phase):
         if k not in nm:
@@ -286,6 +296,25 @@ def _check_selection(d, cal, out):
     for f, v in want.items():
         if not same(d[f], v):
             out.append(f"{key}: {f} is not the required calibration-selection {f}")
+
+
+def _fixed_io(base):
+    """The fixed I/O items a baseline's dictionary implies."""
+    return {"fixed-io:" + d["id"] for d in base["items"]
+            if d["level"] == "dictionary" and d["meta"].get("category") == "IOResourceConstant"}
+
+
+def _check_fixed(d, out):
+    key = f"{d['level']}:{d['id']}"
+    v = d["value"]
+    if d["level"] == "io-fixed":
+        ok = (d["kind"] == "io-fixed-resource" and d["provenance"] == "named" and isinstance(v, dict)
+              and set(v) == {"io"} and isinstance(v["io"], str)
+              and same(d["meta"], {"itemRef": d["id"][len("fixed-io:"):], "basis": "firmware_constant"}))
+    else:
+        ok = d["kind"] == "io-name" and (v is not None) == (d["meta"].get("basis") == "hardware_reference_demonstrated")
+    if not ok or d["unit"] is not None or d["warnings"] != []:
+        out.append(f"{key}: not a conforming fixed I/O item")
 
 
 def _check_axis_only(d, axo, out):
@@ -334,16 +363,26 @@ def diff(base, new, phase, cal=None, axo=None, has_units=False):
     disp_new = {k[1] for k in added if k[0] == "enrichment-display"}
     for k in sorted(added):
         d = ni[k]
-        if k[0] == "calibration-selections" and at(phase, "C3"):
+        if k[0] == "calibration-selections" and at(phase, "E1"):
             _check_selection(d, cal, out)
-        elif k[0] == "enrichment-display" and at(phase, "C4") and has_units:
+        elif at(phase, "E1") and (k[0] == "io-fixed" or (k[0] == "enrichment-io-fixed" and has_units)):
+            _check_fixed(d, out)
+        elif k[0] == "enrichment-display" and at(phase, "E2") and has_units:
             _check_axis_only(d, axo, out)
         else:
             out.append(f"{k[0]}:{k[1]}: new item not permitted at {phase}")
-    if at(phase, "C3") and cal_new != set(cal):
+    if at(phase, "E1"):
+        want = _fixed_io(base)
+        for lvl, ids in (("io-fixed", want),
+                         ("enrichment-io-fixed", {"enrichment-io:" + i for i in want} if has_units else set())):
+            got = {k[1] for k in added if k[0] == lvl}
+            if got != ids:
+                out.append(f"{lvl}: identities differ from the firmware constants "
+                           f"(missing {len(ids - got)}, unexpected {len(got - ids)})")
+    if at(phase, "E1") and cal_new != set(cal):
         out.append(f"calibration-selections: identities differ from the expected stored selections "
                    f"(missing {len(set(cal) - cal_new)}, unexpected {len(cal_new - set(cal))})")
-    if at(phase, "C4") and has_units and disp_new != axo:
+    if at(phase, "E2") and has_units and disp_new != axo:
         out.append(f"enrichment-display: new identities differ from the expected axis-only tables "
                    f"(missing {len(axo - disp_new)}, unexpected {len(disp_new - axo)})")
     for k in bi.keys() & ni.keys():
@@ -364,19 +403,26 @@ def diff(base, new, phase, cal=None, axo=None, has_units=False):
     for lvl in bc.keys() - nc.keys():
         out.append(f"counts.{lvl} removed")
     for lvl in nc.keys() - bc.keys():
-        if lvl == "calibration-selections" and at(phase, "C3"):
+        if lvl in ("io-fixed", "enrichment-io-fixed") and at(phase, "E1"):
+            its = [d for d in new["items"] if d["level"] == lvl]
+            ok_n = sum(1 for d in its if d["value"] is not None)
+            want = {"expected": len(its), "discovered": len(its), "extracted": ok_n, "unknown": len(its) - ok_n}
+            if not its or not same(nc[lvl], want):
+                out.append(f"counts.{lvl} {nc[lvl]} != {want}")
+            continue
+        if lvl == "calibration-selections" and at(phase, "E1"):
             n = len(cal)
             want = {"expected": n, "discovered": n, "extracted": n, "unknown": 0}
             if not same(nc[lvl], want):
                 out.append(f"counts.{lvl} {nc[lvl]} != {want}")
             continue
         out.append(f"counts.{lvl} new level not permitted at {phase}")
-    if at(phase, "C3") and cal and "calibration-selections" not in nc:
+    if at(phase, "E1") and cal and "calibration-selections" not in nc:
         out.append("counts.calibration-selections absent")
     for lvl in bc.keys() & nc.keys():
-        if same(bc[lvl], nc[lvl]) and not (lvl == "enrichment-display" and at(phase, "C4") and has_units and axo):
+        if same(bc[lvl], nc[lvl]) and not (lvl == "enrichment-display" and at(phase, "E2") and has_units and axo):
             continue
-        if lvl == "enrichment-display" and at(phase, "C4") and has_units:
+        if lvl == "enrichment-display" and at(phase, "E2") and has_units:
             n = len(axo)
             d = {f: nc[lvl][f] - bc[lvl][f] for f in COUNT_FIELDS}
             if d == {"expected": n, "discovered": n, "extracted": n, "unknown": 0}:

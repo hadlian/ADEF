@@ -66,8 +66,12 @@ validation and adapter design only; GOVERNANCE.md §B) was authorized
 (production adapter `motec-m1-pkg`, not registered) was authorized
 2026-12-10. Its C1-r2 corrections (adapter 0.2.0) are implemented:
 checkpoint `d3b1b06`, merged into `main` on 2026-12-14 on the owner's
-instruction. The merge is not an acceptance. They still await independent
-implementation review, and C2 has not started.
+instruction, and **accepted with documented limitations** on 2026-12-15
+(owner; GOVERNANCE.md §B). Extraction engineering is in progress: adapter
+0.3.0 adds sensor library selections, firmware-fixed I/O and axis-only
+display tables, and `tools/motec_m1_extract.py` writes a package out as a
+readable report, CSV and JSON. Against all 8 M1 Tune exports of 5 firmwares
+it has 0 wrong and 0 missing values (test K-15). 0.3.0 is not yet accepted.
 Legacy MoTeC ECU Manager configuration
 and calibration extraction, then further data-logging formats, follow.
 
@@ -100,8 +104,7 @@ adef/adapters/     9 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
                    map_entries JSON, instead of NSP's live UI; REPORT.md
                    §28/§29). Not among the 9, because they are standalone and
                    unregistered: maxxecu_log (E3.3, accepted), aim_xrk (E3.4,
-                   accepted) and motec_m1 (M1-B `motec-m1-pkg`, independent
-                   review pending)
+                   accepted) and motec_m1 (M1-B `motec-m1-pkg`, C1-r2 accepted)
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
@@ -109,7 +112,7 @@ tests/run_tests.py T1-T28 + N1-N22, measured and printed, no framework
 tests/run_timeseries_tests.py, run_maxxecu_log_tests.py,
                    run_aim_xrk_adapter_tests.py, run_aim_xrk_validation_tests.py
                    the rest of the 306-test regression suite
-tests/run_motec_m1_tests.py, m1_c1r2_gate.py  the M1-B suite and its C1-r2
+tests/run_motec_m1_tests.py (--phase E2), m1_c1r2_gate.py  the M1-B suite and its C1-r2
                    combined gate; both need the git-ignored local M1 corpus
 tools/haltech_nsp_capture/  repository-controlled PowerShell scripts that
                    drive the live, offline NSP session via UI Automation +

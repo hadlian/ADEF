@@ -499,6 +499,11 @@ def _value_meta(v):
             "enumId": v.get("EnumID"), "base": base, "offset": off}
 
 
+# The TuneConfig's "Enable" tag group: items whose value switches a feature
+# or an I/O resource on or off.
+ENABLE_TAGS = ("Feature", "Resource")
+
+
 def parse(xml, limits=LIMITS):
     """Return the dictionary: enums, items (document order), sections and
     the declared identity (Project/TargetModel attributes only).
@@ -537,6 +542,7 @@ def parse(xml, limits=LIMITS):
         items.append(ent)
 
     channel_display = {}
+    fixed_io, enable_tags = {}, {}     # path -> fixed I/O id; path -> [Feature|Resource]
 
     # explicit stack of (child iterator, path tuple): pre-order, document order
     stack = [(iter(root), ())]
@@ -557,6 +563,13 @@ def parse(xml, limits=LIMITS):
         ent = {"kind": kind, "path": ".".join(p),
                "itemValue": props.get("ItemValue") if props is not None else None}
         if props is not None:
+            tags = [t for t in (props.findtext("Tags") or "").strip().split(",") if t in ENABLE_TAGS]
+            if tags:
+                enable_tags[ent["path"]] = tags
+            if kind == "IOResourceConstant":
+                const = props.find("Value/Constant")
+                if const is not None and const.get("Value"):
+                    fixed_io[ent["path"]] = const.get("Value")
             loc = props.find("DefaultLocale")
             if loc is not None:
                 disp = {k: loc.get(k) for k in ("DisplayUnit", "DisplayDPS") if loc.get(k)}
@@ -625,7 +638,8 @@ def parse(xml, limits=LIMITS):
                 it["display"] = ch[1]
                 it["displayStoredUnit"] = ch[0]
     return {"enums": enums, "items": items, "groups": groups, "sectionSize": size,
-            "identity": ident, "channelDisplay": channel_display}
+            "identity": ident, "channelDisplay": channel_display,
+            "fixedIo": fixed_io, "enableTags": enable_tags}
 
 
 def load(tree, firmware_bundle, limits=LIMITS):

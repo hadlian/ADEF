@@ -30,6 +30,12 @@ once, in dictionary order, before any image is decoded, and every store
 decodes exactly the eligible set (``table_resource_limit_exceeded``, OD-B5 r3,
 OD-C2); the objs-prop XML passes the bounded XML entry; the mandatory tree,
 images and decoded copies are released before references are loaded (OD-B7).
+
+0.3.0 (extraction engineering, owner 2026-12-15) adds, without changing any
+existing value: ``calibration-selections`` (the stored sensor/injector/fuel
+library choice of each ``*.Calibration.Proxy``), ``io-fixed`` (I/O pins the
+firmware fixes, which are not stored in the calibration) and
+``meta.enableTags`` on the items whose value switches a feature or resource.
 """
 from __future__ import annotations
 
@@ -42,7 +48,7 @@ from adef.adapters import motec_m1_store as S
 from adef.adapters import motec_m1_values as V
 
 ADAPTER_ID = "motec-m1-pkg"
-ADAPTER_VERSION = "0.2.0"
+ADAPTER_VERSION = "0.3.0"
 FORMATS = (".m1pkg", ".m1pkg-archive")
 
 M1Refusal = C.M1Refusal
@@ -87,9 +93,7 @@ def _package_properties(tree, root, limits):
     if not blocks:
         return {}
     out = {}
-    for n in blocks[0].walk():
-        if n.x != 0x0A or not n.is_container:
-            continue
+    for n in blocks[0].children:
         key = C.property_key(tree, n)
         field = PROPERTY_ALLOWLIST.get(key)
         if field is None:
@@ -109,6 +113,47 @@ def _package_properties(tree, root, limits):
             out[field] = raw.rstrip(b"\x00")
         else:
             out[field] = raw.rstrip(b"\x00").decode("latin-1") if v.is_string else None
+    return out
+
+
+CAL_KEY = b"pkg.calibrations"
+CAL_SUFFIX = ".Calibration.Proxy"
+
+
+def _calibration_selections(tree, root, dic, limits):
+    """Stored library selections, {proxy path: text, or None if withheld}.
+
+    ``pkg.calibrations`` is a direct child record of a root property block;
+    its value container holds (proxy path, selection) string pairs. A proxy
+    without a record is not emitted: M1 Tune shows those as "Manual", but the
+    package does not store that."""
+    limits = C.validate_limits(limits)
+
+    def bad():
+        return M1Refusal("package_properties_unparseable", "properties")
+
+    found = [n for b in root.children if b.x == 0x09 and b.is_container
+             for n in b.children if C.property_key(tree, n) == CAL_KEY]
+    if len(found) > 1:
+        raise M1Refusal("package_properties_ambiguous", "properties")
+    if not found:
+        return {}
+    value = found[0].children[1]
+    if value.x != 0x09 or not value.is_container:
+        raise bad()
+    groups = {it["path"].rpartition(".")[0] for it in dic["items"] if it["kind"] == "CalibrationSchema"}
+    out = {}
+    for r in value.children:
+        if C.property_key(tree, r) is None or r.children[1].is_container or not r.children[1].is_string:
+            raise bad()
+        key = tree.leaf_bytes(r.children[0]).rstrip(b"\x00").decode("latin-1")
+        if not key.endswith(CAL_SUFFIX) or key[:-len(".Proxy")] not in groups:
+            raise bad()
+        if key in out:
+            raise M1Refusal("package_properties_ambiguous", "properties")
+        raw = tree.leaf_bytes(r.children[1]).rstrip(b"\x00")
+        ok = 1 <= len(raw) <= limits["free_text_chars"] and all(0x20 <= c <= 0x7E for c in raw)
+        out[key] = raw.decode("ascii") if ok else None
     return out
 
 
@@ -216,6 +261,7 @@ def _mandatory(data, limits):
     dic = D.load(tree, fw_node[0], limits)                       # 3 dictionary
     recs, sel, basis, images, fw_guid, _, _ = S.discover(tree, dic["groups"], limits)   # 4, 5
     props = _package_properties(tree, root, limits)
+    selections = _calibration_selections(tree, root, dic, limits)
     disabled = _disabled_axes(props, limits["xml_depth"])
     eligible, ineligible, used = table_eligibility(dic, len(images), limits["table_cells"],
                                                    limits["table_cells_total"])
@@ -223,6 +269,7 @@ def _mandatory(data, limits):
     return {"sha": sha, "container": container, "treeSha256": C.sha256_hex(buf), "dic": dic,
             "stores": recs, "selected": sel, "basis": basis, "images": images,
             "fwGuid": fw_guid.hex(), "props": props, "decoded": decoded, "tree": tree,
+            "selections": selections,
             "tableBudget": {"ineligible": ineligible, "used": used,
                             "total": limits["table_cells_total"]}}
 
@@ -259,6 +306,8 @@ def _build_items(x):
         r = chosen[p]
         meta = dict(r["meta"])
         meta["status"] = r["status"]
+        if p in dic["enableTags"]:
+            meta["enableTags"] = dic["enableTags"][p]
         if other is not None and _fingerprint(other[p]) != _fingerprint(r):
             o = other[p]
             meta["otherCopy"] = {"form": x["stores"][1 - sel]["form"], "value": o["value"],
@@ -269,6 +318,23 @@ def _build_items(x):
                                    provenance="named" if r["ok"] else "unknown",
                                    value=r["value"] if r["ok"] else None, unit=unit, meta=meta))
         bump(r["level"], r["ok"])
+
+    for p, io in dic["fixedIo"].items():
+        items.append(CanonicalItem(id="fixed-io:" + p, level="io-fixed", kind="io-fixed-resource",
+                                   provenance="named", value={"io": io},
+                                   meta={"itemRef": p, "basis": "firmware_constant"}))
+        bump("io-fixed", True)
+
+    for p, sel_value in x["selections"].items():
+        m = {"basis": "stored_selection"}
+        if sel_value is None:
+            m["withheld"] = "format"
+        items.append(CanonicalItem(id=p, level="calibration-selections", kind="calibration-selection",
+                                   provenance="named" if sel_value is not None else "unknown",
+                                   value=sel_value, meta=m))
+        bump("calibration-selections", sel_value is not None)
+    if None in x["selections"].values():
+        warnings.append("metadata_withheld: calibration-selection")
 
     for st in x["stores"]:
         m = {k: v for k, v in st.items() if not k.startswith("_")}

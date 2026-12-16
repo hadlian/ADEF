@@ -91,7 +91,7 @@ closed 2026-12-09; E3.4-A and E3.4-B accepted 2026-12-09; E3.4-C,
 including F02 and the H4–H7 final holdout evaluation, accepted with
 documented limitations 2026-12-10, REPORT.md §54; E3.4 committed and
 pushed to `origin/main` as `8bf3c66`, the accepted baseline; MoTeC M1-A
-authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-14:
+authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
 
 - **MoTeC M1-A is AUTHORIZED** (2026-12-10, owner) for investigation,
   validation and adapter design ONLY, from baseline `8bf3c66`. Binding
@@ -177,11 +177,18 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-14:
   - **C1-r2 is implemented** (2026-12-14; combined gate ACCEPT on
     implementation-author evidence only). The exit package is in
     `reviews/M1-B-corrective-C1-r2-implementation`. The owner accepted it
-    for focused independent implementation review. It is not yet accepted,
-    and C2 is not authorized.
-  - **C1-r2 is merged into `main` ahead of that review** (2026-12-14, owner
-    instruction). The merge is not an acceptance. `8bf3c66` remains the last
-    accepted baseline, and any review finding is corrected in new commits.
+    for focused independent implementation review, and merged it into `main`
+    ahead of that review (2026-12-14, owner instruction).
+  - **C1-r2 is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-15, owner).
+    Accepted implementation: `d3b1b06`, in `main` as `9727230`. The
+    limitations are the exit package's `KNOWN-LIMITATIONS.md` and the
+    deferred findings in ENGINEERING_BACKLOG.md.
+  - **Extraction engineering is AUTHORIZED** (2026-12-15, owner): run the
+    parser on genuine development packages, compare with M1 Tune reference
+    data, fix demonstrated extraction defects and work toward a usable
+    product. No further engineering plans, review packages or resource
+    hardening; nonessential improvements are deferred. Holdout isolation
+    (H1/H2) and every other restriction above still apply.
 
 - **E3.3-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
   MaxxECU investigation, validation and adapter design (REPORT.md §38).
