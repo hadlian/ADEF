@@ -3,7 +3,7 @@
 
     python tools/gm_e92_extract.py FLASH.bin --out FOLDER
 
-Writes report.html, calibrations.csv, tables.csv and extraction.json, plus
+Writes report.html, calibrations.csv, tables.csv, axes.csv and extraction.json, plus
 trouble-codes.csv and coverage.csv when the supplied files support them.
 
 The table addresses and scaling come from a definitions file made by reverse
@@ -31,7 +31,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "local" / "gm-e92"
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out 16 empty bytes below 0x040000
 SEGMENTS = ((2, "System", 0x040000, 0x043000), (3, "Diagnostics", 0x043000, 0x048000), (4, "Fuel system", 0x048000, 0x04A000),
             (5, "Engine operation", 0x04A000, 0x060000), (6, "Engine calibration", 0x060000, 0x0C0000))
@@ -42,12 +42,15 @@ UNITS = {"degC": "°C", "deg": "°", "deg BTDC": "° BTDC", "RPM": "rpm", "Nm": 
          "bool": "", "multiplier": "", "enum_bitfield": "", "choice": "", "label": ""}
 # HP Tuners display unit -> (factor, offset) to the unit used here.
 TO_OURS = {"°F": (1 / 1.8, -32 / 1.8), "lb·ft": (1.3558179483, 0), "lb/h": (453.59237 / 3600, 0), "g": (1000, 0),
-           "mph": (1.609344, 0), "gal": (3.785411784, 0), "mi⁻¹": (1 / 1.609344, 0)}
+           "mph": (1.609344, 0), "lb·ft/s": (1.3558179483, 0), "gal": (3.785411784, 0), "mi⁻¹": (1 / 1.609344, 0)}
 CONFIRMED, CORRECTED = "confirmed", "confirmed after correction"
 AGREES, DIFFERS, ABSENT = "agrees, not proven", "different from HP Tuners", "firmware only, not found in HP Tuners"
 SHARED = "confirmed, same data as another setting"
 IDENTICAL, UNREAD = "identical to confirmed stock data", "confirmed on the stock file, not compared here"
 UNPROVEN = "not proven, not compared here"
+BY_CODE, BY_CODE_UNREAD = "agrees, identified by firmware code", "identified by firmware code, not compared here"
+# where the sites of an axis come from; the definitions file may name another basis
+READ, SHOWN, EVEN, FIXED = "read from the file", "as shown in HP Tuners", "even grid, inferred", "fixed labels"
 MODES = ("No Error Reported", "MIL on First Error", "MIL on Second Error", "No MIL Light")
 
 
@@ -100,6 +103,8 @@ def by_flag(flash, d):
 def axis(flash, d):
     d = by_flag(flash, d)
     out = {"name": d["name"], "unit": UNITS.get(d["units"], d["units"]), "source": d.get("source", "firmware")}
+    out["basis"] = d.get("basis") or (READ if d["kind"] in ("memory", "dtc_code_table_u16") else SHOWN if out["source"] == "HP Tuners" else
+                                      EVEN if d["kind"] == "uniform" else FIXED)
     if d["kind"] == "uniform":
         step = (d["max"] - d["min"]) / (d["length"] - 1)
         out["values"] = [round(d["min"] + i * step, 6) for i in range(d["length"])]
@@ -226,7 +231,7 @@ def against_hpt(item, supplied, fix, ref, seen):
     if not ids or "status" in fix:
         item["hpTuners"] = {"agrees": AGREES, "differs": DIFFERS}.get(fix.get("status"), ABSENT)
         return
-    good = {"shared": SHARED, "weak": AGREES}.get(fix.get("identity")) or (CORRECTED if fix.get("correction") else CONFIRMED)
+    good = {"shared": SHARED, "weak": AGREES, "firmware": BY_CODE}.get(fix.get("identity")) or (CORRECTED if fix.get("correction") else CONFIRMED)
     if "hpt_value" in fix and item["id"] in seen["values"]:
         shown, (factor, plus) = seen["values"][item["id"]], TO_OURS.get(fix.get("hpt_unit"), (1, 0))
         off = abs((item["values"][0][0][0] - plus) / factor - shown)
@@ -259,8 +264,10 @@ def against_hpt(item, supplied, fix, ref, seen):
         item["hpTuners"] = IDENTICAL if same_data else UNREAD
         item["compared"] = "stored data is identical to the %s, where it was compared" % same_data if same_data else \
             "the definition was compared on other calibrations; this file holds other values"
-        if good == AGREES:                                                             # proven in no file, so not here either
-            item["hpTuners"], item["compared"] = UNPROVEN, "the definition agrees with HP Tuners on other files, but is not proven"
+        if good in (AGREES, BY_CODE):                                                  # the values prove it in no file, so not here either
+            item["hpTuners"] = UNPROVEN if good == AGREES else BY_CODE_UNREAD
+            item["compared"] = "the definition agrees with HP Tuners on other files, but " + \
+                ("is not proven" if good == AGREES else "the values alone do not identify it")
 
 
 def run(flash, defs, ref):
@@ -277,7 +284,7 @@ def run(flash, defs, ref):
                              for c, b in zip(item["axes"]["x"]["values"], item["stored"][0][0])]
         item["identifiedBy"] = fix.get("support", "")
         if ref:
-            new = d in ref["extra"] or d.get("defined_in") == "Round 3"
+            new = d in ref["extra"] or d.get("defined_in") in ("Round 3", "Round 4")
             against_hpt(item, None if new else extract(flash, d), fix, ref, seen)
             item["firstName"] = ref["round1"].get(d["id"], "")
             item["definedIn"] = item["definedIn"] or ("Round 1" if d["id"] in ref["round1"] else "Round 2")
@@ -325,6 +332,9 @@ def write_outputs(out, flash, items, defs, ref):
     write_csv(out / "calibrations.csv", cols, ([i[c] for c in cols] for i in items))
     write_csv(out / "tables.csv", ["id", "name", "xIndex", "yIndex", "zIndex", "x", "xUnit", "y", "yUnit", "z", "zUnit",
                                    "stored", "value", "unit"], cells(items))
+    write_csv(out / "axes.csv", ["id", "name", "axis", "axisName", "unit", "sites", "basis", "address", "first", "last"],
+              ([i["id"], i["name"], r, a["name"], a["unit"], len(a["values"]), a["basis"], a.get("address", ""), a["values"][0], a["values"][-1]]
+               for i in items for r, a in i["axes"].items()))
     codes = [c for i in items for c in i.get("codes", [])]
     coverage = [dict(c, extractedAs=c["extractedAs"] or "not extracted") for c in (ref or {}).get("coverage", [])]
     if codes:
@@ -346,6 +356,7 @@ def write_outputs(out, flash, items, defs, ref):
                     "channel": a["name"]} for r, a in i["axes"].items()}
         note = ["stored at " + i["address"], "firmware confidence: " + i["firmware"]]
         note += ["HP Tuners %s %s" % (i["hptId"], i["hptName"])] if i["hptId"] else []
+        note += ["%s axis: %s" % (r, a["basis"]) for r, a in i["axes"].items()]
         note += [s for s in (i["compared"], i["correction"], i["limit"]) if s]
         tables.append({"name": i["name"], "unit": i["unit"], "axes": axes, "status": i["hpTuners"], "note": " · ".join(note),
                        "cells": [[[number(v) for v in r] for r in p] for p in i["values"]], "setting": i["id"],
@@ -388,8 +399,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Extract GM E92 calibrations into readable files.")
     ap.add_argument("flash")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r3.json"))
-    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference.json"), help="HP Tuners tables and corrections (optional)")
+    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r4.json"))
+    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r4.json"), help="HP Tuners tables and corrections (optional)")
     a = ap.parse_args(argv)
     try:
         flash = Flash(pathlib.Path(a.flash).read_bytes())
