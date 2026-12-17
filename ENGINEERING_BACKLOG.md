@@ -397,7 +397,7 @@ ECU engineering is the priority following AiM XRK closeout.
     REPORT.md §55.4. The 31 deferred C2–C5 strictness rows stay XFAIL.
   - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
 - **GM E92** calibration extraction is **active** (started 2026-12-16, owner;
-  not yet accepted). `tools/gm_e92_extract.py` 0.3.0 writes 536 calibrations
+  not yet accepted). `tools/gm_e92_extract.py` 0.3.1 writes 536 calibrations
   from a full E92 flash file (operating system 12678648 only) as a report,
   CSV and JSON, with all 1,133 trouble codes and a list of all 1,143 HP Tuners
   parameters. 422 definitions are new from Antigravity's Round 3 package, whose

@@ -31,7 +31,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "local" / "gm-e92"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out 16 empty bytes below 0x040000
 SEGMENTS = ((2, "System", 0x040000, 0x043000), (3, "Diagnostics", 0x043000, 0x048000), (4, "Fuel system", 0x048000, 0x04A000),
             (5, "Engine operation", 0x04A000, 0x060000), (6, "Engine calibration", 0x060000, 0x0C0000))
@@ -47,6 +47,7 @@ CONFIRMED, CORRECTED = "confirmed", "confirmed after correction"
 AGREES, DIFFERS, ABSENT = "agrees, not proven", "different from HP Tuners", "firmware only, not found in HP Tuners"
 SHARED = "confirmed, same data as another setting"
 IDENTICAL, UNREAD = "identical to confirmed stock data", "confirmed on the stock file, not compared here"
+UNPROVEN = "not proven, not compared here"
 MODES = ("No Error Reported", "MIL on First Error", "MIL on Second Error", "No MIL Light")
 
 
@@ -258,6 +259,8 @@ def against_hpt(item, supplied, fix, ref, seen):
         item["hpTuners"] = IDENTICAL if same_data else UNREAD
         item["compared"] = "stored data is identical to the %s, where it was compared" % same_data if same_data else \
             "the definition was compared on other calibrations; this file holds other values"
+        if good == AGREES:                                                             # proven in no file, so not here either
+            item["hpTuners"], item["compared"] = UNPROVEN, "the definition agrees with HP Tuners on other files, but is not proven"
 
 
 def run(flash, defs, ref):

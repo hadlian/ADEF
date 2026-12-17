@@ -165,6 +165,8 @@ def whole_run():
     assert g.run(f, defs, ref)[2]["hpTuners"] == g.DIFFERS
     assert refuses(lambda: g.run(f, dict(defs, target_os="1"), ref))
     assert len(g.run(f, defs, None)) == 3
+    other = [i["hpTuners"] for i in g.run(f, defs, dict(ref, files={}))]                     # a file without a capture
+    assert other == [g.UNREAD, g.UNPROVEN, g.UNREAD]
 
 
 # --- private files ---------------------------------------------------------------
@@ -186,6 +188,13 @@ def captures_agree(p):
     for sha in p.ref["files"]:
         assert [k for k, i in p.items[sha].items() if i["hpTuners"] == g.DIFFERS] == ["rpm_limit_hysteresis"]
         assert sum(i["hpTuners"] in (g.CONFIRMED, g.CORRECTED, g.SHARED) for i in p.items[sha].values()) == 506
+
+
+def uncaptured_files_claim_no_proof(p):
+    for sha in p.items.keys() - p.ref["files"].keys():
+        items = p.items[sha].values()
+        assert sorted(i["hptId"] for i in items if i["hpTuners"] == g.UNPROVEN) == ["200", "246", "289"]
+        assert not any(i["hpTuners"] == g.UNREAD for i in items)
 
 
 def trouble_codes_agree(p):
@@ -213,7 +222,7 @@ def round_two_is_kept(p):
 
 SYNTHETIC = [address_translation, numeric_conversion, display_units, dimensions_and_axis_order, headers, trouble_codes_decode,
              comparison_finds_differences, whole_run]
-PRIVATE = [all_files_extract, captures_agree, trouble_codes_agree, coverage_is_complete, round_two_is_kept]
+PRIVATE = [all_files_extract, captures_agree, uncaptured_files_claim_no_proof, trouble_codes_agree, coverage_is_complete, round_two_is_kept]
 
 
 def main():

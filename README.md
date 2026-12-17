@@ -83,7 +83,7 @@ table levels, which were checked only on controlled test copies
 documented limitations** (2026-12-16, owner; `tools/maxxecu_extract.py`
 0.2.0). It was compared with MTune on two files from one Porsche 914
 (ENGINEERING_BACKLOG.md). **GM E92 calibration extraction is active**
-(started 2026-12-16; `tools/gm_e92_extract.py` 0.3.0, not yet accepted). It
+(started 2026-12-16; `tools/gm_e92_extract.py` 0.3.1, not yet accepted). It
 writes 536 calibrations and was compared with HP Tuners on seven Corvette LT1
 and LT4 files; 625 of the 1,143 HP Tuners parameters are not extracted yet
 (ENGINEERING_BACKLOG.md).
