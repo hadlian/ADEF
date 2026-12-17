@@ -405,23 +405,25 @@ ECU engineering is the priority following AiM XRK closeout.
     (tables copied from VCM Editor, and the corrections they support) stay in
     git-ignored `local/gm-e92/`. The tool needs the definitions file.
   - **Checked** on the factory 2017 Corvette LT1 manual file against its `.hpt`
-    in VCM Editor: 86 of 114 items confirmed, 40 of them after a correction to
+    in VCM Editor: 86 of 114 items confirmed, 41 of them after a correction to
     a name, axis, scale or size. The report keeps firmware confidence and the
     HP Tuners result apart and labels 25 items as firmware only.
   - **Round 1 items:** all 39 keep the values, addresses and axes accepted in
     0.1.1. Round 2 took in most of the earlier corrections; four definitions
     still had wrong axes or labels, and the corrected ones stay in use.
-  - **Checked on a tuned file** (2017 Corvette LT1 manual): 36 items compared
-    and agree, and 50 more hold the same stored data as the factory file. The
-    tune changed 13 of the 109 items.
-  - **Checked in part** on an LT1 automatic and an LT4 manual file. They
-    settled the driver demand unit and axis flags, the MAP and supercharger
-    inlet sensor pairs, and the order of the speed limit and resume speed.
+  - **Checked on seven files** (stock and tuned LT1 manual, LT1 automatic and
+    LT4 automatic, and stock LT4 manual): the same 86 items agree in each. The
+    LT4 files showed that the intake air sensor curve at 0x07A708 is the second
+    sensor (14102), not the first.
+  - **Reference dataset:** all 1,143 parameters VCM Editor shows were captured
+    from those seven files and shared as `GM-E92-Reference-R3` in the Drive
+    reviews folder: 93 extracted and confirmed, one partly extracted, one
+    unconfirmed, 1,048 missing.
   - **Open:** the 25 firmware-only items (high pressure rail targets, ramps and
     sensor, stoichiometric curve and clamps, knock noise tables, zero pedal
     curve, two spark tables, and nine Round 1 items); the MAF 2 flag; the 4WD
     low speed limit; the meaning of the 200 rpm value at 0x07AD6E. The other
-    six files extract but were not compared with their `.hpt` files.
+    three files extract but were not compared with their `.hpt` files.
   - **Tests:** the tool has no automated tests of its own. It was checked by
     running all ten flash files and by the HP Tuners comparison.
   - **Intermittent Garage test failures:** in a full `pytest` run on 2026-12-16
