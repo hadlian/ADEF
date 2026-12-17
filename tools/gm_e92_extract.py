@@ -11,8 +11,9 @@ engineering one operating system (--definitions). An optional reference file
 (--reference) holds tables copied out of HP Tuners VCM Editor for one or
 more calibrations, with the corrections they support. The two kinds of support are
 reported separately: "firmware" is how sure the reverse engineering is,
-"hpTuners" is the result of comparing every value and axis site. Both files are
-private and stay under local/.
+"hpTuners" is the result of comparing every value and axis site. Where HP Tuners
+shows other axis sites than the firmware uses, the output holds those of the
+firmware and names the others. Both files are private and stay under local/.
 
 VINs are removed from everything written. Nothing here writes a calibration or
 talks to an ECU.
@@ -31,7 +32,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "local" / "gm-e92"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out 16 empty bytes below 0x040000
 SEGMENTS = ((2, "System", 0x040000, 0x043000), (3, "Diagnostics", 0x043000, 0x048000), (4, "Fuel system", 0x048000, 0x04A000),
             (5, "Engine operation", 0x04A000, 0x060000), (6, "Engine calibration", 0x060000, 0x0C0000))
@@ -186,15 +187,34 @@ def same(ours, theirs, unit, slack=0):
     return abs(ours - theirs) <= max(2e-6 * abs(theirs), 2e-5 if plus or abs(theirs) >= 0.01 else 1e-9, slack)
 
 
-def compare(item, table, z=0, slack=0):
-    """What differs between one extracted layer and one HP Tuners table."""
-    ours, axes, found = item["values"][z], item["axes"], []
+def as_row(table, ours):
+    """HP Tuners shows some curves as one column; here every curve is one row."""
     cells = table["cells"]
     if len(ours) == 1 and len(cells) == len(ours[0]) and len(cells[0]) == 1:
-        cells, table = [[r[0] for r in cells]], dict(table, x=table["y"], xUnit="", y=[], yUnit="")
+        return dict(table, cells=[[r[0] for r in cells]], x=table["y"], xUnit="", y=[], yUnit="")
+    return table
+
+
+def as_shown(item, fix):
+    """The item laid out as in HP Tuners, where that is not how the firmware reads it. The stored order of the values is the same."""
+    show = fix.get("display")
+    if not show:
+        return item
+    values = item["values"]
+    if "size" in show:
+        (_, nx), flat = show["size"], [v for r in values[0] for v in r]
+        values = [[flat[n:n + nx] for n in range(0, len(flat), nx)]]
+    return dict(item, values=values, axes={**item["axes"], **show["axes"]})
+
+
+def compare(item, table, z=0, slack=0, value_slack=0):
+    """What differs between one extracted layer and one HP Tuners table."""
+    ours, axes, found = item["values"][z], item["axes"], []
+    table = as_row(table, ours)
+    cells = table["cells"]
     if [len(ours), len(ours[0])] != [len(cells), len(cells[0])]:
         return ["size %d x %d, HP Tuners %d x %d" % (len(ours), len(ours[0]), len(cells), len(cells[0]))]
-    bad = sum(b is not None and not same(a, b, table["unit"]) for r, s in zip(ours, cells) for a, b in zip(r, s))
+    bad = sum(b is not None and not same(a, b, table["unit"], value_slack) for r, s in zip(ours, cells) for a, b in zip(r, s))
     if bad:
         found.append("%d of %d values differ" % (bad, len(ours) * len(ours[0])))
     for role, sites, unit in (("x", table["x"], table["xUnit"]), ("y", table["y"], table["yUnit"])):
@@ -228,6 +248,8 @@ def against_hpt(item, supplied, fix, ref, seen):
     names = [fix.get("hpt_name") or ref["tables"][i]["name"] for i in ids]
     item.update(hptId=", ".join(ids), hptName="; ".join(names), correction=fix.get("correction", ""), limit=fix.get("limit", ""),
                 history=fix.get("history", ""), compared="", suppliedResult="", suppliedName=supplied["name"] if supplied else "")
+    for r, a in fix.get("display", {}).get("axes", {}).items():
+        item["axes"][r]["hpTunersAxis"] = "%s, %s to %s %s" % (a["name"], a["values"][0], a["values"][-1], a["unit"])
     if not ids or "status" in fix:
         item["hpTuners"] = {"agrees": AGREES, "differs": DIFFERS}.get(fix.get("status"), ABSENT)
         return
@@ -245,7 +267,15 @@ def against_hpt(item, supplied, fix, ref, seen):
         item["compared"] = "%d of %d codes differ" % (bad, len(ours)) if bad else "all %d codes, error modes and lamp settings agree" % len(ours)
     elif "hpt_value" not in fix and all(i in seen["tables"] for i in ids):
         tables = [chosen(parse(seen["tables"][i]["text"]), fix) for i in ids]
-        problems = sorted({p for z, t in enumerate(tables) for p in compare(item, t, z, fix.get("axis_tolerance", 0))})
+        laid = as_shown(item, fix)
+        problems = sorted({p for z, t in enumerate(tables) for p in compare(laid, t, z, fix.get("axis_tolerance", 0), fix.get("value_tolerance", 0))})
+        first = as_row(tables[0], laid["values"][0])
+        for r, a in item["axes"].items():                        # keep the sites HP Tuners shows wherever they are not exactly those of the firmware
+            sites, unit = first.get(r) or [], first.get(r + "Unit", "")
+            factor, plus = TO_OURS.get(unit, (1, 0))
+            if sites and not isinstance(a["values"][0], str) and "rows" not in fix and \
+                    (len(sites) != len(a["values"]) or not all(same(v, t, unit) for v, t in zip(a["values"], sites))):
+                a["hpTunersSites"] = [round(tidy(float(t) * factor + plus), 9) + 0.0 for t in sites]
         if len(item["values"]) != len(tables):
             problems.append("not every layer compared")
         n = sum(v is not None for t in tables for r in t["cells"] for v in r)
@@ -255,7 +285,10 @@ def against_hpt(item, supplied, fix, ref, seen):
             " (%s axis unknown)" % ", ".join(r for r in need if r not in item["axes"])
         axes = " (%s axis sites as shown in HP Tuners)" % " and ".join(sorted(taken)) if taken and axes == " and the axes" else axes
         item["hpTuners"] = DIFFERS if problems else good
-        item["compared"] = "; ".join(problems) or "all %d values%s agree" % (n, axes) if n > 1 else "the value agrees"
+        if fix.get("display") and not problems:
+            axes = ", HP Tuners shows other axes than the firmware uses"
+        item["compared"] = "; ".join(problems) or ("all %d values agree%s" if fix.get("display") else "all %d values%s agree") % (n, axes) \
+            if n > 1 else "the value agrees"
         if supplied:
             found = sorted({p for z, t in enumerate(tables[:len(supplied["values"])]) for p in compare(supplied, t, z, fix.get("axis_tolerance", 0))})
             item["suppliedResult"] = "; ".join(found) or "agreed"
@@ -278,13 +311,15 @@ def run(flash, defs, ref):
     for d in defs["parameters"] + (ref["extra"] if ref else []):
         fix = ref["parameters"].get(d["id"], {"hpt": None}) if ref else {}
         item = extract(flash, merged(d, fix))
+        if "display" in fix:                                       # axes HP Tuners shows in place of those the firmware uses
+            fix = dict(fix, display=dict(fix["display"], axes={r: axis(flash, a) for r, a in fix["display"]["axes"].items()}))
         if "dtc_code_table_u16" in (a.get("kind") for a in d["axes"].values()):
             about = (ref or {}).get("code_names", {})
             item["codes"] = [{"code": c, "description": about.get(c, ""), "mode": MODES[b & 3], "serviceEngineSoon": bool(b >> 2 & 1), "stored": b}
                              for c, b in zip(item["axes"]["x"]["values"], item["stored"][0][0])]
         item["identifiedBy"] = fix.get("support", "")
         if ref:
-            new = d in ref["extra"] or d.get("defined_in") in ("Round 3", "Round 4")
+            new = d in ref["extra"] or d.get("defined_in") in ("Round 3", "Round 4", "Round 5")
             against_hpt(item, None if new else extract(flash, d), fix, ref, seen)
             item["firstName"] = ref["round1"].get(d["id"], "")
             item["definedIn"] = item["definedIn"] or ("Round 1" if d["id"] in ref["round1"] else "Round 2")
@@ -332,8 +367,10 @@ def write_outputs(out, flash, items, defs, ref):
     write_csv(out / "calibrations.csv", cols, ([i[c] for c in cols] for i in items))
     write_csv(out / "tables.csv", ["id", "name", "xIndex", "yIndex", "zIndex", "x", "xUnit", "y", "yUnit", "z", "zUnit",
                                    "stored", "value", "unit"], cells(items))
-    write_csv(out / "axes.csv", ["id", "name", "axis", "axisName", "unit", "sites", "basis", "address", "first", "last"],
-              ([i["id"], i["name"], r, a["name"], a["unit"], len(a["values"]), a["basis"], a.get("address", ""), a["values"][0], a["values"][-1]]
+    write_csv(out / "axes.csv", ["id", "name", "axis", "axisName", "unit", "sites", "basis", "address", "first", "last", "values",
+                                 "hpTunersAxis", "hpTunersSitesWhereDifferent"],
+              ([i["id"], i["name"], r, a["name"], a["unit"], len(a["values"]), a["basis"], a.get("address", ""), a["values"][0], a["values"][-1],
+                " ".join(map(str, a["values"])), a.get("hpTunersAxis", ""), " ".join(map(str, a.get("hpTunersSites", [])))]
                for i in items for r, a in i["axes"].items()))
     codes = [c for i in items for c in i.get("codes", [])]
     coverage = [dict(c, extractedAs=c["extractedAs"] or "not extracted") for c in (ref or {}).get("coverage", [])]
@@ -356,7 +393,8 @@ def write_outputs(out, flash, items, defs, ref):
                     "channel": a["name"]} for r, a in i["axes"].items()}
         note = ["stored at " + i["address"], "firmware confidence: " + i["firmware"]]
         note += ["HP Tuners %s %s" % (i["hptId"], i["hptName"])] if i["hptId"] else []
-        note += ["%s axis: %s" % (r, a["basis"]) for r, a in i["axes"].items()]
+        note += ["%s axis: %s%s" % (r, a["basis"], " (HP Tuners shows %s)" % a["hpTunersAxis"].strip() if "hpTunersAxis" in a else "")
+                 for r, a in i["axes"].items()]
         note += [s for s in (i["compared"], i["correction"], i["limit"]) if s]
         tables.append({"name": i["name"], "unit": i["unit"], "axes": axes, "status": i["hpTuners"], "note": " · ".join(note),
                        "cells": [[[number(v) for v in r] for r in p] for p in i["values"]], "setting": i["id"],
@@ -399,8 +437,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Extract GM E92 calibrations into readable files.")
     ap.add_argument("flash")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r4.json"))
-    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r4.json"), help="HP Tuners tables and corrections (optional)")
+    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r5.json"))
+    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r5.json"), help="HP Tuners tables and corrections (optional)")
     a = ap.parse_args(argv)
     try:
         flash = Flash(pathlib.Path(a.flash).read_bytes())

@@ -397,41 +397,46 @@ ECU engineering is the priority following AiM XRK closeout.
     REPORT.md §55.4. The 31 deferred C2–C5 strictness rows stay XFAIL.
   - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
 - **GM E92** calibration extraction is **active** (started 2026-12-16, owner;
-  not yet accepted). `tools/gm_e92_extract.py` 0.4.0 writes 904 calibrations
+  not yet accepted). `tools/gm_e92_extract.py` 0.5.0 writes 1,065 calibrations
   from a full E92 flash file (operating system 12678648 only) as a report,
   CSV and JSON, with all 1,133 trouble codes and a list of all 1,143 HP Tuners
-  parameters. 368 definitions are new from Antigravity's Round 4 package, whose
+  parameters. 162 definitions are new from Antigravity's Round 5 package, whose
   files are kept unchanged.
   - Definitions, flash files, `.hpt` files, reports and the HP Tuners reference
     stay in git-ignored `local/gm-e92/`. The tool needs the definitions file.
   - **Checked** on seven files (stock and tuned LT1 manual, LT1 automatic and
     LT4 automatic, and stock LT4 manual) against the HP Tuners reference
-    dataset. Of the 904 items, 590 are confirmed; 225 of these hold the same
+    dataset. Of the 1,065 items, 602 are confirmed; 225 of these hold the same
     data as another setting, so which is which rests on the firmware. Another
-    210 agree but are identified only by firmware code Antigravity cites, 74
-    agree without proof, 29 are firmware only and one is known not to be the HP
-    Tuners setting.
-  - **HP Tuners parameters:** of 1,143, 598 are confirmed, 210 identified by
-    firmware code, 73 not proven and 262 not extracted. All 85 parameters
-    changed in the three tuned files are extracted.
-  - **Round 4 corrections:** nine of the new definitions contradict HP Tuners
-    and are not used; six had a wrong scale or data type. Of the 96 axes Round 4
-    resolved, 38 are verified (five read from the file, 33 from constants in the
-    code) and 58 stay inferred. Every axis in the report now says where its
-    sites come from.
-  - **Errors in 0.3.0 and 0.3.1, corrected in 0.4.0:** HP Tuners 12541, 33724
-    and 12767 were reported as confirmed but were read from the wrong place
-    with fitted scales.
-  - **Changed bytes in the tuned files:** every one is now in an extracted item
-    or a segment header. The meaning of three firmware-only settings (0x07423C,
-    0x074240 and 0x0AE2D8) is not established.
-  - **Tests:** `tests/run_gm_e92_tests.py`, with the 0.3.1 output as baseline;
+    372 agree but are identified only by firmware code, 60 agree without proof,
+    30 are firmware only and one is known not to be the HP Tuners setting.
+  - **HP Tuners parameters:** of 1,143, 610 are confirmed, 372 identified by
+    firmware code, 59 not proven and 102 not extracted, 3 of them operating
+    system patches. All 85 parameters changed in the three tuned files are
+    extracted.
+  - **Round 5 corrections:** eleven of the 171 new IDs are not used because the
+    code contradicts the name. Of the 73 names Round 5 raised to
+    firmware-verified, the code supports 38; 35 stay not proven. Four names
+    accepted in 0.4.0 (12429, 12440, 12587, 12662) are not proven after all.
+  - **Axes:** 48 of the 58 that were inferred are now verified in the file; the
+    other ten are index numbers. In 27 settings HP Tuners shows other axes than
+    the code uses; Round 5 lists five of them. In six of these, 12744, 26410,
+    26411, 26412, 26419 and 26463, HP Tuners has rows and columns the other way
+    round, and it splits the rows of 33906. The reports give the axes the code
+    uses and name those of HP Tuners.
+  - **Scale corrected:** 33493 uses 1/32768 as in the code, not 1/32767. No
+    other value of 0.4.0 changed.
+  - **Tests:** `tests/run_gm_e92_tests.py`, with the 0.4.0 output as baseline;
     the part that needs private files reports NOT RUN without them.
-  - **Open:** the 262 parameters not extracted; the 73 not proven; the 29
-    firmware-only items; the MAF 2 flag; the meaning of the 200 rpm value at
-    0x07AD6E. The other three files extract but were not compared with their
-    `.hpt` files. The corrections and open questions for Round 5 are in
-    `local/gm-e92/round4-corrections/`.
+  - **Open:** the 102 parameters not extracted; the 59 not proven, among them
+    the order of 2811 to 2815 and a possible mix-up of 12440 and 12447; the
+    scales of 33471, 33482, 17567 and 19532, where the code and HP Tuners
+    differ; ten index axes (13431 to 13439 and 18160) of unknown meaning; seven
+    axes of new tables that were not traced; the 30 firmware-only items,
+    including the meaning of 0x07423C and 0x074240; the MAF 2 flag; the meaning
+    of the 200 rpm value at 0x07AD6E. The other three files extract but were not
+    compared with their `.hpt` files. The corrections and open questions for
+    Round 6 are in `local/gm-e92/round5-corrections/`.
   - **Intermittent Garage test failures:** in a full `pytest` run on 2026-12-16
     three tests in the git-ignored Garage copy
     (`vendor/garage-snapshot/render/test_palette.py`) failed:

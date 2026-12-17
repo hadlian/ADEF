@@ -144,6 +144,26 @@ def comparison_finds_differences():
     assert g.compare(t, seen(x=[0, 2, 1])) == ["x axis differs"]
 
 
+def firmware_axes_and_display_axes():
+    """Where HP Tuners shows other axes, another row length or a rounded scale, the output keeps what the firmware uses and says so."""
+    f = flash(lambda im: (put(im, 0x060000, "6H", *range(5), 32768), put(im, 0x060100, "3H", 0, 600, 800)))
+    axes = {"x": memory(0x060100, "uint16", 3), "y": {"name": "Y", "units": "", "kind": "explicit_labels", "labels": [1, 2]}}
+    d = definition(0x060000, "uint16", [2, 3], axes=axes, defined_in="Round 5")
+    labels = lambda *v: {"name": "Shown", "units": "rpm", "kind": "explicit_labels", "labels": list(v), "source": "HP Tuners"}
+    table = {"name": "T", "text": {"unit": "", "x": [0, 500], "xUnit": "rpm", "y": [1, 2, 3], "yUnit": "", "cells": [[0, 1], [2, 3], [4, 32769]]}}
+    fix = {"hpt": "1", "value_tolerance": 1, "display": {"size": [3, 2], "axes": {"x": labels(0, 500), "y": labels(1, 2, 3)}}}
+    ref = {"extra": [], "round1": {}, "digests": {}, "tables": {"1": table}, "parameters": {"t": fix}, "files": {f.sha: {"tables": {"1": table}, "values": {}}}}
+    run = lambda: g.run(f, {"target_os": "99999999", "parameters": [d]}, ref)[0]
+    item = run()
+    assert item["hpTuners"] == g.CONFIRMED and item["compared"] == "all 6 values agree, HP Tuners shows other axes than the firmware uses"
+    assert item["values"] == [[[0, 1, 2], [3, 4, 32768]]] and item["axes"]["x"]["values"] == [0, 600, 800] and item["axes"]["x"]["basis"] == g.READ
+    assert item["axes"]["x"]["hpTunersAxis"] == "Shown, 0 to 500 rpm" and item["axes"]["x"]["hpTunersSites"] == [0, 500]
+    table["text"]["x"] = [0, 400]                                                        # HP Tuners shows something not on record
+    assert run()["hpTuners"] == g.DIFFERS
+    table["text"]["x"], fix["value_tolerance"] = [0, 500], 0
+    assert run()["compared"] == "1 of 6 values differ"
+
+
 def whole_run():
     """Definitions, reference, trouble codes and coverage through to the written files."""
     def fill(im):
@@ -187,20 +207,22 @@ def whole_run():
 
 # --- private files ---------------------------------------------------------------
 
-MOVED = ("hpt_12541_open_loop_ivt_gain_clo_alcohol", "hpt_33724_idle_speed_control_reserve_ac_adder_p_n",
-         "hpt_12767_burst_knock_retard_mult_vs_iat")                                        # 0.3 read these from the wrong place
+BASELINE = LOCAL / "extracted-r4"                                                       # what tool 0.4.0 wrote for the ten files
+REJECTED = (213, 221, 226, 2480, 3131, 6974, 7040, 8052, 8053, 20211, 26461)            # the code contradicts the name Round 5 gives
+OTHER_AXES = {"6801", "12063", "12429", "12440", "12587", "12620", "12622", "12624", "12625", "12628", "12662", "12668", "12718", "12741", "12744", "14019",
+              "17091", "17093", "26410", "26411", "26412", "26419", "26463", "32950", "32951", "33207", "33906"}
 
 
 class Private:
     def __init__(self):
         read = lambda name: json.loads((LOCAL / name).read_text(encoding="utf-8"))
-        self.defs, self.ref = read("definitions-r4.json"), read("hpt-reference-r4.json")
+        self.defs, self.ref = read("definitions-r5.json"), read("hpt-reference-r5.json")
         self.flashes = [g.Flash(pathlib.Path(p).read_bytes()) for p in sorted(glob.glob(str(LOCAL / "source" / "bin" / "*.bin")))]
         self.items = {f.sha: {i["id"]: i for i in g.run(f, self.defs, self.ref)} for f in self.flashes}
 
 
 def all_files_extract(p):
-    assert len(p.flashes) == 10 and {len(i) for i in p.items.values()} == {904}
+    assert len(p.flashes) == 10 and {len(i) for i in p.items.values()} == {1065}
 
 
 def captures_agree(p):
@@ -208,7 +230,7 @@ def captures_agree(p):
     for sha in p.ref["files"]:
         count = collections.Counter(i["hpTuners"] for i in p.items[sha].values())
         assert [k for k, i in p.items[sha].items() if i["hpTuners"] == g.DIFFERS] == ["rpm_limit_hysteresis"]
-        assert (count[g.CONFIRMED] + count[g.CORRECTED], count[g.SHARED], count[g.BY_CODE], count[g.AGREES]) == (365, 225, 210, 74)
+        assert (count[g.CONFIRMED] + count[g.CORRECTED], count[g.SHARED], count[g.BY_CODE], count[g.AGREES]) == (377, 225, 372, 60)
 
 
 def uncaptured_files_claim_no_proof(p):
@@ -217,6 +239,8 @@ def uncaptured_files_claim_no_proof(p):
         items = p.items[sha].values()
         assert {i["id"] for i in items if i["hpTuners"] in (g.UNPROVEN, g.BY_CODE_UNREAD)} == weak
         assert not any(i["hpTuners"] == g.UNREAD for i in items)
+    confidence = {d["id"]: d["confidence"] for d in p.defs["parameters"]}
+    assert not [k for k, f in p.ref["parameters"].items() if f.get("identity") == "weak" and confidence.get(k) == "high"]
 
 
 def trouble_codes_agree(p):
@@ -227,14 +251,43 @@ def trouble_codes_agree(p):
 
 def coverage_is_complete(p):
     rows = p.ref["coverage"]
-    assert len(rows) == 1143 and sum(not r["extractedAs"] for r in rows) == 262
+    assert len(rows) == 1143 and sum(not r["extractedAs"] for r in rows) == 102
+    assert sum(r["state"].startswith("HP Tuners operating system patch") for r in rows) == 3
+    assert {r["id"] for r in rows if r["state"] == "the code contradicts the Round 5 place"} == set(REJECTED)
+    listed = {str(r["id"]) for r in rows if r["extractedAs"]}
+    for items in p.items.values():                                                       # what HP Tuners does not have is kept out of its coverage
+        only = [i for i in items.values() if not i["hptId"]]
+        assert len(only) == 31 and not {i["id"] for i in only} & {k for r in rows for k in r["extractedAs"].split(", ")}
+        assert {h for i in items.values() for h in i["hptId"].split(", ") if h} == listed
     assert sum(r["tuned"] == "yes" for r in rows) == 85 and all(r["extractedAs"] for r in rows if r["tuned"] == "yes")
 
 
 def inferred_axes_are_marked(p):
     items = next(iter(p.items.values())).values()
     count = collections.Counter(a["basis"] for i in items for a in i["axes"].values())
-    assert count["generated by firmware code"] == 42 and count[g.EVEN] == 71 and count["index, inferred"] == 12
+    assert count["generated by firmware code"] == 173 and count[g.EVEN] == 7 and count["index, inferred"] == 14
+
+
+def axes_of_the_firmware(p):
+    """The settings where HP Tuners shows other axes than the code uses, with the sites the code uses."""
+    for items in p.items.values():
+        by = {i["hptId"]: i["axes"] for i in items.values()}
+        assert {h for h, axes in by.items() if any("hpTunersAxis" in a for a in axes.values())} == OTHER_AXES
+        ends = lambda h, r: (by[h][r]["values"][0], by[h][r]["values"][-1])
+        assert ends("12620", "y") == ends("12625", "y") == ends("12628", "x") == ends("12624", "x") == (-40, 152)
+        assert by["32950"]["y"]["values"] == by["32951"]["y"]["values"] and by["32950"]["y"]["values"][:3] == [0, 600, 800] and ends("32950", "y") == (0, 6000)
+        assert ends("26410", "x") == (-7, 140) and ends("26410", "y") == (1000, 5500)        # HP Tuners has these two the other way round
+        assert by["12652"]["x"]["values"] == [512 * n for n in range(17)]                    # HP Tuners shows 7170 and 7684
+        assert all(len(set(row)) == 1 for row in items["hpt_33906_injector_soi_ect_offset_mult"]["values"][0])
+
+
+def firmware_scales_are_kept(p):
+    for items in p.items.values():
+        by = {i["hptId"]: i for i in items.values()}
+        for h in ("12360", "33493"):                                                         # 1/32768 in the code, 1/32767 in HP Tuners
+            for stored, shown in zip(by[h]["stored"][0], by[h]["values"][0]):
+                assert all(abs(b - a * 100 / 32768) < 1e-5 for a, b in zip(stored, shown))
+        assert max(v for r in by["12360"]["values"][0] for v in r) == 100
 
 
 def values_are_plausible(p):
@@ -246,31 +299,38 @@ def values_are_plausible(p):
 
 
 def baseline_is_kept(p):
-    """Same stored data, values and trouble codes as tool 0.3.1 gave in all ten files, from its saved output."""
-    saved = sorted((LOCAL / "work" / "r4" / "baseline-0.3.1").glob("*/extraction.json"))
+    """Same 904 settings, stored data, values and trouble codes as tool 0.4.0 gave in all ten files, from its saved output."""
+    flat = lambda v: [x for layer in v for row in layer for x in row]
+    saved = sorted(BASELINE.glob("*/extraction.json"))
     assert len(saved) == 10
     for path in saved:
         base = json.loads(path.read_text(encoding="utf-8"))
         now = p.items[base["snapshot"]["sourceSha256"]]
-        assert len(base["calibrations"]) == 536
+        assert base["snapshot"]["toolVersion"] == "0.4.0" and len(base["calibrations"]) == 904
         for was in base["calibrations"]:
+            if was["id"] == "fw_dod_torque_margin_nm":                                       # now known as HP Tuners 2851
+                i = next(i for i in now.values() if i["hptId"] == "2851")
+                assert (i["stored"], i["dataAddress"]) == (was["stored"], was["dataAddress"])
+                continue
             i = now[was["id"]]
-            assert (i["name"], i["unit"], i["size"]) == (was["name"], was["unit"], was["size"]) or was["id"] == "vehicle_speed_limiter_reverse"
-            assert i.get("codes") == was.get("codes")
-            if was["id"] not in MOVED:
-                assert (i["stored"], i["values"], i["dataAddress"]) == (was["stored"], was["values"], was["dataAddress"]), was["id"]
+            assert flat(i["stored"]) == flat(was["stored"]) and (i["dataAddress"], i["unit"], i.get("codes")) == (was["dataAddress"], was["unit"], was.get("codes"))
+            if was["id"] != "hpt_33493_turbo_max_ve":                                        # its scale is corrected to the one in the code
+                assert flat(i["values"]) == flat(was["values"]), was["id"]
+            for r, a in was["axes"].items():                                                 # HP Tuners misprints up to 18 rpm; otherwise its sites are rounded
+                if i["hptId"] not in OTHER_AXES:
+                    assert all(x == y or abs(x - y) <= (18 if a["unit"] == "rpm" else 0.5) for x, y in zip(i["axes"][r]["values"], a["values"])), was["id"]
 
 
 SYNTHETIC = [address_translation, numeric_conversion, display_units, dimensions_and_axis_order, headers, trouble_codes_decode,
-             axis_basis, comparison_finds_differences, whole_run]
+             axis_basis, comparison_finds_differences, firmware_axes_and_display_axes, whole_run]
 PRIVATE = [all_files_extract, captures_agree, uncaptured_files_claim_no_proof, trouble_codes_agree, coverage_is_complete, inferred_axes_are_marked,
-           values_are_plausible, baseline_is_kept]
+           axes_of_the_firmware, firmware_scales_are_kept, values_are_plausible, baseline_is_kept]
 
 
 def main():
     failed = 0
     jobs = [(t, ()) for t in SYNTHETIC]
-    if (LOCAL / "definitions-r4.json").is_file():
+    if (LOCAL / "definitions-r5.json").is_file():
         try:
             p = Private()
         except g.Refusal as e:
