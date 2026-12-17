@@ -397,35 +397,37 @@ ECU engineering is the priority following AiM XRK closeout.
     REPORT.md §55.4. The 31 deferred C2–C5 strictness rows stay XFAIL.
   - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
 - **GM E92** calibration extraction is **active** (started 2026-12-16, owner;
-  not yet accepted). `tools/gm_e92_extract.py` 0.2.0 writes 114 calibrations
+  not yet accepted). `tools/gm_e92_extract.py` 0.3.0 writes 536 calibrations
   from a full E92 flash file (operating system 12678648 only) as a report,
-  CSV and JSON. 109 definitions come from Antigravity's Round 2 package, whose
-  file is kept unchanged; five tables were added from the HP Tuners comparison.
+  CSV and JSON, with all 1,133 trouble codes and a list of all 1,143 HP Tuners
+  parameters. 422 definitions are new from Antigravity's Round 3 package, whose
+  files are kept unchanged.
   - Definitions, flash files, `.hpt` files, reports and the HP Tuners reference
-    (tables copied from VCM Editor, and the corrections they support) stay in
-    git-ignored `local/gm-e92/`. The tool needs the definitions file.
-  - **Checked** on the factory 2017 Corvette LT1 manual file against its `.hpt`
-    in VCM Editor: 86 of 114 items confirmed, 41 of them after a correction to
-    a name, axis, scale or size. The report keeps firmware confidence and the
-    HP Tuners result apart and labels 25 items as firmware only.
-  - **Round 1 items:** all 39 keep the values, addresses and axes accepted in
-    0.1.1. Round 2 took in most of the earlier corrections; four definitions
-    still had wrong axes or labels, and the corrected ones stay in use.
-  - **Checked on seven files** (stock and tuned LT1 manual, LT1 automatic and
-    LT4 automatic, and stock LT4 manual): the same 86 items agree in each. The
-    LT4 files showed that the intake air sensor curve at 0x07A708 is the second
-    sensor (14102), not the first.
-  - **Reference dataset:** all 1,143 parameters VCM Editor shows were captured
-    from those seven files and shared as `GM-E92-Reference-R3` in the Drive
-    reviews folder: 93 extracted and confirmed, one partly extracted, one
-    unconfirmed, 1,048 missing.
-  - **Open:** the 25 firmware-only items (high pressure rail targets, ramps and
+    stay in git-ignored `local/gm-e92/`. The tool needs the definitions file.
+  - **Checked** on seven files (stock and tuned LT1 manual, LT1 automatic and
+    LT4 automatic, and stock LT4 manual) against the HP Tuners reference
+    dataset: 506 of 536 items agree in every value in each file. 210 of these
+    hold the same data as another setting, so which is which rests on the
+    firmware. Of the other 30, 24 are firmware only, five agree without proof
+    and one is known not to be the HP Tuners setting.
+  - **HP Tuners parameters:** 514 of 1,143 confirmed, four not proven, 625 not
+    extracted. All 85 parameters changed in the three tuned files are
+    extracted, and every change matches HP Tuners.
+  - **Round 3 corrections:** one wrong address, three wrong scales or sizes,
+    five wrong axis scales and 125 unsupported axis addresses. 96 of those axes
+    now use the sites HP Tuners shows. The firmware evidence itself was not
+    traced again. The corrections are kept in `local/gm-e92/round3-corrections/`
+    for Round 4.
+  - **Round 2 items:** no stored value, address or axis changed. The gear torque
+    table now has 13 values and is confirmed as HP Tuners 32952.
+  - **Tests:** `tests/run_gm_e92_tests.py`; the part that needs private files
+    reports NOT RUN without them.
+  - **Open:** the 625 parameters not extracted; the 24
+    firmware-only items (high pressure rail targets, ramps and
     sensor, stoichiometric curve and clamps, knock noise tables, zero pedal
-    curve, two spark tables, and nine Round 1 items); the MAF 2 flag; the 4WD
+    curve, two spark tables, and eight Round 1 items); the MAF 2 flag; the 4WD
     low speed limit; the meaning of the 200 rpm value at 0x07AD6E. The other
     three files extract but were not compared with their `.hpt` files.
-  - **Tests:** the tool has no automated tests of its own. It was checked by
-    running all ten flash files and by the HP Tuners comparison.
   - **Intermittent Garage test failures:** in a full `pytest` run on 2026-12-16
     three tests in the git-ignored Garage copy
     (`vendor/garage-snapshot/render/test_palette.py`) failed:
