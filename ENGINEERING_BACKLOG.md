@@ -396,8 +396,9 @@ ECU engineering is the priority following AiM XRK closeout.
   - **Retained limitations (not open for engineering):** listed in
     REPORT.md §55.4. The 31 deferred C2–C5 strictness rows stay XFAIL.
   - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
-- **GM E92** calibration extraction is **active** (started 2026-12-16, owner;
-  not yet accepted). `tools/gm_e92_extract.py` 0.5.0 writes 1,065 calibrations
+- **GM E92** calibration extraction is **active** (started 2026-12-16, owner).
+  Round 6A (work group A) is **accepted** (2026-12-17, owner, after ACCEPT from
+  Grok and Antigravity; REPORT.md §56). Work groups B and C are open. `tools/gm_e92_extract.py` 0.5.4 writes 1,065 calibrations
   from a full E92 flash file (operating system 12678648 only) as a report,
   CSV and JSON, with all 1,133 trouble codes and a list of all 1,143 HP Tuners
   parameters. 162 definitions are new from Antigravity's Round 5 package, whose
@@ -408,8 +409,8 @@ ECU engineering is the priority following AiM XRK closeout.
     LT4 automatic, and stock LT4 manual) against the HP Tuners reference
     dataset. Of the 1,065 items, 602 are confirmed; 225 of these hold the same
     data as another setting, so which is which rests on the firmware. Another
-    372 agree but are identified only by firmware code, 60 agree without proof,
-    30 are firmware only and one is known not to be the HP Tuners setting.
+    372 agree but are identified only by firmware code, 59 agree without proof
+    and 32 are firmware only.
   - **HP Tuners parameters:** of 1,143, 610 are confirmed, 372 identified by
     firmware code, 59 not proven and 102 not extracted, 3 of them operating
     system patches. All 85 parameters changed in the three tuned files are
@@ -426,17 +427,76 @@ ECU engineering is the priority following AiM XRK closeout.
     uses and name those of HP Tuners.
   - **Scale corrected:** 33493 uses 1/32768 as in the code, not 1/32767. No
     other value of 0.4.0 changed.
-  - **Tests:** `tests/run_gm_e92_tests.py`, with the 0.4.0 output as baseline;
-    the part that needs private files reports NOT RUN without them.
+  - **Round 6A checks (0.5.1):** the tool now refuses or reports as not
+    compared what 0.5.0 could pass over: missing or ill-fitting axes, lost
+    layers, other units, header shifts, addresses outside the file, results
+    without HP Tuners data, and VINs in lower case or in messages. No stored
+    value, scaled value, size or address changed in the ten files. The findings
+    of Round 6 about addresses, names, scales and axes are not worked in yet.
+  - **Corrections after review (0.5.2):** the output files change together or
+    not at all; a confirmation taken over from another file is compared again
+    with that file's HP Tuners data; every part of a comparison is named.
+  - **Confirmation policy (owner, 2026-12-17; 0.5.3 and 0.5.4, accepted):** 460 of the 602 settings are confirmed without
+    limitation and 142 "confirmed with limitations" (459 and 151 of the 610 HP
+    Tuners IDs). A
+    setting is limited if an axis was copied from HP Tuners, is shown
+    differently by it, has no names or no stated origin, or lies at a place
+    found only through HP Tuners, or if HP Tuners leaves out a unit or axis that
+    the owner let stand, or if the definitions mark the use of an axis read
+    from the file as not traced (0.5.4). Captions and units of ratios, enumerations and
+    cylinder numbers are only named. Places found through HP Tuners stay limited
+    until the firmware's use of them is traced. Where sites come from
+    (`source`) and whether their use was traced (`trace`) are told apart.
+  - **Retained limits of the tool:** a VIN joined to letters of the same case
+    or split by spaces is not recognised; axle torque converts to lb·ft like
+    any torque; a tool killed while it swaps files leaves them in a folder
+    `.unfinished-*`, which the next run names.
+  - **Tests:** `tests/run_gm_e92_tests.py`, with the 0.4.0 to 0.5.3
+    outputs as baselines and every exception listed; the part that needs
+    private files reports NOT RUN without them.
   - **Open:** the 102 parameters not extracted; the 59 not proven, among them
     the order of 2811 to 2815 and a possible mix-up of 12440 and 12447; the
     scales of 33471, 33482, 17567 and 19532, where the code and HP Tuners
     differ; ten index axes (13431 to 13439 and 18160) of unknown meaning; seven
-    axes of new tables that were not traced; the 30 firmware-only items,
+    axes of new tables that were not traced; the 32 firmware-only items,
     including the meaning of 0x07423C and 0x074240; the MAF 2 flag; the meaning
     of the 200 rpm value at 0x07AD6E. The other three files extract but were not
     compared with their `.hpt` files. The corrections and open questions for
     Round 6 are in `local/gm-e92/round5-corrections/`.
+  - **Firmware research, axes marked as untraced (not started):** the Round 3
+    definitions read eight stored axes from the file but mark their use by the
+    code as not traced: 6970 y and 6975 x (both at 0x045330), 12361 y
+    (0x093744), 12541 x (0x083228), 17062 y (0x08763C), 19532 y (0x068254),
+    33491 x (0x06E120) and 33740 x (0x066590). Their settings stay "confirmed
+    with limitations" until the lookup that uses each axis is traced in the
+    code; then the definition can say so and the limitation goes. Not part of
+    Round 6A.
+  - **Round 6 work group B, calibration and firmware research corrections (not
+    started; needs owner authorization):** identities (36 raised, 7 given up,
+    14 of the 36 at another address, 190 moved); 11 found settings; 18 axes and
+    the scales of 33471, 33482, 17567, 19532 and 12580; texts of 2452, 9015,
+    the 23 general evidence texts and the kind of evidence for the 372;
+    firmware-only items (two coolant temperatures, the speed addition, the MAF
+    2 flag); marks for swapped axes and other sites. Accepted when the classes
+    are those the Round 6 rebuttal projects, all seven files agree with HP
+    Tuners apart from the named scales, and every changed identity names an
+    instruction. Owner decisions 3 (the unit of 19532) and 4 (the four coolant
+    curves that lose their names) of the rebuttal are still open.
+  - **Round 6 work group C, unresolved research (not started):** 95 missing
+    settings; 16 unproven names (for 9653, a file where 0x075150 and 0x075158
+    differ); the order of 190 and 191; which copy of 246 HP Tuners reads; the
+    low range of 9015 (needs a transfer-case truck file); the unit of 19532 (the
+    source of the driver demand input). The rebuttal and its evidence are in
+    `local/gm-e92/rebuttal-r6/`.
+  - **Round 6A limitations accepted by the reviewers:** a unit check compares
+    quantities, not meaning (axle torque converts to lb·ft like any torque);
+    VINs joined to letters of the same case or split by spaces are not
+    recognised; the four driver demand tables are named by the flag in the
+    file, which replaces a corrected name. 46 settings confirmed without
+    limitation have stored axes with no trace flag recorded; only an explicit
+    "not traced" limits.
+  - **Review archive:** the earlier Grok review of 0.5.2 was never supplied, as
+    a package or a transcript, so it is not archived.
   - **Intermittent Garage test failures:** in a full `pytest` run on 2026-12-16
     three tests in the git-ignored Garage copy
     (`vendor/garage-snapshot/render/test_palette.py`) failed:

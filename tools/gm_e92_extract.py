@@ -9,14 +9,20 @@ trouble-codes.csv and coverage.csv when the supplied files support them.
 The table addresses and scaling come from a definitions file made by reverse
 engineering one operating system (--definitions). An optional reference file
 (--reference) holds tables copied out of HP Tuners VCM Editor for one or
-more calibrations, with the corrections they support. The two kinds of support are
-reported separately: "firmware" is how sure the reverse engineering is,
-"hpTuners" is the result of comparing every value and axis site. Where HP Tuners
-shows other axis sites than the firmware uses, the output holds those of the
-firmware and names the others. Both files are private and stay under local/.
+more calibrations, with the corrections they support. Three things are reported
+separately: "firmware" is how sure address, type and scaling are, "identifiedBy" is
+what the name rests on, "hpTuners" is the result of comparing every value and axis
+site of this very file. An axis, value or unit that cannot be compared is never
+counted as agreement, except for the settings in APPROVED. A setting with a part that
+has no independent check is "confirmed with limitations"; QUALIFIES says which findings
+do that. "comparison" names every part that was compared, copied from HP Tuners or not
+verified, and whether the evidence is direct or inherited from another file with the
+same data. Where HP Tuners shows other axis
+sites than the firmware uses, the output holds those of the firmware and names the
+others. Both files are private and stay under local/.
 
-VINs are removed from everything written. Nothing here writes a calibration or
-talks to an ECU.
+VINs are removed from everything written. The output files are replaced together or
+not at all. Nothing here writes a calibration or talks to an ECU.
 """
 import argparse
 import collections
@@ -25,33 +31,82 @@ import hashlib
 import html
 import itertools
 import json
+import math
+import os
 import pathlib
 import re
+import shutil
 import struct
 import sys
+import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "local" / "gm-e92"
-VERSION = "0.5.0"
-GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out 16 empty bytes below 0x040000
+VERSION = "0.5.4"
+GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out the 16 empty bytes at 0x00FFF0
+IDENTITY = (0x010000, 0x040000)          # can hold the identity of the ECU: never read
 SEGMENTS = ((2, "System", 0x040000, 0x043000), (3, "Diagnostics", 0x043000, 0x048000), (4, "Fuel system", 0x048000, 0x04A000),
             (5, "Engine operation", 0x04A000, 0x060000), (6, "Engine calibration", 0x060000, 0x0C0000))
 TYPES = {"uint8": "B", "int8": "b", "uint16": "H", "int16": "h", "uint32": "I", "int32": "i", "float32": "f"}
 HEADERS = {"none": "", "u16_len": "H", "u16_nx_ny": "HH", "u8_nx_ny_shift": "BBB", "stacked_u16_len_per_row": "H"}
-VIN = re.compile(r"(?<![A-Z0-9])(?=[A-Z]*\d)[A-HJ-NPR-Z0-9]{17}(?![A-Z0-9])")
+# 17 characters of a VIN, but not the digits of a decimal. Capitals are found next to small letters (tune<VIN>.bin) and the other way
+# round; there it needs a letter, or the digits inside a hash would count. The last pattern ignores the case.
+VIN = [re.compile(r"(?<![%s0-9])(?!(?<=\d\.)(?:\d{17}|\d{16}[eE][+-]?\d))(?=[%s]*\d)(?=\d*[%s])[%s0-9]{17}(?![%s0-9])" % (a, a, a, b, a))
+       for a, b in (("A-Z", "A-HJ-NPR-Z"), ("a-z", "a-hj-npr-z"))]
+VIN.append(re.compile(r"(?<![A-Z0-9])(?!(?<=\d\.)(?:\d{17}|\d{16}E[+-]?\d))(?=[A-Z]*\d)[A-HJ-NPR-Z0-9]{17}(?![A-Z0-9])", re.IGNORECASE))
 UNITS = {"degC": "°C", "deg": "°", "deg BTDC": "° BTDC", "RPM": "rpm", "Nm": "N·m", "EQ Ratio": "EQ ratio",
          "bool": "", "multiplier": "", "enum_bitfield": "", "choice": "", "label": ""}
-# HP Tuners display unit -> (factor, offset) to the unit used here.
-TO_OURS = {"°F": (1 / 1.8, -32 / 1.8), "lb·ft": (1.3558179483, 0), "lb/h": (453.59237 / 3600, 0), "g": (1000, 0),
-           "mph": (1.609344, 0), "lb·ft/s": (1.3558179483, 0), "gal": (3.785411784, 0), "mi⁻¹": (1 / 1.609344, 0)}
-CONFIRMED, CORRECTED = "confirmed", "confirmed after correction"
+# unit -> (quantity, factor, offset) to the first unit of that quantity; only units of the same quantity are converted
+QUANTITY = {"°C": ("temperature", 1, 0), "°F": ("temperature", 1 / 1.8, -32 / 1.8), "N·m": ("torque", 1, 0), "N·m at the axle": ("torque", 1, 0),
+            "lb·ft": ("torque", 1.3558179483, 0), "N·m/s": ("torque rate", 1, 0), "lb·ft/s": ("torque rate", 1.3558179483, 0),
+            "g/s": ("mass flow", 1, 0), "lb/h": ("mass flow", 453.59237 / 3600, 0), "mg": ("mass", 1, 0), "mg/cyl": ("mass", 1, 0), "g": ("mass", 1000, 0),
+            "km/h": ("speed", 1, 0), "mph": ("speed", 1.609344, 0), "L": ("volume", 1, 0), "gal": ("volume", 3.785411784, 0),
+            "rev/km": ("turns per distance", 1, 0), "mi⁻¹": ("turns per distance", 1 / 1.609344, 0), "°": ("angle", 1, 0), "° BTDC": ("angle", 1, 0)}
+# ratios, enumerations and numbers of cylinders, for which HP Tuners shows no unit. Not "threshold", "EQ/step" or "counts" (owner, 2026-12-17)
+PLAIN = {"", "AFR", "EQ", "EQ ratio", "MAP/Baro ratio", "cylinders", "enum"}
+CONFIRMED, CORRECTED, LIMITED = "confirmed", "confirmed after correction", "confirmed with limitations"
 AGREES, DIFFERS, ABSENT = "agrees, not proven", "different from HP Tuners", "firmware only, not found in HP Tuners"
+INCOMPLETE, NOT_COMPARED, GAPPED = "comparison incomplete, not confirmed", "not compared with HP Tuners", "not compared: "
 SHARED = "confirmed, same data as another setting"
-IDENTICAL, UNREAD = "identical to confirmed stock data", "confirmed on the stock file, not compared here"
+IDENTICAL, IDENTICAL_LIMITED = "identical to confirmed stock data", "identical to stock data confirmed with limitations"
 UNPROVEN = "not proven, not compared here"
 BY_CODE, BY_CODE_UNREAD = "agrees, identified by firmware code", "identified by firmware code, not compared here"
+ELSEWHERE = {"weak": "this data agrees with HP Tuners on another file, but is not proven", "firmware": "this data agrees with HP Tuners on another file, but the values alone do not identify it"}
+IDENTITIES = {None: CONFIRMED, "shared": SHARED, "weak": AGREES, "firmware": BY_CODE}
+CONFIDENCE = ("high", "medium-high", "medium", "low", "not examined")
+# The owner's exceptions of 2026-12-17, and no others: setting -> part that HP Tuners may leave out -> units it may have.
+# The reference file cannot add to this list.
+DEMAND = {"values unit": ("N·m", "N·m at the axle"), "x unit": ("km/h", "rpm")}
+APPROVED = {"airflow_vve_coeff0_primary": {"z sites": ()}, "knock_percyl_sensitivity_thresh": {"z sites": (), "y sites": (), "x sites": (), "values unit": ("threshold",)},
+            "fuel_pe_ramp_out_rate": {"values unit": ("EQ/step",)}, "hpt_14100_iat_sensor_curve": {"x unit": ("counts",)},
+            "sensor_iat_thermistor": {"x unit": ("Ohm",)}, "driver_demand_torque_mode_a": DEMAND, "driver_demand_torque_mode_b": DEMAND,
+            "driver_demand_torque_mode_c": DEMAND, "driver_demand_torque_mode_d": DEMAND}
+# what can be said of one part of a comparison
+SAME, OTHER, MISSING, UNSHOWN = "agrees", "differs", "not compared", "not shown by HP Tuners"
+COPIED, UNSTATED = "copied from HP Tuners, no independent check", "sites of unstated origin, no independent check"
+DISPLAY, UNNAMED = "HP Tuners shows another axis than the firmware uses", "not all sites are named by HP Tuners"
+CAPTION, PLAIN_UNIT = "HP Tuners shows a caption where the setting has no axis", "no dimension, and HP Tuners shows no unit"
+LOCATED, TOLERANCE = "agrees, but the place was found through HP Tuners and its use by the firmware is not traced", "compared with a tolerance"
+UNTRACED = "agrees, read from the file, but the definitions mark its use by the firmware code as untraced"
+# The owner's policy of 2026-12-17, with the decision of the same day on axes whose use is marked as untraced. A confirmed setting with a part that QUALIFIES is confirmed with limitations; what only DESCRIBES a part changes
+# nothing. Any other finding leaves the setting unconfirmed, so a kind of finding no one has classified can not count as a confirmation.
+QUALIFIES, DESCRIBES = (UNSHOWN, COPIED, UNSTATED, LOCATED, UNTRACED, DISPLAY, UNNAMED), (SAME, TOLERANCE, CAPTION, PLAIN_UNIT)
+FIX_KEYS = {"name", "category", "units", "dimensions", "scaling_formula", "cpu_address", "scale", "offset", "data_type", "by_flag", "axes", "xname", "yname",
+            "hpt", "hpt_name", "hpt_value", "hpt_unit", "hpt_text", "tolerance", "axis_tolerance", "value_tolerance", "rows", "display", "identity",
+            "support", "limit", "correction", "history"}
+AXIS_KEYS = {"name", "units", "kind", "length", "cpu_address", "header_bytes", "data_type", "scale", "offset", "file_offset", "ghidra_axis_verified", "basis",
+             "source", "min", "max", "labels", "by_flag"}
+SETTING_KEYS = {"id", "name", "category", "cpu_address", "header_format", "data_type", "dimensions", "scaling_formula", "scale", "offset", "units", "axes",
+                "evidence", "confidence", "limitations", "defined_in", "header_shift", "row_stride_bytes", "by_flag"} | {       # used here; the others are notes
+                "data_cpu_address", "byte_order", "verification_tier", "file_offset", "storage_order", "hpt_ids", "hpt_id", "source_round", "data_file_offset",
+                "verified_7_binaries", "code_references", "parent_3d_base_cpu", "parent_3d_layer_index", "is_reciprocal", "choices", "derived_display", "legacy_r2_id",
+                "dtc_code_table_cpu_address", "dtc_code_table_file_offset", "dtc_slot0_sentinel_cpu_address", "dtc_code_slot0_cpu_address", "dtc_ftb_table_cpu_address"}
+SOURCES = (None, "firmware", "HP Tuners", "found by its values", "not stated")
+TRACE = {True: "traced in the firmware code", False: "not traced in the firmware code", None: "no trace recorded"}
+COVERED = ("id", "name", "category", "kind", "size", "unit", "extractedAs", "identifiedBy", "varies", "tuned")
+FILES = ("calibrations.csv", "tables.csv", "axes.csv", "trouble-codes.csv", "coverage.csv", "extraction.json", "report.html")
 # where the sites of an axis come from; the definitions file may name another basis
-READ, SHOWN, EVEN, FIXED = "read from the file", "as shown in HP Tuners", "even grid, inferred", "fixed labels"
+READ, MADE, SHOWN, EVEN, FIXED = "read from the file", "generated by firmware code", "as shown in HP Tuners", "even grid, inferred", "fixed labels"
 MODES = ("No Error Reported", "MIL on First Error", "MIL on Second Error", "No MIL Light")
 
 
@@ -76,12 +131,59 @@ class Flash:
         return address - 0x10 if len(self.data) == GAP and address >= 0x10000 else address
 
     def read(self, address, fmt):
-        at = self.offset(address)
-        return struct.unpack(">" + fmt, self.data[at:at + struct.calcsize(">" + fmt)])
+        at, size = self.offset(address), struct.calcsize(">" + fmt)
+        if address < 0 or at + size > len(self.data):
+            raise Refusal("0x%06X is outside the file" % address)
+        if len(self.data) == GAP and address < 0x10000 < address + size + 0x10:
+            raise Refusal("0x%06X: the 16 bytes before 0x010000 are not in this file" % address)
+        if address < IDENTITY[1] and address + size > IDENTITY[0]:
+            raise Refusal("0x%06X lies in the area that can hold the identity of the ECU" % address)
+        return struct.unpack(">" + fmt, self.data[at:at + size])
+
+
+def finite(v, what):
+    """NaN and infinity are no data on either side."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise Refusal("%s: %s is not a finite number" % (what, v))
+    return v
+
+
+def known(d, keys, what):
+    """A misspelled entry would be passed over without a word."""
+    if not isinstance(d, dict) or d.keys() - keys:
+        raise Refusal("%s: unknown entries: %s" % (what, ", ".join(sorted(map(str, d.keys() - keys))) if isinstance(d, dict) else "not a group of entries"))
+
+
+def field(d, key, kinds, what):
+    if isinstance(d.get(key), bool) or not isinstance(d.get(key), kinds):
+        raise Refusal("%s: %s is missing or of the wrong kind" % (what, key))
+    return d[key]
+
+
+def address(d, what):
+    at = field(d, "cpu_address", str, what)
+    if not re.fullmatch(r"0x[0-9A-Fa-f]{1,8}", at):
+        raise Refusal("%s: %s is not an address" % (what, at))
+    return int(at, 16)
+
+
+def stored_as(d, what):
+    if field(d, "data_type", str, what) not in TYPES:
+        raise Refusal("%s: %s is not a known type" % (what, d["data_type"]))
+    return TYPES[d["data_type"]]
 
 
 def number(v):
     return "%.7g" % v if isinstance(v, float) else str(v)
+
+
+def number_of(v):
+    """A site HP Tuners shows, as a number where it is one."""
+    try:
+        v = float(v)
+    except ValueError:
+        return v
+    return finite(v, "HP Tuners")
 
 
 def tidy(v):
@@ -97,28 +199,58 @@ def trouble_code(word):
 def by_flag(flash, d):
     """Some names and units depend on a flag stored in the same file."""
     if "by_flag" in d:
-        d = {**d, **d["by_flag"]["when"][str(flash.read(int(d["by_flag"]["cpu_address"], 16), "B")[0])]}
+        rule, what = d["by_flag"], "%s, by_flag" % d.get("name", "a definition")
+        known(rule, {"cpu_address", "when"}, what)
+        when, flag = field(rule, "when", dict, what), str(flash.read(address(rule, what), "B")[0])
+        if flag not in when:
+            raise Refusal("%s: the definition does not know flag value %s" % (what, flag))
+        known(when[flag], {"name", "units"}, what)
+        d = {**d, **when[flag]}
     return d
 
 
 def axis(flash, d):
     d = by_flag(flash, d)
-    out = {"name": d["name"], "unit": UNITS.get(d["units"], d["units"]), "source": d.get("source", "firmware")}
-    out["basis"] = d.get("basis") or (READ if d["kind"] in ("memory", "dtc_code_table_u16") else SHOWN if out["source"] == "HP Tuners" else
-                                      EVEN if d["kind"] == "uniform" else FIXED)
-    if d["kind"] == "uniform":
-        step = (d["max"] - d["min"]) / (d["length"] - 1)
-        out["values"] = [round(d["min"] + i * step, 6) for i in range(d["length"])]
-    elif d["kind"] == "explicit_labels":
-        out["values"] = d["labels"]
-    elif d["kind"] == "dtc_code_table_u16":
-        out.update(address=d["cpu_address"], values=[trouble_code(w) for w in flash.read(int(d["cpu_address"], 16), "%dH" % d["length"])])
+    name, kind = field(d, "name", str, "an axis"), field(d, "kind", str, "an axis")
+    known(d, AXIS_KEYS, name + " axis")
+    if kind not in ("memory", "dtc_code_table_u16", "uniform", "explicit_labels"):
+        raise Refusal("%s axis: %s is not a known kind" % (name, kind))
+    if d.get("source") not in SOURCES:
+        raise Refusal("%s axis: %s is not a known source" % (name, d["source"]))
+    read = kind in ("memory", "dtc_code_table_u16")
+    if d.get("basis", "") is None or d.get("basis") and read != (d["basis"] == READ):
+        raise Refusal("%s axis: %s cannot rest on \"%s\"" % (name, kind, d["basis"]))
+    basis = d.get("basis") or (READ if read else SHOWN if d.get("source") == "HP Tuners" else EVEN if kind == "uniform" else FIXED)
+    out = {"name": name, "unit": UNITS.get(field(d, "units", str, name + " axis"), d["units"]),                  # labels and inferred grids are not in the firmware
+           "source": d.get("source") or ("not stated" if kind == "explicit_labels" or basis == EVEN else "firmware"), "basis": basis}
+    if kind == "explicit_labels":
+        out["values"] = field(d, "labels", list, name + " axis")
+        n = len(d["labels"])
     else:
-        at = int(d["cpu_address"], 16)
-        if d.get("header_bytes") and flash.read(at, "H")[0] != d["length"]:
-            raise Refusal("axis at %s does not have %d sites" % (d["cpu_address"], d["length"]))
-        raw = flash.read(at + d.get("header_bytes", 0), "%d%s" % (d["length"], TYPES[d["data_type"]]))
-        out.update(address=d["cpu_address"], values=[tidy(v * d.get("scale", 1) + d.get("offset", 0)) for v in raw])
+        n = field(d, "length", int, name + " axis")
+    if n < 1:
+        raise Refusal("%s axis without sites" % name)
+    if kind == "uniform":
+        low, high = (finite(field(d, k, (int, float), name + " axis"), name + " axis") for k in ("min", "max"))
+        out["values"] = [round(low + i * (high - low) / max(n - 1, 1), 6) for i in range(n)]             # one site: the first
+    elif kind == "dtc_code_table_u16":
+        out.update(address=d["cpu_address"], values=[trouble_code(w) for w in flash.read(address(d, name + " axis"), "%dH" % n)])
+        if len(set(out["values"])) != n:
+            raise Refusal("%s axis: a trouble code is there twice" % name)
+    elif kind == "memory":
+        if type(d.get("header_bytes", 0)) is not int or d.get("header_bytes", 0) not in (0, 2):
+            raise Refusal("%s axis: a header of %s bytes" % (name, d["header_bytes"]))
+        at, fmt = address(d, name + " axis"), stored_as(d, name + " axis")
+        if d.get("header_bytes") and flash.read(at, "H")[0] != n:
+            raise Refusal("axis at %s does not have %d sites" % (d["cpu_address"], n))
+        raw, scale, offset = flash.read(at + d.get("header_bytes", 0), "%d%s" % (n, fmt)), *(finite(d.get(k, v), name + " axis") for k, v in (("scale", 1), ("offset", 0)))
+        out.update(address=d["cpu_address"], scale=scale, offset=offset, values=[tidy(v * scale + offset) for v in raw])
+    if kind == "memory":
+        if d.get("ghidra_axis_verified") not in (True, False, None) or type(d.get("ghidra_axis_verified")) is int:
+            raise Refusal("%s axis: ghidra_axis_verified is neither true nor false" % name)
+        out["trace"] = TRACE[d.get("ghidra_axis_verified")]
+    for v in out["values"]:
+        number_of(v) if isinstance(v, str) else finite(v, name + " axis")                         # the text "nan" is no site either
     return out
 
 
@@ -137,11 +269,24 @@ def merged(d, fix):
 
 
 def extract(flash, d):
+    known(d, SETTING_KEYS, d["id"])
     d = by_flag(flash, d)
-    dims, at = d["dimensions"], int(d["cpu_address"], 16)
+    for k in ("name", "category", "units", "scaling_formula", "confidence", "evidence"):
+        field(d, k, str, d["id"])
+    dims, at, fmt = field(d, "dimensions", list, d["id"]), address(d, d["id"]), stored_as(d, d["id"])
+    scale, plus = finite(field(d, "scale", (int, float), d["id"]), d["id"]), finite(d.get("offset", 0), d["id"])
+    if len(dims) > 3 or not all(type(n) is int and n > 0 for n in dims):                          # true is no size
+        raise Refusal("%s: size %s" % (d["id"], dims))
     nz, ny, nx = ([1, 1, 1] + dims)[-3:]
-    head, row = HEADERS[d.get("header_format", "none")], "%d%s" % (nx, TYPES[d["data_type"]])
+    form = d.get("header_format") or "none"
+    if form not in HEADERS:
+        raise Refusal("%s: %s is not a known header" % (d["id"], form))
+    if form != "none" and len(dims) != (1 if form == "u16_len" else 2) or (form == "stacked_u16_len_per_row") != bool(d.get("row_stride_bytes")):
+        raise Refusal("%s: header %s does not fit size %s" % (d["id"], form, dims))
+    head, row = HEADERS[form], "%d%s" % (nx, fmt)
     if d.get("row_stride_bytes"):                                  # every row has its own length in front of it
+        if field(d, "row_stride_bytes", int, d["id"]) < struct.calcsize(">" + head + row):
+            raise Refusal("%s: rows of %d bytes overlap" % (d["id"], d["row_stride_bytes"]))
         raw = []
         for y in range(ny):
             n, *values = flash.read(at + y * d["row_stride_bytes"], head + row)
@@ -153,45 +298,85 @@ def extract(flash, d):
         got = flash.read(at, head)
         if list(got[:len(dims)]) != dims[::-1]:
             raise Refusal("%s: the file says size %s, the definition %s" % (d["id"], got, dims))
+        if form == "u8_nx_ny_shift" and (isinstance(d.get("header_shift"), bool) or got[2] != d.get("header_shift")):       # the firmware shifts every value by it
+            raise Refusal("%s: the file says shift %d, the definition %s" % (d["id"], got[2], d.get("header_shift", "none")))
         at += struct.calcsize(">" + head)
     if not d.get("row_stride_bytes"):
-        raw = flash.read(at, "%d%s" % (nz * ny * nx, TYPES[d["data_type"]]))
-    values = [tidy(v * d["scale"] + d.get("offset", 0)) for v in raw]
+        raw = flash.read(at, "%d%s" % (nz * ny * nx, fmt))
+    values = [tidy(finite(v * scale + plus, d["id"])) for v in raw]
     axes = {r: axis(flash, a) for r, a in d["axes"].items()}
     size = dict(x=nx, y=ny, z=nz)
-    axes = {r: a for r, a in axes.items() if len(a["values"]) == size[r]}       # an axis that does not fit the table is left out
+    for r, a in axes.items():
+        if len(a["values"]) != size.get(r):
+            raise Refusal("%s: %s axis with %d sites, size %s" % (d["id"], r, len(a["values"]), dims))
     fold = lambda v: [[list(v[(z * ny + y) * nx:(z * ny + y + 1) * nx]) for y in range(ny)] for z in range(nz)]
     return {"id": d["id"], "name": d["name"], "category": d["category"].replace("_", " "),
             "unit": UNITS.get(d["units"], d["units"]), "address": d["cpu_address"], "dataAddress": "0x%06X" % at,
-            "fileOffset": "0x%06X" % flash.offset(at), "definedIn": d.get("defined_in", ""), "storedType": d["data_type"], "scaling": d["scaling_formula"],
+            "fileOffset": "0x%06X" % flash.offset(at), "definedIn": d.get("defined_in", ""), "storedType": d["data_type"], "scaling": d["scaling_formula"], "scale": scale, "offset": plus,
             "size": " x ".join(map(str, dims)) or "1", "axes": axes,
             "stored": fold(raw), "values": fold(values), "firmware": d["confidence"],
             "firmwareEvidence": d["evidence"], "firmwareLimits": d.get("limitations", "")}
 
 
+def as_supplied(flash, d):
+    """An early definition before its corrections. It may not fit the file; that is a finding about it, not about this file."""
+    try:
+        return extract(flash, d)
+    except Refusal as e:
+        return {"name": d["name"], "refused": str(e)}
+
+
 def parse(text):
     """One table as VCM Editor copies it: unit, x sites, x unit / y site, values / y unit."""
-    if not isinstance(text, str):
-        return text
-    rows = [r.split("\t") for r in text.strip("\r\n").split("\r\n")]
-    unit, top = rows[0][0], rows[0][1:]
-    x_unit = top.pop() if len(top) > len(rows[1]) - 1 else ""
-    y_unit = rows.pop()[0] if len(rows[-1]) == 1 else ""
-    return {"unit": unit, "x": top, "xUnit": x_unit, "yUnit": y_unit, "y": [r[0] for r in rows[1:]],
-            "cells": [[float(v) if v else None for v in r[1:]] for r in rows[1:]]}      # empty: not shown by HP Tuners
+    if isinstance(text, str):
+        rows = [r.split("\t") for r in text.replace("\r\n", "\n").strip("\n").split("\n")]
+        unit, top = rows[0][0], rows[0][1:]
+        x_unit = top.pop() if len(rows) > 1 and len(top) > len(rows[1]) - 1 else ""
+        y_unit = rows.pop()[0] if len(rows) > 1 and len(rows[-1]) == 1 else ""
+        text = {"unit": unit, "x": top, "xUnit": x_unit, "yUnit": y_unit, "y": [r[0] for r in rows[1:]],
+                "cells": [[number_of(v) if v else None for v in r[1:]] for r in rows[1:]]}      # empty: not shown by HP Tuners
+    for v in [v for r in text["cells"] for v in r if v is not None] + [v for v in (*text["x"], *text["y"]) if not isinstance(v, str)]:
+        finite(v, "an HP Tuners table")
+    return text
 
 
-def same(ours, theirs, unit, slack=0):
-    factor, plus = TO_OURS.get(unit, (1, 0))
-    theirs = float(theirs) * factor + plus
-    return abs(ours - theirs) <= max(2e-6 * abs(theirs), 2e-5 if plus or abs(theirs) >= 0.01 else 1e-9, slack)
+def convert(v, unit, target, unstated=()):
+    """From one unit into another of the same quantity. "unstated": units an approved exception lets stand where HP Tuners shows none."""
+    if unit == target or "" in (unit, target) and {unit, target} <= PLAIN or not unit and target in unstated:
+        return v
+    (a, factor, plus), (b, divisor, minus) = QUANTITY.get(unit, (unit, 1, 0)), QUANTITY.get(target, (target, 1, 0))
+    if a != b:
+        raise Refusal("no conversion from %s to %s" % (unit or "no unit", target or "no unit"))
+    return (v * factor + plus - minus) / divisor
+
+
+def same(ours, theirs, unit, mine, slack=0, unstated=()):
+    """Our value in our unit ("mine") against one of HP Tuners in its unit. "slack" is in our unit."""
+    theirs = number_of(theirs)
+    if isinstance(theirs, str):                                      # a label where the firmware has a number
+        return False
+    theirs = convert(theirs, unit, mine, unstated)
+    return abs(ours - theirs) <= max(2e-6 * abs(theirs), 2e-5 if {unit, mine} == {"°F", "°C"} or abs(theirs) >= 0.01 else 0, slack and slack + 1e-9)
+
+
+def allowed(rule, unit, what):
+    """The tolerance for one axis or for the values. It counts only for the unit it is given in."""
+    if not rule:
+        return 0
+    if not isinstance(rule, dict) or rule.keys() != {"tolerance", "unit"} or rule["unit"] != unit or finite(rule["tolerance"], what) < 0:
+        raise Refusal("%s: the tolerance is not one for %s" % (what, unit or "no unit"))
+    return rule["tolerance"]
+
+
+def is_shown(sites):
+    return any(str(s) for s in sites)
 
 
 def as_row(table, ours):
     """HP Tuners shows some curves as one column; here every curve is one row."""
     cells = table["cells"]
-    if len(ours) == 1 and len(cells) == len(ours[0]) and len(cells[0]) == 1:
-        return dict(table, cells=[[r[0] for r in cells]], x=table["y"], xUnit="", y=[], yUnit="")
+    if len(ours) == 1 and len(cells) == len(ours[0]) and all(len(r) == 1 for r in cells) and not (len(cells) == 1 and is_shown(table["x"])):
+        return dict(table, cells=[[r[0] for r in cells]], x=table["y"], xUnit=table["yUnit"], y=table["x"], yUnit=table["xUnit"])
     return table
 
 
@@ -202,129 +387,391 @@ def as_shown(item, fix):
         return item
     values = item["values"]
     if "size" in show:
-        (_, nx), flat = show["size"], [v for r in values[0] for v in r]
-        values = [[flat[n:n + nx] for n in range(0, len(flat), nx)]]
+        (ny, nx), flat = show["size"], [[v for r in layer for v in r] for layer in values]
+        if type(ny) is not int or type(nx) is not int or ny < 1 or nx < 1 or any(len(f) != ny * nx for f in flat):
+            raise Refusal("%s: HP Tuners size %s x %s does not hold the %d values" % (item["id"], ny, nx, len(flat[0])))
+        values = [[f[n:n + nx] for n in range(0, len(f), nx)] for f in flat]
+    if show["axes"].keys() - item["axes"].keys():
+        raise Refusal("%s: HP Tuners axes for roles the item does not have" % item["id"])
     return dict(item, values=values, axes={**item["axes"], **show["axes"]})
 
 
-def compare(item, table, z=0, slack=0, value_slack=0):
-    """What differs between one extracted layer and one HP Tuners table."""
-    ours, axes, found = item["values"][z], item["axes"], []
-    table = as_row(table, ours)
+def shape(rows):
+    wide = sorted({len(r) for r in rows})
+    return "%d x %s" % (len(rows), " or ".join(map(str, wide)))
+
+
+def note(parts, part, result, detail=""):
+    """One line about one part of the comparison. "agrees" gives way to anything else that is said of the same part, but for a tolerance."""
+    if parts is None:
+        return
+    new = {"part": part, "result": result, "detail": detail}
+    if result not in (SAME, TOLERANCE):
+        parts[:] = [p for p in parts if (p["part"], p["result"]) != (part, SAME)]
+    if new not in parts and not (result == SAME and any(p["part"] == part and p["result"] != TOLERANCE for p in parts)):
+        parts.append(new)
+
+
+def note_unit(parts, part, theirs, mine, unstated=()):
+    if not theirs and mine in unstated:
+        note(parts, part, UNSHOWN, "here in " + mine)
+    elif not (theirs or mine):
+        note(parts, part, SAME, "no unit on either side")
+    elif not theirs:
+        note(parts, part, PLAIN_UNIT, "here " + mine)
+    else:
+        note(parts, part, SAME, "" if theirs == mine else "HP Tuners shows %s, here %s" % (theirs, mine or "no unit"))
+
+
+def note_agreement(parts, part, close, unit):
+    note(parts, part, SAME)
+    if close:
+        note(parts, part, TOLERANCE, " ".join(filter(None, [number(close), unit])))
+
+
+def compare(item, table, z=0, slack=None, value_slack=None, parts=None):
+    """What differs between one extracted layer and one HP Tuners table, and what could not be compared. "parts" collects what is said of each part."""
+    ours, axes, found, slack = item["values"][z], item["axes"], [], slack or {}
+    may, table = APPROVED.get(item["id"], {}), as_row(table, ours)
     cells = table["cells"]
-    if [len(ours), len(ours[0])] != [len(cells), len(cells[0])]:
-        return ["size %d x %d, HP Tuners %d x %d" % (len(ours), len(ours[0]), len(cells), len(cells[0]))]
-    bad = sum(b is not None and not same(a, b, table["unit"], value_slack) for r, s in zip(ours, cells) for a, b in zip(r, s))
-    if bad:
-        found.append("%d of %d values differ" % (bad, len(ours) * len(ours[0])))
-    for role, sites, unit in (("x", table["x"], table["xUnit"]), ("y", table["y"], table["yUnit"])):
+
+    def problem(part, text, gap=False):
+        found.append(GAPPED + text if gap else text)
+        note(parts, part, MISSING if gap else OTHER, text)
+
+    if [len(r) for r in ours] != [len(r) for r in cells]:
+        problem("values", "size %s, HP Tuners %s" % (shape(ours), shape(cells)))
+        return found
+    total, shown, close = len(ours) * len(ours[0]), sum(b is not None for r in cells for b in r), allowed(value_slack, item["unit"], item["id"])
+    try:
+        bad = sum(b is not None and not same(a, b, table["unit"], item["unit"], close, may.get("values unit", ())) for r, s in zip(ours, cells) for a, b in zip(r, s))
+        if bad:
+            problem("values", "%d of %d values differ" % (bad, total))
+        note_unit(parts, "values unit", table["unit"], item["unit"], may.get("values unit", ()))
+    except Refusal as e:
+        problem("values", "values, %s" % e, True)
+    if shown < total:
+        problem("values", "%d of %d values HP Tuners does not show" % (total - shown, total), True)
+    note_agreement(parts, "values", close, item["unit"])
+    for role, n, sites, unit in (("x", len(ours[0]), table["x"], table["xUnit"]), ("y", len(ours), table["y"], table["yUnit"])):
+        part = role + " sites"
         if role not in axes:
+            if n > 1:
+                problem(part, "%s axis, not known here" % role, True)
+            elif unit or any(not isinstance(number_of(s), str) for s in sites):
+                problem(part, "%s axis, HP Tuners shows %s and the setting has none" % (role, " ".join([*map(str, sites), unit]).strip()), True)
+            elif texts := [str(s).strip() for s in sites if str(s).strip()]:
+                if len(sites) > 1:                                       # a caption is one text; more are sites of an axis that is not known here
+                    problem(part, "%s axis, HP Tuners shows %d sites and the setting has one" % (role, len(sites)), True)
+                else:
+                    note(parts, part, CAPTION, texts[0])
             continue
         mine = axes[role]["values"]
-        if isinstance(mine[0], str):
-            bad = [a for a, b in zip(mine, sites) if a != (b if isinstance(b, str) else number(b)) and b != "??"]
+        close = allowed(slack.get(role), axes[role]["unit"], "%s, %s axis" % (item["id"], role))
+        try:
+            if not is_shown(sites) and (n == 1 or sites):
+                problem(part, "%s axis, not shown by HP Tuners" % role, True)
+                continue
+            unnamed = [b == "??" and isinstance(a, str) for a, b in zip(mine, sites)]
+            if len(mine) != len(sites) or not all(skip or (a == (b if isinstance(b, str) else number(b)) if isinstance(a, str) else
+                                                           same(a, b, unit, axes[role]["unit"], close, may.get(role + " unit", ())))
+                                                  for a, b, skip in zip(mine, sites, unnamed)):
+                problem(part, "%s axis differs" % role)
+            if any(skip and a != "??" and not a.startswith("unnamed slot") for a, skip in zip(mine, unnamed)):
+                problem(part, "%s axis, a site named here and not by HP Tuners" % role, True)
+            elif any(unnamed):
+                note(parts, part, UNNAMED, "%d of %d" % (sum(unnamed), len(mine)))
+            note_agreement(parts, part, close, axes[role]["unit"])
+            if not isinstance(mine[0], str) or unit or axes[role]["unit"]:
+                note_unit(parts, role + " unit", unit, axes[role]["unit"], may.get(role + " unit", ()))
+        except Refusal as e:
+            problem(part, "%s axis, %s" % (role, e), True)
+    if len(item["values"]) > 1 or "z" in axes:                                   # HP Tuners shows one table per layer and no axis for them
+        if "z" in axes and "z sites" in may:
+            note(parts, "z sites", UNSHOWN, " ".join(filter(None, ["%d sites, %s" % (len(axes["z"]["values"]), axes["z"]["name"]), axes["z"]["unit"]])))
         else:
-            bad = len(mine) != len(sites) or [a for a, b in zip(mine, sites) if not same(a, b, unit, slack)]
-        if bad:
-            found.append("%s axis differs" % role)
+            problem("z sites", "z axis", True)
     return found
 
 
-def digest(item):
-    """Identifies the stored values and the axes, to recognise unchanged data in another file."""
-    return hashlib.sha256(json.dumps([item["stored"], [a["values"] for a in item["axes"].values()]]).encode()).hexdigest()
+def verdict(problems, good):
+    """Agreement needs every value and axis compared; a gap alone is not a difference either."""
+    return good if not problems else INCOMPLETE if all(p.startswith(GAPPED) for p in problems) else DIFFERS
+
+
+def sha(thing):
+    return hashlib.sha256(json.dumps(thing, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+
+
+def digest(item, system):
+    """Binds the stored data to how it is read: name, address, type, scale, unit, size and every axis with its role, origin and sites."""
+    return sha([system, *(item[k] for k in ("id", "name", "address", "storedType", "scaling", "scale", "offset", "unit", "size", "stored")),
+                {r: {k: a.get(k) for k in ("name", "unit", "source", "basis", "address", "scale", "offset", "values")} for r, a in item["axes"].items()}])
+
+
+def rules(captured, fix):
+    """Binds what HP Tuners showed to how it is compared."""
+    return sha([captured, {k: fix.get(k) for k in ("hpt", "hpt_value", "hpt_unit", "tolerance", "axis_tolerance", "value_tolerance", "rows", "display", "identity")}])
+
+
+def support(item, fix, seen, file, system):
+    """The record by which another file with the same data can inherit a confirmation. Written by whoever makes the reference file."""
+    return {"data": digest(item, system), "evidence": rules(capture(item, fix, seen), fix), "file": file, "calibration": seen["calibration"]}
 
 
 def chosen(table, fix):
     """The rows of an HP Tuners table that this item holds; by default all of them."""
     if "rows" not in fix:
         return table
-    return dict(table, y=[table["y"][n] for n in fix["rows"]], cells=[table["cells"][n] for n in fix["rows"]])
+    rows = [n for n in fix["rows"] if n < len(table["cells"])]                                # a missing row shows up as another size
+    return dict(table, y=[table["y"][n] for n in rows], cells=[table["cells"][n] for n in rows])
 
 
-def against_hpt(item, supplied, fix, ref, seen):
-    """Compare with what HP Tuners showed for this very file ("seen": its tables and single values)."""
-    ids = fix["hpt"] if isinstance(fix["hpt"], list) else [fix["hpt"]] if fix["hpt"] else []
+def hpt_ids(fix):
+    return fix["hpt"] if isinstance(fix.get("hpt"), list) else [fix["hpt"]] if fix.get("hpt") else []
+
+
+def capture(item, fix, seen):
+    """What HP Tuners showed for this setting in one file, or None. A table without a single value is no evidence."""
+    if "hpt_value" in fix:
+        return seen["values"].get(item["id"])
+    if "codes" in item:
+        return seen.get("codes") or None
+    ids = hpt_ids(fix)
+    tables = [parse(seen["tables"][i]["text"]) for i in ids if i in seen["tables"]]
+    used = [chosen(t, fix) for t in tables]
+    if not ids or len(tables) != len(ids) or not all(any(v is not None for r in t["cells"] for v in r) for t in used):
+        return None
+    return used
+
+
+def axis_origin(item, fix, parts):
+    """Only sites the firmware itself gives, at a place known from it, are an independent check. Everything else is named, and so is an axis
+    HP Tuners shows in place of that of the firmware. Where the sites come from (source) and whether their use by the code was traced (trace) are
+    two things: sites read from the file whose use the definitions mark as not traced are named too."""
+    for r, a in item["axes"].items():
+        if all(p["part"] != r + " sites" or p["result"] == UNSHOWN for p in parts):
+            continue
+        if r in fix.get("display", {}).get("axes", {}):
+            note(parts, r + " sites", DISPLAY, a["hpTunersAxis"])
+        elif a["source"] == "firmware" and a["basis"] in (READ, MADE, FIXED):               # not a grid that is only inferred
+            if a.get("trace") == TRACE[False]:
+                note(parts, r + " sites", UNTRACED, "%s, %s" % (a["source"], a["address"]))
+            continue
+        elif a["source"] in ("HP Tuners", "found by its values") and a["basis"] == READ:
+            note(parts, r + " sites", LOCATED, "%s, %s" % (a["source"], a["address"]))
+            continue
+        else:
+            note(parts, r + " sites", COPIED if a["source"] in ("HP Tuners", "found by its values") else UNSTATED, a["basis"] + (", with its unit" if a["unit"] else ""))
+        parts[:] = [p for p in parts if p["part"] != r + " unit" or p["result"] != SAME]         # the unit came with the sites
+
+
+def settle(item, fix, captured):
+    """The comparison of one setting with what HP Tuners showed: result, text and what is said of each part."""
+    parts, n = [], sum(len(r) for layer in item["values"] for r in layer)
+    good = IDENTITIES[fix.get("identity")]
+    good = CORRECTED if good == CONFIRMED and fix.get("correction") else good
+    if "hpt_value" in fix:
+        shown, unit, close = finite(captured, item["id"]), fix.get("hpt_unit", ""), finite(fix["tolerance"], item["id"])
+        text, problems = "HP Tuners shows %s%s" % (fix.get("hpt_text", {}).get(str(shown)) or number(shown), " " + unit if unit else ""), []
+        try:
+            may = APPROVED.get(item["id"], {}).get("values unit", ())
+            problems = [] if abs(item["values"][0][0][0] - shown if not unit and item["unit"] in may else convert(item["values"][0][0][0], item["unit"], unit) - shown) <= close else ["the value differs"]
+            if problems:
+                note(parts, "values", OTHER)
+            else:                                                        # the tolerance is named only where it was needed
+                note_agreement(parts, "values", close if not same(item["values"][0][0][0], shown, unit, item["unit"], 0, may) else 0, unit)
+            note_unit(parts, "values unit", unit, item["unit"], may)
+        except Refusal as e:
+            problems = [GAPPED + str(e)]
+        if item["size"] != "1" or item["axes"]:
+            problems.append(GAPPED + "one value for a table or an axis")
+        text += "".join("; " + p for p in problems if p.startswith(GAPPED))
+        for p in problems:
+            if p.startswith(GAPPED):
+                note(parts, "values", MISSING, p[len(GAPPED):])
+    elif "codes" in item:
+        ours = {c["code"]: [c["serviceEngineSoon"], c["mode"]] for c in item["codes"]}
+        bad = sum(ours.get(k) != v for k, v in captured.items()) + len(ours.keys() - captured.keys())
+        problems = ["%d of %d codes differ" % (bad, len(ours))] if bad else []
+        text = "".join(problems) or "all %d codes, error modes and lamp settings agree" % n
+        for part in ("values", "x sites"):
+            note(parts, part, OTHER if bad else SAME, text)
+        axis_origin(item, fix, parts)
+    else:
+        laid = as_shown(item, fix)
+        problems = {p for z, t in enumerate(captured[:len(laid["values"])])
+                    for p in compare(laid, t, z, fix.get("axis_tolerance"), fix.get("value_tolerance"), parts)}
+        if len(laid["values"]) != len(captured):
+            problems.add("%s%d layers, HP Tuners %d tables" % ("" if len(laid["values"]) < len(captured) else GAPPED, len(laid["values"]), len(captured)))
+            note(parts, "z sites", OTHER if len(laid["values"]) < len(captured) else MISSING, "%d layers, HP Tuners %d tables" % (len(laid["values"]), len(captured)))
+        problems = sorted(problems)
+        axis_origin(item, fix, parts)
+        agreeing = [r for r in item["axes"] if any(p["part"] == r + " sites" and p["result"] in (SAME, LOCATED, UNTRACED) for p in parts)]
+        axes = "" if not agreeing else " and the axes" if len(agreeing) == len(item["axes"]) else " and the %s axis" % " and ".join(sorted(agreeing))
+        text = "; ".join(problems) or ("all %d values%s agree" % (n, axes) if n > 1 else "the value agrees")
+    result = verdict(problems, good)
+    sure = result in (CONFIRMED, CORRECTED, SHARED)
+    limits = [said(p) for p in parts if sure and p["result"] in QUALIFIES and (p["result"] != UNSHOWN or p["part"] in APPROVED.get(item["id"], {}))]
+    left = [said(p) for p in parts if p["result"] not in (*DESCRIBES, OTHER) and said(p) not in limits]
+    if sure and left:                                                    # a finding the policy does not know
+        result, limits, left = INCOMPLETE, [], limits + left
+    more = remarks(parts, limits + left, good if sure and limits else "") if not problems else ""
+    return {"result": LIMITED if limits else result, "as": good if sure and result != INCOMPLETE else "", "text": text + more, "more": more, "parts": parts, "limits": limits, "open": left}
+
+
+def remarks(parts, unverified, good):
+    """What has to be read together with "all values agree", in a file that was compared and in one that inherits the result."""
+    told = ["%s within %s" % (p["part"], p["detail"]) for p in parts if p["result"] == TOLERANCE]
+    told += [good] if good in (CORRECTED, SHARED) else []
+    told += ["not verified: " + "; ".join(unverified)] if unverified else []
+    told += ["for information: " + "; ".join(said(p) for p in parts if p["result"] in (CAPTION, PLAIN_UNIT))] if any(p["result"] in (CAPTION, PLAIN_UNIT) for p in parts) else []
+    return "".join("; " + t for t in told)
+
+
+def said(p):
+    return "%s: %s%s" % (p["part"], p["result"], " (%s)" % p["detail"] if p["detail"] else "")
+
+
+def against_hpt(item, supplied, fix, ref, seen, system):
+    """Compare with what HP Tuners showed for this very file ("seen"); without that, look for a compared file with the same data."""
+    ids = hpt_ids(fix)
     names = [fix.get("hpt_name") or ref["tables"][i]["name"] for i in ids]
     item.update(hptId=", ".join(ids), hptName="; ".join(names), correction=fix.get("correction", ""), limit=fix.get("limit", ""),
-                history=fix.get("history", ""), compared="", suppliedResult="", suppliedName=supplied["name"] if supplied else "")
+                history=fix.get("history", ""), suppliedResult="", suppliedName=supplied["name"] if supplied else "")
     for r, a in fix.get("display", {}).get("axes", {}).items():
-        item["axes"][r]["hpTunersAxis"] = "%s, %s to %s %s" % (a["name"], a["values"][0], a["values"][-1], a["unit"])
-    if not ids or "status" in fix:
-        item["hpTuners"] = {"agrees": AGREES, "differs": DIFFERS}.get(fix.get("status"), ABSENT)
+        if r in item["axes"]:
+            item["axes"][r]["hpTunersAxis"] = "%s, %s to %s %s" % (a["name"], a["values"][0], a["values"][-1], a["unit"])
+    if not ids:
+        item["hpTuners"] = ABSENT
         return
-    good = {"shared": SHARED, "weak": AGREES, "firmware": BY_CODE}.get(fix.get("identity")) or (CORRECTED if fix.get("correction") else CONFIRMED)
-    if "hpt_value" in fix and item["id"] in seen["values"]:
-        shown, (factor, plus) = seen["values"][item["id"]], TO_OURS.get(fix.get("hpt_unit"), (1, 0))
-        off = abs((item["values"][0][0][0] - plus) / factor - shown)
-        item["hpTuners"] = good if off <= fix["tolerance"] else DIFFERS
-        item["compared"] = "HP Tuners shows %s%s" % (fix.get("hpt_text", {}).get(str(shown)) or number(shown),
-                                                        " " + fix["hpt_unit"] if "hpt_unit" in fix else "")
-    elif "codes" in item and "codes" in seen:
-        ours = {c["code"]: [c["serviceEngineSoon"], c["mode"]] for c in item["codes"]}
-        bad = sum(ours.get(k) != v for k, v in seen["codes"].items()) + len(ours.keys() - seen["codes"].keys())
-        item["hpTuners"] = DIFFERS if bad else good
-        item["compared"] = "%d of %d codes differ" % (bad, len(ours)) if bad else "all %d codes, error modes and lamp settings agree" % len(ours)
-    elif "hpt_value" not in fix and all(i in seen["tables"] for i in ids):
-        tables = [chosen(parse(seen["tables"][i]["text"]), fix) for i in ids]
-        laid = as_shown(item, fix)
-        problems = sorted({p for z, t in enumerate(tables) for p in compare(laid, t, z, fix.get("axis_tolerance", 0), fix.get("value_tolerance", 0))})
-        first = as_row(tables[0], laid["values"][0])
-        for r, a in item["axes"].items():                        # keep the sites HP Tuners shows wherever they are not exactly those of the firmware
-            sites, unit = first.get(r) or [], first.get(r + "Unit", "")
-            factor, plus = TO_OURS.get(unit, (1, 0))
-            if sites and not isinstance(a["values"][0], str) and "rows" not in fix and \
-                    (len(sites) != len(a["values"]) or not all(same(v, t, unit) for v, t in zip(a["values"], sites))):
-                a["hpTunersSites"] = [round(tidy(float(t) * factor + plus), 9) + 0.0 for t in sites]
-        if len(item["values"]) != len(tables):
-            problems.append("not every layer compared")
-        n = sum(v is not None for t in tables for r in t["cells"] for v in r)
-        taken = [r for r, a in item["axes"].items() if a["source"] == "HP Tuners"]
-        need = [r for r, k in zip("xyz", item["size"].split(" x ")[::-1]) if int(k) > 1]
-        axes = "" if item["size"] == "1" else " and the axes" if not set(need) - item["axes"].keys() else \
-            " (%s axis unknown)" % ", ".join(r for r in need if r not in item["axes"])
-        axes = " (%s axis sites as shown in HP Tuners)" % " and ".join(sorted(taken)) if taken and axes == " and the axes" else axes
-        item["hpTuners"] = DIFFERS if problems else good
-        if fix.get("display") and not problems:
-            axes = ", HP Tuners shows other axes than the firmware uses"
-        item["compared"] = "; ".join(problems) or ("all %d values agree%s" if fix.get("display") else "all %d values%s agree") % (n, axes) \
-            if n > 1 else "the value agrees"
-        if supplied:
-            found = sorted({p for z, t in enumerate(tables[:len(supplied["values"])]) for p in compare(supplied, t, z, fix.get("axis_tolerance", 0))})
-            item["suppliedResult"] = "; ".join(found) or "agreed"
+    captured, kind = capture(item, fix, seen), fix.get("identity")
+    if captured is not None:
+        judged = settle(item, fix, captured)
+        item["comparison"].update(evidence="direct", calibration=seen["calibration"])
+        if isinstance(captured, list):
+            keep_shown_sites(item, fix, captured)
+            if supplied and "refused" in supplied:
+                item["suppliedResult"] = "does not fit the file: " + supplied["refused"].replace(item["id"] + ": ", "")
+            elif supplied:
+                close = {r: t for r, t in fix.get("axis_tolerance", {}).items() if r in supplied["axes"] and supplied["axes"][r]["unit"] == t["unit"]}
+                found = sorted({p for z, t in enumerate(captured[:len(supplied["values"])]) for p in compare(supplied, t, z, close)})
+                item["suppliedResult"] = "; ".join(found) or "agreed"
+    elif kind in ("weak", "firmware"):                                 # the values prove it in no file, so not here either
+        others = [settle(item, fix, c)["result"] for c in (capture(item, fix, f) for f in ref["files"].values()) if c is not None]
+        item["hpTuners"] = UNPROVEN if kind == "weak" else BY_CODE_UNREAD
+        item["compared"] = "the reference holds no HP Tuners data for it" if not others else ELSEWHERE[kind] if AGREES in others or BY_CODE in others else \
+            "HP Tuners data of other files holds it, but not this data"
+        return
     else:
-        same_data = ref.get("digests", {}).get(item["id"], {}).get(digest(item))
-        item["hpTuners"] = IDENTICAL if same_data else UNREAD
-        item["compared"] = "stored data is identical to the %s, where it was compared" % same_data if same_data else \
-            "the definition was compared on other calibrations; this file holds other values"
-        if good in (AGREES, BY_CODE):                                                  # the values prove it in no file, so not here either
-            item["hpTuners"] = UNPROVEN if good == AGREES else BY_CODE_UNREAD
-            item["compared"] = "the definition agrees with HP Tuners on other files, but " + \
-                ("is not proven" if good == AGREES else "the values alone do not identify it")
+        records, judged = ref.get("digests", {}).get(item["id"], []), None
+        for r in records:                                              # a record only says where to look; the comparison is made again
+            other = ref["files"].get(r["file"])
+            if other and r["calibration"] == other["calibration"] and r["data"] == digest(item, system):
+                there = capture(item, fix, other)
+                again = settle(item, fix, there) if there is not None and r["evidence"] == rules(there, fix) else None
+                if again and again["result"] in (CONFIRMED, CORRECTED, SHARED, LIMITED):
+                    judged = dict(again, result=IDENTICAL_LIMITED if again["result"] == LIMITED else IDENTICAL,
+                                  text="stored data is identical to the %s, where it was compared" % r["calibration"] + again["more"])
+                    item["comparison"].update(evidence="inherited", calibration=r["calibration"])
+                    break
+        if not judged:
+            item["hpTuners"] = NOT_COMPARED
+            item["compared"] = "no compared file holds this data, read in this way and with its evidence unchanged" if records else "the reference holds no HP Tuners data for it"
+            return
+    item.update(hpTuners=judged["result"], compared=judged["text"], limitations=judged["limits"], notVerified=judged["open"])
+    item["comparison"].update(parts=judged["parts"], confirmedAs=judged["as"])
+    for r, a in item["axes"].items():
+        a["verification"] = "; ".join("within " + p["detail"] if p["result"] == TOLERANCE else p["result"] for p in judged["parts"] if p["part"] == r + " sites") or NOT_COMPARED
+
+
+def keep_shown_sites(item, fix, tables):
+    """Keeps the sites HP Tuners shows wherever they are not exactly those of the firmware."""
+    first = as_row(tables[0], as_shown(item, fix)["values"][0])
+    for r, a in item["axes"].items():
+        sites, unit = first.get(r) or [], first.get(r + "Unit", "")
+        if not sites or isinstance(a["values"][0], str) or "rows" in fix:
+            continue
+        try:
+            equal = len(sites) == len(a["values"]) and all(same(v, t, unit, a["unit"], 0, APPROVED.get(item["id"], {}).get(r + " unit", ())) for v, t in zip(a["values"], sites))
+        except Refusal:                                              # another quantity, as "hpTunersAxis" says
+            equal = False
+        if not equal and not any(isinstance(t, str) for t in map(number_of, sites)):
+            _, factor, plus = QUANTITY.get(unit, (unit, 1, 0))
+            a["hpTunersSites"] = [round(tidy(number_of(t) * factor + plus), 9) + 0.0 for t in sites]
+
+
+def check_inputs(defs, ref):
+    """What would otherwise give a wrong result without a word."""
+    every = defs["parameters"] + (ref["extra"] if ref else [])
+    for d in every:
+        field(d, "id", str, "a definition")
+        if d.get("confidence") not in CONFIDENCE:
+            raise Refusal("%s: %s is not a known confidence" % (d["id"], d.get("confidence")))
+    twice = [k for k, n in collections.Counter(d["id"] for d in every).items() if n > 1]
+    if twice:
+        raise Refusal("defined twice: " + ", ".join(twice))
+    if ref and str(ref.get("target_os", defs["target_os"])) != str(defs["target_os"]):
+        raise Refusal("the reference is for operating system %s, the definitions are for %s" % (ref["target_os"], defs["target_os"]))
+    ours = {d["id"]: d for d in every}
+    for c in (ref or {}).get("coverage", []):
+        known(c, {*COVERED, "state"}, "the coverage")
+    for k, fix in (ref or {}).get("parameters", {}).items():
+        known(fix, FIX_KEYS, "%s in the reference" % k)
+        known(fix.get("display", {}), {"axes", "size"}, "%s, display" % k)
+        known(fix.get("axis_tolerance", {}), set((ours.get(k, {}).get("axes") or {}) | (fix.get("axes") or {})) & {"x", "y"}, "%s, tolerance" % k)
+        for rule in (*fix.get("axis_tolerance", {}).values(), *filter(None, [fix.get("value_tolerance")])):
+            allowed(rule, rule.get("unit") if isinstance(rule, dict) else "", k)
+        if k not in ours:
+            raise Refusal("%s: in the reference, but not defined" % k)
+        if fix.get("identity") not in IDENTITIES:
+            raise Refusal("%s: %s is not a known identity" % (k, fix["identity"]))
+        if len(set(hpt_ids(fix))) != len(hpt_ids(fix)):
+            raise Refusal("%s: an HP Tuners ID is there twice" % k)
+        if "rows" in fix and not all(type(n) is int and n >= 0 for n in field(fix, "rows", list, k)):
+            raise Refusal("%s: rows %s" % (k, fix["rows"]))
+        if "hpt_value" in fix and finite(fix.get("tolerance"), k) < 0:
+            raise Refusal("%s: negative tolerance" % k)
+
+
+def prepared(flash, fix):
+    """The axes HP Tuners shows in place of those the firmware uses, with their sites."""
+    if "display" not in fix:
+        return fix
+    return dict(fix, display=dict(fix["display"], axes={r: axis(flash, {**a, "source": "HP Tuners"}) for r, a in fix["display"]["axes"].items()}))
 
 
 def run(flash, defs, ref):
     if flash.os != str(defs["target_os"]):
         raise Refusal("this file holds operating system %s; the definitions are for %s" % (flash.os, defs["target_os"]))
-    items = []
-    seen = (ref["files"].get(flash.sha) or {"tables": {}, "values": {}}) if ref else {}
+    check_inputs(defs, ref)
+    items, extra = [], {d["id"] for d in ref["extra"]} if ref else ()
+    seen = (ref["files"].get(flash.sha) or {"tables": {}, "values": {}, "calibration": ""}) if ref else {}
     for d in defs["parameters"] + (ref["extra"] if ref else []):
-        fix = ref["parameters"].get(d["id"], {"hpt": None}) if ref else {}
+        fix = ref["parameters"].get(d["id"]) or {"hpt": None, "unknown": True} if ref else {}
         item = extract(flash, merged(d, fix))
-        if "display" in fix:                                       # axes HP Tuners shows in place of those the firmware uses
-            fix = dict(fix, display=dict(fix["display"], axes={r: axis(flash, a) for r, a in fix["display"]["axes"].items()}))
-        if "dtc_code_table_u16" in (a.get("kind") for a in d["axes"].values()):
+        fix = prepared(flash, fix)
+        if "dtc_code_table_u16" in (a.get("kind") for a in (d.get("axes") or {}).values()):
             about = (ref or {}).get("code_names", {})
+            if item["axes"].keys() != {"x"} or [len(r) for layer in item["stored"] for r in layer] != [len(item["axes"]["x"]["values"])]:
+                raise Refusal("%s: trouble codes are one row with one axis" % d["id"])
+            if any(b > 7 for b in item["stored"][0][0]):
+                raise Refusal("%s: a trouble code has bits that are not known" % d["id"])
             item["codes"] = [{"code": c, "description": about.get(c, ""), "mode": MODES[b & 3], "serviceEngineSoon": bool(b >> 2 & 1), "stored": b}
                              for c, b in zip(item["axes"]["x"]["values"], item["stored"][0][0])]
-        item["identifiedBy"] = fix.get("support", "")
+        item.update(identifiedBy=fix.get("support", ""), compared="", limitations=[], notVerified=[],
+                    comparison={"evidence": "none", "calibration": "", "confirmedAs": "", "parts": []})
+        for a in item["axes"].values():
+            a["verification"] = NOT_COMPARED
         if ref:
-            new = d in ref["extra"] or d.get("defined_in") in ("Round 3", "Round 4", "Round 5")
-            against_hpt(item, None if new else extract(flash, d), fix, ref, seen)
+            new = d["id"] in extra or d.get("defined_in") not in (None, "", "Round 1", "Round 2")
+            against_hpt(item, None if new else as_supplied(flash, d), fix, ref, seen, flash.os)
+            if "unknown" in fix:                                   # not in the reference at all, which says nothing about HP Tuners
+                item["hpTuners"] = NOT_COMPARED
             item["firstName"] = ref["round1"].get(d["id"], "")
             item["definedIn"] = item["definedIn"] or ("Round 1" if d["id"] in ref["round1"] else "Round 2")
         else:
-            item.update(dict.fromkeys(("hptId", "hptName", "correction", "limit", "history", "compared", "suppliedResult", "suppliedName",
+            item.update(dict.fromkeys(("hptId", "hptName", "correction", "limit", "history", "suppliedResult", "suppliedName",
                                        "firstName"), ""), hpTuners="not compared")
         flat = [v for p in item["values"] for r in p for v in r]
         item["shown"] = number(flat[0]) if len(flat) == 1 else number(min(flat)) if min(flat) == max(flat) else \
@@ -336,17 +783,22 @@ def run(flash, defs, ref):
 
 def private(v):
     if isinstance(v, str):
-        return VIN.sub("[VIN removed]", v)
+        for pattern in VIN:
+            v = pattern.sub("[VIN removed]", v)
+        return v
+    if isinstance(v, int) and abs(v) >= 10 ** 16:                    # no value of the file is that long
+        return private(str(v))
     if isinstance(v, dict):
-        return {k: private(x) for k, x in v.items()}
+        return {private(k): private(x) for k, x in v.items()}
     return [private(x) for x in v] if isinstance(v, (list, tuple)) else v
 
 
 def write_csv(path, head, rows):
+    """Text is checked here once more; numbers are written as they are."""
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(head)
-        w.writerows(rows)
+        w.writerow(private(list(head)))
+        w.writerows(private(list(row)) for row in rows)
 
 
 def cells(items):
@@ -358,33 +810,114 @@ def cells(items):
                 yield [t["id"], t["name"], x, y, z, *site, t["stored"][z][y][x], layer[y][x], t["unit"]]
 
 
+def summary(items, seen_here):
+    """Confirmed settings and HP Tuners IDs, with and without limitations. An ID of two settings counts as limited if one of them is."""
+    out, sure = {"fileComparedWithHpTuners": seen_here}, [i for i in items if i["hpTuners"] in (CONFIRMED, CORRECTED, SHARED, IDENTICAL, LIMITED, IDENTICAL_LIMITED)]
+    for what, count in (("settings", lambda i: [i["id"]]), ("hpTunersIds", lambda i: i["hptId"].split(", "))):
+        every, limited = ({k for i in sure if not only or i["hpTuners"] in (LIMITED, IDENTICAL_LIMITED) for k in count(i)} for only in (False, True))
+        out[what] = {"unconditional": len(every - limited), "withLimitations": len(limited), "confirmedInAll": len(every)}
+    return out
+
+
 def write_outputs(out, flash, items, defs, ref):
-    out.mkdir(parents=True, exist_ok=True)
+    """Everything is written beside the target, read back and then put in place together. A failure leaves the folder as it was."""
+    made, stage, done = [f for f in (out, *out.parents) if not f.exists()], None, False
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        left = [f.name for f in out.glob(".unfinished-*")]
+        new = out / (".unfinished-" + uuid.uuid4().hex[:8])            # not tempfile: its folders, and so the files, are closed to other users
+        new.mkdir()
+        stage = new
+        (stage / "before").mkdir()
+        count, warnings = render(stage, flash, items, defs, ref)
+        check_written(stage, items)
+        put_in_place(stage, out)
+        done = True
+        return count, warnings + ["an earlier run was stopped while writing and left " + ", ".join(left)] * bool(left)
+    finally:
+        if stage and (done or not any((stage / "before").glob("*"))):
+            shutil.rmtree(stage, ignore_errors=True)
+        for f in made:
+            if f.is_dir() and not any(f.iterdir()):
+                f.rmdir()
+
+
+def check_written(stage, items):
+    """The files as they are on disk hold every setting and every cell."""
+    doc = json.loads((stage / "extraction.json").read_text(encoding="utf-8"))
+    rows = {}
+    csv.field_size_limit(2 ** 31 - 1)
+    for path in stage.glob("*.csv"):
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            rows[path.name] = sum(1 for _ in csv.reader(f)) - 1
+    size = sum(len(r) for i in items for layer in i["values"] for r in layer)
+    expected = {"calibrations.csv": len(items), "tables.csv": size, "axes.csv": sum(len(i["axes"]) for i in items),
+                "trouble-codes.csv": sum(len(i.get("codes", [])) for i in items), "coverage.csv": len(doc["coverage"])}
+    page = (stage / "report.html").read_text(encoding="utf-8")
+    if len(doc["calibrations"]) != len(items) or {k: n for k, n in expected.items() if n or k in FILES[:3]} != rows or not page.rstrip().endswith("</html>"):
+        raise Refusal("the files written do not hold everything that was extracted")
+
+
+def put_in_place(stage, out):
+    """Swaps the files of this tool in the folder, old ones that this run does not write included. Other files stay. Any failure is undone."""
+    if any((out / name).is_dir() for name in FILES):
+        raise Refusal("a folder has the name of an output file")
+    moved, placed = [], []
+    try:
+        for name in FILES:
+            if (out / name).exists():
+                os.replace(out / name, stage / "before" / name)
+                moved.append(name)
+        for name in FILES:
+            if (stage / name).exists():
+                os.replace(stage / name, out / name)
+                placed.append(name)
+    except BaseException:
+        try:
+            for name in placed:
+                os.replace(out / name, stage / name)
+            for name in moved:
+                os.replace(stage / "before" / name, out / name)
+        except OSError:
+            raise Refusal("writing failed, and the earlier files could not all be put back; they are in %s" % (stage / "before"))
+        raise
+
+
+def render(out, flash, items, defs, ref):
     items = private(items)
     cols = ["id", "name", "category", "shown", "unit", "size", "address", "dataAddress", "fileOffset", "storedType", "scaling", "firmware",
-            "hpTuners", "identifiedBy", "hptId", "hptName", "compared", "correction", "limit", "definedIn", "firstName", "suppliedName", "suppliedResult", "history", "firmwareEvidence",
+            "hpTuners", "evidence", "limitations", "notVerified", "identifiedBy", "hptId", "hptName", "compared", "correction", "limit", "definedIn", "firstName", "suppliedName", "suppliedResult", "history", "firmwareEvidence",
             "firmwareLimits"]
-    write_csv(out / "calibrations.csv", cols, ([i[c] for c in cols] for i in items))
+    flat = lambda i: {**i, "evidence": " ".join(filter(None, [i["comparison"]["evidence"], i["comparison"]["calibration"]])),
+                      **{k: "; ".join(i[k]) for k in ("limitations", "notVerified")}}
+    write_csv(out / "calibrations.csv", cols, ([f[c] for c in cols] for f in map(flat, items)))
     write_csv(out / "tables.csv", ["id", "name", "xIndex", "yIndex", "zIndex", "x", "xUnit", "y", "yUnit", "z", "zUnit",
                                    "stored", "value", "unit"], cells(items))
-    write_csv(out / "axes.csv", ["id", "name", "axis", "axisName", "unit", "sites", "basis", "address", "first", "last", "values",
+    write_csv(out / "axes.csv", ["id", "name", "axis", "axisName", "unit", "sites", "basis", "source", "trace", "verification", "address", "first", "last", "values",
                                  "hpTunersAxis", "hpTunersSitesWhereDifferent"],
-              ([i["id"], i["name"], r, a["name"], a["unit"], len(a["values"]), a["basis"], a.get("address", ""), a["values"][0], a["values"][-1],
+              ([i["id"], i["name"], r, a["name"], a["unit"], len(a["values"]), a["basis"], a["source"], a.get("trace", ""), a["verification"], a.get("address", ""), a["values"][0], a["values"][-1],
                 " ".join(map(str, a["values"])), a.get("hpTunersAxis", ""), " ".join(map(str, a.get("hpTunersSites", [])))]
                for i in items for r, a in i["axes"].items()))
     codes = [c for i in items for c in i.get("codes", [])]
-    coverage = [dict(c, extractedAs=c["extractedAs"] or "not extracted") for c in (ref or {}).get("coverage", [])]
+    here = {}
+    for i in items:
+        for h in filter(None, i["hptId"].split(", ")):
+            here.setdefault(h, set()).add(i["hpTuners"])
+    coverage = [{**{k: c.get(k, "") for k in COVERED}, "extractedAs": c["extractedAs"] or "not extracted", "stateInComparedFiles": c["state"],
+                 "resultInThisFile": "; ".join(sorted(here.get(str(c["id"]), ()))) or "not extracted"} for c in (ref or {}).get("coverage", [])]
     if codes:
         write_csv(out / "trouble-codes.csv", list(codes[0]), (c.values() for c in codes))
     if coverage:
         write_csv(out / "coverage.csv", list(coverage[0]), (c.values() for c in coverage))
     bad = [s["name"] for s in flash.segments if s["checksum"] != "valid"]
     warnings = ["checksum not valid: " + ", ".join(bad)] if bad else []
+    seen_here = any(i["comparison"]["evidence"] == "direct" for i in items)
+    sums = summary(items, seen_here)
     facts = {"sourceSha256": flash.sha, "operatingSystem": flash.os, "ecu": defs["ecm_family"], "toolVersion": VERSION,
              "calibration": ref["files"].get(flash.sha, {}).get("calibration", "") if ref else "",
-             "hpTunersSource": ref["source"] if ref else "none"}
+             "hpTunersSource": ref["source"] if ref else "none", "confirmations": sums}
     doc = {"snapshot": facts, "warnings": warnings, "segments": flash.segments, "calibrations": items, "coverage": coverage}
-    (out / "extraction.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    (out / "extraction.json").write_text(json.dumps(private(doc), indent=1, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     tables = []
     for i in items:
         if i["size"] == "1" or "codes" in i:
@@ -393,6 +926,7 @@ def write_outputs(out, flash, items, defs, ref):
                     "channel": a["name"]} for r, a in i["axes"].items()}
         note = ["stored at " + i["address"], "firmware confidence: " + i["firmware"]]
         note += ["HP Tuners %s %s" % (i["hptId"], i["hptName"])] if i["hptId"] else []
+        note += ["not verified: " + n for n in i["notVerified"] if n not in i["compared"]]
         note += ["%s axis: %s%s" % (r, a["basis"], " (HP Tuners shows %s)" % a["hpTunersAxis"].strip() if "hpTunersAxis" in a else "")
                  for r, a in i["axes"].items()]
         note += [s for s in (i["compared"], i["correction"], i["limit"]) if s]
@@ -401,24 +935,30 @@ def write_outputs(out, flash, items, defs, ref):
                        "shape": ([int(n) for n in i["size"].split(" x ")][::-1] + [1, 1])[:3],
                        "inferredFeatureStatus": i["inferredFeatureStatus"]})
     count = collections.Counter(i["hpTuners"] for i in items)
-    brief = [{k: v for k, v in i.items() if k not in ("values", "stored", "axes", "codes")} for i in items]
+    brief = [{k: v for k, v in i.items() if k not in ("values", "stored", "axes", "codes", "comparison")} for i in map(flat, items)]
     page = {"snapshot": facts, "calibrations": brief, "tables": tables, "codes": [dict(c, lamp="yes" if c["serviceEngineSoon"] else "no") for c in codes],
             "coverage": coverage, "corrections": [i for i in brief if i["correction"] or i["history"]], "segments": flash.segments}
     page["ui"] = {
         "facts": " · ".join(filter(None, ["GM E92", facts["calibration"], "operating system " + flash.os, "file " + flash.sha[:16],
                                                "calibration checksums valid" if not bad else warnings[0]])),
-        "note": "Firmware confidence says how well reverse engineering supports an item. HP Tuners result is a separate, cell by cell "
-                "comparison with VCM Editor: " + ", ".join("%d %s" % (n, k) for k, n in count.most_common()) + ". The firmware evidence for each item is in calibrations.csv."
+        "note": ("Firmware confidence says how well address, type and scaling are supported, not what the setting is. \"Identified by\" says what "
+                 "the name rests on. " + ("The HP Tuners result is a separate, cell by cell comparison of this file with VCM Editor: " if seen_here else
+                                          "This file was not compared with HP Tuners. Results that say \"identical\" rest on another file that holds the same data: ") +
+                 ", ".join("%d %s" % (n, k) for k, n in count.most_common()) +
+                 ". Of %d confirmed settings, %d have no limitation and %d are confirmed with limitations: a part of them has no independent check. "
+                 % tuple(sums["settings"][k] for k in ("confirmedInAll", "unconditional", "withLimitations")) +
+                 "The column \"Limitations\" names it. \"Not verified\" does the same for settings that are not confirmed. The firmware evidence for each item is in calibrations.csv.")
                 if ref else "Not compared with HP Tuners.",
         "hide": "Hide items that hold only zeros",
-        "tabs": {"calibrations": ["Calibrations", ["name", "shown", "unit", "size", "hpTuners", "hptId", "hptName", "identifiedBy", "firmware", "address",
+        "tabs": {"calibrations": ["Calibrations", ["name", "shown", "unit", "size", "hpTuners", "limitations", "notVerified", "evidence", "hptId", "hptName", "identifiedBy",
+                                                   "firmware", "address",
                                                    "storedType", "scaling", "limit"],
-                                  ["Calibration", "Value or range", "Unit", "Size", "HP Tuners result", "HP Tuners ID", "HP Tuners name",
+                                  ["Calibration", "Value or range", "Unit", "Size", "HP Tuners result", "Limitations", "Not verified", "Evidence", "HP Tuners ID", "HP Tuners name",
                                    "Identified by", "Firmware confidence", "Address", "Stored as", "Scaling", "What is open"]],
                  "tables": ["Tables"],
                  "codes": ["Trouble codes", ["code", "description", "mode", "lamp"], ["Code", "HP Tuners description", "Error mode", "Service engine soon"]],
-                 "coverage": ["HP Tuners coverage", ["id", "name", "category", "size", "unit", "extractedAs", "state", "tuned"],
-                              ["HP Tuners ID", "HP Tuners name", "Category", "Size", "Unit", "Extracted as", "State", "Changed in tuned files"]],
+                 "coverage": ["HP Tuners coverage", ["id", "name", "category", "size", "unit", "extractedAs", "resultInThisFile", "stateInComparedFiles", "tuned"],
+                              ["HP Tuners ID", "HP Tuners name", "Category", "Size", "Unit", "Extracted as", "Result in this file", "State in the compared files", "Changed in tuned files"]],
                  "corrections": ["Corrections", ["name", "definedIn", "firstName", "suppliedName", "correction", "history", "suppliedResult",
                                                  "compared"],
                                  ["Calibration", "First defined in", "Round 1 name", "Round 2 name", "Corrected here",
@@ -426,39 +966,73 @@ def write_outputs(out, flash, items, defs, ref):
                  "segments": ["File segments", ["segment", "name", "start", "end", "partNumber", "checksum"],
                               ["Segment", "Contents", "Start", "End", "Part number", "Checksum"]]}}
     page["ui"]["tabs"] = {k: v for k, v in page["ui"]["tabs"].items() if page[k]}
-    data = json.dumps(page, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
+    data = json.dumps(private(page), ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
     tpl = (ROOT / "tools" / "motec_m1_report.html").read_text(encoding="utf-8")
     title = "GM E92 calibration" + (", " + facts["calibration"] if facts["calibration"] else "")
-    (out / "report.html").write_text(tpl.replace("@@TITLE@@", html.escape(title)).replace("@@DATA@@", data), encoding="utf-8")
+    (out / "report.html").write_text(tpl.replace("@@TITLE@@", html.escape(private(title))).replace("@@DATA@@", data), encoding="utf-8")
     return count, warnings
 
 
+class Arguments(argparse.ArgumentParser):
+    def error(self, message):
+        super().error(private(message))
+
+
+def load(path):
+    """JSON without numbers that are none and without entries that are there twice, both of which Python would accept."""
+    def no(text):
+        raise Refusal("%s in %s is not a finite number" % (text, pathlib.Path(path).name))
+
+    def once(pairs):
+        twice = [k for k, n in collections.Counter(k for k, _ in pairs).items() if n > 1]
+        if twice:
+            raise Refusal("%s is there twice in %s" % (", ".join(twice), pathlib.Path(path).name))
+        return dict(pairs)
+    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=once, parse_constant=no,
+                      parse_float=lambda t: v if math.isfinite(v := float(t)) else no(t))
+
+
+def say(text, to=None):
+    """Every message goes through the privacy filter, and no letter a console cannot show stops the tool."""
+    to = to or sys.stdout
+    text = private(str(text))
+    print(text.encode(getattr(to, "encoding", None) or "utf-8", "backslashreplace").decode(getattr(to, "encoding", None) or "utf-8"), file=to)
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Extract GM E92 calibrations into readable files.")
+    ap = Arguments(description="Extract GM E92 calibrations into readable files.")
     ap.add_argument("flash")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r5.json"))
-    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r5.json"), help="HP Tuners tables and corrections (optional)")
+    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r6a.json"))
+    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r6ag.json"), help="HP Tuners tables and corrections (optional)")
     a = ap.parse_args(argv)
     try:
         flash = Flash(pathlib.Path(a.flash).read_bytes())
-        defs = json.loads(pathlib.Path(a.definitions).read_text(encoding="utf-8"))
-        ref = pathlib.Path(a.reference)
-        ref = json.loads(ref.read_text(encoding="utf-8")) if ref.is_file() else None
+        defs = load(a.definitions)
+        ref = load(a.reference) if pathlib.Path(a.reference).is_file() else None
         items = run(flash, defs, ref)
+        count, warnings = write_outputs(pathlib.Path(a.out), flash, items, defs, ref)
     except Refusal as e:
-        print("Not extracted: %s" % e, file=sys.stderr)
+        say("Not extracted: %s" % e, sys.stderr)
         return 2
     except OSError as e:
-        print(private("Cannot read %s: %s" % (e.filename, e.strerror)), file=sys.stderr)
+        say("Cannot read or write %s: %s" % (e.filename, e.strerror), sys.stderr)
         return 2
-    count, warnings = write_outputs(pathlib.Path(a.out), flash, items, defs, ref)
-    print("%d calibrations from operating system %s" % (len(items), flash.os))
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        say("Not extracted: the definitions or the reference file is not valid JSON (%s)" % type(e).__name__, sys.stderr)
+        return 2
+    except Exception as e:                                             # the text of an unknown error can hold anything, so only its kind is told
+        say("Not extracted: unexpected %s. The definitions or the reference file may be damaged." % type(e).__name__, sys.stderr)
+        return 2
+    say("%d calibrations from operating system %s" % (len(items), flash.os))
     for k, n in count.most_common():
-        print("  %3d %s" % (n, k))
+        say("  %3d %s" % (n, k))
+    if ref:
+        say("Confirmed: %(unconditional)d without limitation, %(withLimitations)d with limitations"
+            % summary(items, False)["settings"])
     for w in warnings:
-        print("Warning: " + w)
-    print("Report: %s" % (pathlib.Path(a.out) / "report.html"))
+        say("Warning: " + w)
+    say("Report: %s" % (pathlib.Path(a.out) / "report.html"))
     return 0
 
 

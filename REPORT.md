@@ -64,6 +64,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 53. E3.4-C final independent holdout validation, H4–H7; F02 accepted (2026-12-10, submitted for independent review)
 - 54. E3.4 final acceptance record — E3.4-A, B and C ACCEPTED WITH DOCUMENTED LIMITATIONS; closeout prepared, commit not yet authorized (2026-12-10)
 - 55. MoTeC M1 closeout — M1-A, M1-B and M1-C closed with documented limitations (2026-12-15)
+- 56. GM E92 Round 6A acceptance record — extraction tool 0.5.4 accepted; work groups B and C open (2026-12-17)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -10320,5 +10321,69 @@ Every f32 value is bit-exact against the export.
 - The shipped holdout lock still refuses H1 and H2 by hash.
 - Deferred C2–C5 strictness work and the C1-r2 deferred findings
   (ENGINEERING_BACKLOG.md).
+
+Earlier sections are unchanged apart from the added index line.
+
+## 56. GM E92 Round 6A acceptance record — extraction tool 0.5.4 accepted; work groups B and C open (2026-12-17)
+
+The owner accepted `tools/gm_e92_extract.py` 0.5.4 for Round 6A (work group A
+of the Round 6 rebuttal) on 2026-12-17, after both independent reviewers,
+Grok and Antigravity, returned ACCEPT. GM E92 extraction stays active; it is
+not closed.
+
+### 56.1 What 0.5.4 changes from 0.5.0 (baseline `9d495a7`)
+
+- 0.5.1: the tool refuses or reports as not compared what 0.5.0 could pass
+  over: ill-fitting or missing axes, lost layers, other units, header shifts,
+  addresses outside the file, results without HP Tuners data, and VINs in lower
+  case or in messages.
+- 0.5.2: the output files change together or not at all; a confirmation taken
+  over from another file is compared again with that file's HP Tuners data;
+  every part of a comparison is named.
+- 0.5.3: one confirmation policy. Findings either limit a confirmation or only
+  describe it; any other finding leaves a setting unconfirmed.
+- 0.5.4: an axis read from the file whose use the definitions mark as not
+  traced limits its setting. Where sites come from and whether their use was
+  traced are kept apart. Eight axes in eight settings are affected.
+
+No stored value, scaled value, address, size, type, scale or unit of 0.5.0
+changed in the ten files, apart from the known 0.5.1 corrections of firmware
+confidence (60 fields) and units (10).
+
+### 56.2 Accepted results
+
+| Item | Result |
+|---|---|
+| Settings extracted per file | 1,065 |
+| Confirmed settings | 460 without limitation, 142 with limitations (602) |
+| Confirmed HP Tuners IDs | 459 without limitation, 151 with limitations (610 of 1,143) |
+| GM E92 tests | 109 passed, 0 failed |
+| Other suites | core 52/52, AiM adapter 56/56, AiM validation 16/16, MaxxECU 34/34, time series 148/148, MoTeC M1 phase E2 gate MET |
+| Mutations | 203 of 203 noticed |
+| Ten-file regression | passed; two runs give identical bytes |
+
+### 56.3 Independent acceptance
+
+- **Antigravity:** ACCEPT, 0 defects, 0 regressions, 10 of 10 checks. All 44
+  earlier Round 6A findings (CL-R6A-01–14, CHAT-R6A-01–08, AV-01–14,
+  AG-R6A-01–08) closed, three of them as accepted limitations (CHAT-R6A-02,
+  CHAT-R6A-04, AV-13). Kept on the owner's Drive in
+  `reviews/GM-E92-v054-Final-Acceptance-Antigravity`.
+- **Grok:** ACCEPT, no outstanding defect. Grok worked signed out of Drive; its
+  two original files were copied unchanged to
+  `reviews/GM-E92-v054-Final-Acceptance-Grok` with an archive note and hashes.
+- **Archive limitation:** the earlier Grok review of 0.5.2 was never supplied,
+  as a package or a transcript. It is not archived, and nothing of it was
+  verified.
+- Both reviewers checked the four working files at tool hash `7d6efa20…`; the
+  committed files are those files.
+
+### 56.4 Retained limitations and open work
+
+Listed in ENGINEERING_BACKLOG.md under GM E92: the accepted Round 6A
+limitations, the eight untraced axes, work group B (identities, found settings,
+axes, scales, texts, firmware-only items) and work group C (unresolved
+research). Definitions, flash files, HP Tuners files, outputs and review
+evidence stay in git-ignored `local/gm-e92/`.
 
 Earlier sections are unchanged apart from the added index line.

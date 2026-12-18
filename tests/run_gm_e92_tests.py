@@ -7,14 +7,18 @@ The first group runs on a made-up flash image. The second runs on the private
 files under local/gm-e92 and is reported as NOT RUN when they are absent.
 """
 import collections
+import contextlib
 import csv
 import glob
 import io
 import json
+import os
 import pathlib
 import struct
+import subprocess
 import sys
 import tempfile
+import traceback
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -38,7 +42,7 @@ def flash(fill=lambda image: None, full=True):
 
 def definition(address, kind, size, **more):
     return {"id": "t", "name": "T", "category": "c", "units": "", "cpu_address": "0x%06X" % address, "data_type": kind, "scale": 1.0,
-            "dimensions": size, "axes": {}, "scaling_formula": "", "confidence": "", "evidence": "", **more}
+            "dimensions": size, "axes": {}, "scaling_formula": "", "confidence": "high", "evidence": "", **more}
 
 
 def memory(address, kind, n, **more):
@@ -77,10 +81,10 @@ def numeric_conversion():
 
 
 def display_units():
-    assert g.same(100, 212, "°F") and g.same(-40, -40, "°F") and not g.same(100, 213, "°F")
-    assert g.same(100, 73.7562149277, "lb·ft") and g.same(40, 0.04, "g") and g.same(160.9344, 100, "mph")
-    assert g.same(3.785411784, 1, "gal") and g.same(473.5, 762.024384, "mi⁻¹")
-    assert not g.same(0.000002, 0.000001, "")            # small coefficients are not lost in the tolerance
+    assert g.same(100, 212, "°F", "°C") and g.same(-40, -40, "°F", "°C") and not g.same(100, 213, "°F", "°C")
+    assert g.same(100, 73.7562149277, "lb·ft", "N·m") and g.same(40, 0.04, "g", "mg") and g.same(160.9344, 100, "mph", "km/h")
+    assert g.same(3.785411784, 1, "gal", "L") and g.same(473.5, 762.024384, "mi⁻¹", "rev/km")
+    assert not g.same(0.000002, 0.000001, "", "")        # small coefficients are not lost in the tolerance
 
 
 def dimensions_and_axis_order():
@@ -111,7 +115,7 @@ def headers():
     f = flash(fill)
     read = lambda a, t, h, **k: g.extract(f, definition(a, t, [2, 3], header_format=h, **k))
     assert read(0x060000, "uint16", "u16_nx_ny")["values"] == [[[0, 1, 2], [3, 4, 5]]]
-    assert read(0x060100, "int8", "u8_nx_ny_shift")["values"] == [[[-3, -2, -1], [0, 1, 2]]]
+    assert read(0x060100, "int8", "u8_nx_ny_shift", header_shift=1)["values"] == [[[-3, -2, -1], [0, 1, 2]]]
     stacked = read(0x060200, "int16", "stacked_u16_len_per_row", row_stride_bytes=8)
     assert stacked["values"] == [[[0, 1, 2], [10, 11, 12]]] and stacked["dataAddress"] == "0x060202"
     assert refuses(lambda: g.extract(f, definition(0x060000, "uint16", [3, 2], header_format="u16_nx_ny")))
@@ -136,7 +140,8 @@ def axis_basis():
 
 def comparison_finds_differences():
     f = flash(lambda im: put(im, 0x060000, "6H", *range(6)))
-    t = g.extract(f, definition(0x060000, "uint16", [2, 3], axes={"x": {"name": "X", "units": "", "kind": "explicit_labels", "labels": ["0", "1", "2"]}}))
+    labels = lambda *v: {"name": "X", "units": "", "kind": "explicit_labels", "labels": list(v)}
+    t = g.extract(f, definition(0x060000, "uint16", [2, 3], axes={"x": labels("0", "1", "2"), "y": labels("a", "b")}))
     seen = lambda **k: {"unit": "", "x": [0, 1, 2], "xUnit": "", "y": ["a", "b"], "yUnit": "", "cells": [[0, 1, 2], [3, 4, 5]], **k}
     assert g.compare(t, seen()) == []
     assert g.compare(t, seen(cells=[[0, 1, 2], [3, 4, 6]])) == ["1 of 6 values differ"]
@@ -147,20 +152,21 @@ def comparison_finds_differences():
 def firmware_axes_and_display_axes():
     """Where HP Tuners shows other axes, another row length or a rounded scale, the output keeps what the firmware uses and says so."""
     f = flash(lambda im: (put(im, 0x060000, "6H", *range(5), 32768), put(im, 0x060100, "3H", 0, 600, 800)))
-    axes = {"x": memory(0x060100, "uint16", 3), "y": {"name": "Y", "units": "", "kind": "explicit_labels", "labels": [1, 2]}}
+    axes = {"x": memory(0x060100, "uint16", 3, units="rpm"), "y": {"name": "Y", "units": "", "kind": "explicit_labels", "labels": [1, 2], "source": "firmware"}}
     d = definition(0x060000, "uint16", [2, 3], axes=axes, defined_in="Round 5")
-    labels = lambda *v: {"name": "Shown", "units": "rpm", "kind": "explicit_labels", "labels": list(v), "source": "HP Tuners"}
+    labels = lambda *v, u="": {"name": "Shown", "units": u, "kind": "explicit_labels", "labels": list(v), "source": "HP Tuners"}
     table = {"name": "T", "text": {"unit": "", "x": [0, 500], "xUnit": "rpm", "y": [1, 2, 3], "yUnit": "", "cells": [[0, 1], [2, 3], [4, 32769]]}}
-    fix = {"hpt": "1", "value_tolerance": 1, "display": {"size": [3, 2], "axes": {"x": labels(0, 500), "y": labels(1, 2, 3)}}}
-    ref = {"extra": [], "round1": {}, "digests": {}, "tables": {"1": table}, "parameters": {"t": fix}, "files": {f.sha: {"tables": {"1": table}, "values": {}}}}
+    fix = {"hpt": "1", "value_tolerance": {"tolerance": 1, "unit": ""}, "display": {"size": [3, 2], "axes": {"x": labels(0, 500, u="rpm"), "y": labels(1, 2, 3)}}}
+    ref = {"extra": [], "round1": {}, "digests": {}, "tables": {"1": table}, "parameters": {"t": fix}, "files": {f.sha: {"calibration": "", "tables": {"1": table}, "values": {}}}}
     run = lambda: g.run(f, {"target_os": "99999999", "parameters": [d]}, ref)[0]
     item = run()
-    assert item["hpTuners"] == g.CONFIRMED and item["compared"] == "all 6 values agree, HP Tuners shows other axes than the firmware uses"
+    assert item["hpTuners"] == LIMITED and item["compared"].startswith("all 6 values agree; values within 1; not verified: x sites: HP Tuners shows another axis than the firmware uses (Shown, 0 to 500 rpm)")
     assert item["values"] == [[[0, 1, 2], [3, 4, 32768]]] and item["axes"]["x"]["values"] == [0, 600, 800] and item["axes"]["x"]["basis"] == g.READ
     assert item["axes"]["x"]["hpTunersAxis"] == "Shown, 0 to 500 rpm" and item["axes"]["x"]["hpTunersSites"] == [0, 500]
     table["text"]["x"] = [0, 400]                                                        # HP Tuners shows something not on record
     assert run()["hpTuners"] == g.DIFFERS
-    table["text"]["x"], fix["value_tolerance"] = [0, 500], 0
+    table["text"]["x"] = [0, 500]
+    del fix["value_tolerance"]
     assert run()["compared"] == "1 of 6 values differ"
 
 
@@ -172,12 +178,13 @@ def whole_run():
         put(im, 0x1C0000, "3H", 0x0005, 0x0016, 0x0036)
         im[0x1D0000:0x1D0011] = FAKE_VIN.encode()
     f = flash(fill)
+    axes = {role: {"name": role, "units": "", "kind": "explicit_labels", "labels": [1, 2], "source": "firmware"} for role in "xy"}
     codes = {"name": "Code", "units": "", "kind": "dtc_code_table_u16", "cpu_address": "0x1C0000", "length": 3}
     defs = {"target_os": "99999999", "ecm_family": "E92", "parameters": [
-        definition(0x060000, "uint16", [2, 2], id="a", defined_in="Round 3", evidence="seen in " + FAKE_VIN),
-        definition(0x060000, "uint16", [2, 2], id="b", defined_in="Round 3"),
+        definition(0x060000, "uint16", [2, 2], id="a", defined_in="Round 3", evidence="seen in " + FAKE_VIN, axes=axes),
+        definition(0x060000, "uint16", [2, 2], id="b", defined_in="Round 3", axes=axes),
         definition(0x060010, "uint8", [3], id="codes", defined_in="Round 3", axes={"x": codes})]}
-    table = {"name": "Table", "text": {"unit": "", "x": ["", ""], "xUnit": "", "y": ["", ""], "yUnit": "", "cells": [[1, 2], [3, 4]]}}
+    table = {"name": "Table", "text": {"unit": "", "x": [1, 2], "xUnit": "", "y": [1, 2], "yUnit": "", "cells": [[1, 2], [3, 4]]}}
     listed = {"P0005": [False, g.MODES[0]], "P0016": [True, g.MODES[1]], "P0036": [True, g.MODES[2]]}
     cover = {"id": 1, "name": "Table", "category": "", "size": "2 x 2", "unit": "", "extractedAs": "a", "state": "confirmed", "tuned": "no"}
     ref = {"source": "made up", "calibration": "", "extra": [], "round1": {}, "digests": {}, "code_names": {"P0016": "Cam"}, "tables": {"1": table, "50": {"name": "L"}},
@@ -199,25 +206,1181 @@ def whole_run():
     assert refuses(lambda: g.run(f, dict(defs, target_os="1"), ref))
     assert len(g.run(f, defs, None)) == 3
     other = [i["hpTuners"] for i in g.run(f, defs, dict(ref, files={}))]                     # a file without a capture
-    assert other == [g.UNREAD, g.UNPROVEN, g.UNREAD]
+    assert other == [g.NOT_COMPARED, g.UNPROVEN, g.NOT_COMPARED]
     ref["parameters"]["b"]["identity"] = "firmware"
     assert g.run(f, defs, ref)[1]["hpTuners"] == g.BY_CODE
     assert g.run(f, defs, dict(ref, files={}))[1]["hpTuners"] == g.BY_CODE_UNREAD
 
 
+# --- defects found in Round 6; every test in DEFECTS fails on tool 0.5.0 ---
+
+AGREEMENT = {g.CONFIRMED, g.CORRECTED, g.SHARED, g.AGREES, g.BY_CODE, g.IDENTICAL}
+SIX = [[1, 2, 3], [4, 5, 6]]
+
+
+def two_by_three(image):
+    put(image, 0x060000, "6H", *range(1, 7))
+
+
+def sites(*labels, unit=""):
+    return {"name": "A", "units": unit, "kind": "explicit_labels", "labels": list(labels), "source": "firmware"}
+
+
+def shown(rows, x=(), y=(), unit="", xu="", yu=""):
+    """A table as HP Tuners shows it."""
+    return {"unit": unit, "x": list(x), "xUnit": xu, "y": list(y), "yUnit": yu, "cells": rows}
+
+
+def ran(d, fix=None, tables=(), fill=two_by_three, captured=True, listed=True, **seen):
+    """The result for one made-up setting; tables: what HP Tuners shows for IDs 1, 2 and so on."""
+    f = flash(fill)
+    tables = {str(n): {"name": "T", "text": t} for n, t in enumerate(tables, 1)}
+    ref = {"source": "", "calibration": "", "extra": [], "round1": {}, "digests": {}, "code_names": {}, "coverage": [], "tables": tables or {"1": {"name": "T"}},
+           "parameters": {d["id"]: {"hpt": "1", **(fix or {})}} if listed else {},
+           "files": {f.sha: {"calibration": "", "tables": tables, "values": {}, **seen}} if captured else {}}
+    return g.run(f, {"target_os": "99999999", "ecm_family": "E92", "parameters": [{"defined_in": "Round 5", **d}]}, ref)[0]
+
+
+def private_in_any_case():
+    for vin in (FAKE_VIN, FAKE_VIN.lower(), FAKE_VIN.capitalize(), "1AAAA11a1a1000001"):
+        assert g.private("x " + vin + ".bin") == "x [VIN removed].bin", "a number in another case is not hidden"
+    plain = "hpt_12360_cranking_ve_vs_map_vs_rpm 0x066668 9d495a70189d6490f6ed3226187c808ef9c5871a 0.30000000000000004"
+    assert g.private(plain) == plain
+
+
+def private_in_every_output():
+    """The number is put into every text that can reach a file."""
+    say = "from " + FAKE_VIN
+    d = definition(0x060000, "uint16", [2, 3], name=say, evidence=say, limitations=say, scaling_formula=say, category=say,
+                   axes={"x": sites(say, "b", "c", unit=say), "y": sites("a", "b")})
+    f = flash(two_by_three)
+    cover = {"id": 1, "name": say, "category": say, "size": "", "unit": "", "extractedAs": "t", "state": say, "tuned": say, "kind": say, "varies": say, "identifiedBy": say}
+    ref = {"source": say, "calibration": say, "extra": [], "round1": {"t": say}, "digests": {}, "code_names": {}, "coverage": [cover], "tables": {"1": {"name": say}},
+           "parameters": {"t": {"hpt": "1", "limit": say, "correction": say, "history": say, "support": say}},
+           "files": {f.sha: {"calibration": say, "tables": {}, "values": {}}}}
+    defs = {"target_os": "99999999", "ecm_family": say, "parameters": [d]}
+    with tempfile.TemporaryDirectory() as folder:
+        g.write_outputs(pathlib.Path(folder), f, g.run(f, defs, ref), defs, ref)
+        leaks = sorted(p.name for p in pathlib.Path(folder).iterdir() if FAKE_VIN in p.read_text(encoding="utf-8-sig"))
+    assert not leaks, "the number is in " + ", ".join(leaks)
+
+
+def private_in_messages():
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        (folder / "f.bin").write_bytes(flash(two_by_three).data)
+        defs = {"target_os": "99999999", "ecm_family": "E92", "parameters": [definition(0x060000, "uint16", [2, 3])]}
+        (folder / "d.json").write_text(json.dumps(defs), encoding="utf-8")
+        wrong = definition(0x060000, "uint16", [3], id=FAKE_VIN, header_format="u16_len")
+        (folder / "bad.json").write_text(json.dumps(dict(defs, parameters=[wrong])), encoding="utf-8")
+        (folder / "file").write_text("", encoding="utf-8")
+        fixed = ["--reference", str(folder / "none.json"), "--definitions"]
+        cases = {"report path": [str(folder / "f.bin"), "--out", str(folder / FAKE_VIN), *fixed, str(folder / "d.json")],
+                 "refusal": [str(folder / "f.bin"), "--out", str(folder / "o"), *fixed, str(folder / "bad.json")],
+                 "missing file": [str(folder / (FAKE_VIN + ".bin")), "--out", str(folder / "o")],
+                 "folder that cannot be made": [str(folder / "f.bin"), "--out", str(folder / "file" / FAKE_VIN), *fixed, str(folder / "d.json")],
+                 "unknown argument": [str(folder / "f.bin"), "--out", "o", FAKE_VIN + ".bin"]}
+        leaks = []
+        for name, args in cases.items():
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                try:
+                    g.main(args)
+                except (SystemExit, OSError) as e:                                       # an error the tool lets through is printed by Python
+                    said.write(str(e))
+            if FAKE_VIN in said.getvalue():
+                leaks.append(name)
+    assert not leaks, "the number is printed: " + ", ".join(leaks)
+
+
+def identity_area_is_never_read():
+    f = flash(lambda im: im.__setitem__(slice(0x020000, 0x020011), FAKE_VIN.encode()))
+    for at in (0x020000, 0x03FFFE):
+        assert refuses(lambda: g.extract(f, definition(at, "uint8", [4]))), "0x%06X was read" % at
+    assert refuses(lambda: g.axis(f, memory(0x020000, "uint8", 4)))
+    assert f.read(0x040000, "B") == (0,)
+
+
+def result_needs_a_capture():
+    d = definition(0x060000, "uint16", [2, 3])
+    for status in ("agrees", "differs"):
+        for captured in (True, False):
+            got = result(d, {"hpt": None, "hpt_name": "N", "status": status}, captured=captured)
+            assert got not in AGREEMENT | {g.DIFFERS}, "without any HP Tuners data: " + got
+    got = ran(d, captured=False)["hpTuners"]
+    assert "confirmed" not in got, "no file was ever compared: " + got
+    got = ran(d, listed=False)["hpTuners"]
+    assert got != g.ABSENT, "not in the reference: " + got
+
+
+def empty_capture_is_no_result():
+    axes = {"x": sites(1, 2, 3), "y": sites(1, 2)}
+    for rows in ([[None] * 3] * 2, [[1, 2, 3], [4, 5, None]]):
+        got = ran(definition(0x060000, "uint16", [2, 3], axes=axes), tables=[shown(rows, [1, 2, 3], [1, 2])])
+        assert got["hpTuners"] not in AGREEMENT | {g.DIFFERS}, "%s: %s" % (got["hpTuners"], got["compared"])
+    d = definition(0x060000, "uint8", [2], axes={"x": {"name": "C", "units": "", "kind": "dtc_code_table_u16", "cpu_address": "0x1C0000", "length": 2}})
+    got = ran(d, codes={}, fill=lambda im: put(im, 0x1C0000, "2H", 5, 6))["hpTuners"]
+    assert got not in AGREEMENT | {g.DIFFERS}, "no trouble codes were read: " + got
+
+
+def text_follows_the_result():
+    for n, text in ((1, "the value agrees"), (2, "1 of 1 values differ")):
+        assert (got := ran(definition(0x060000, "uint16", []), tables=[shown([[n]], [""], [""])])["compared"]) == text, "HP Tuners shows %d, stored is 1: %s" % (n, got)
+
+
+def axis_that_does_not_fit_is_refused():
+    for role, a in (("x", sites(1, 2)), ("y", sites(1, 2, 3)), ("z", sites(1, 2))):
+        assert refuses(lambda: g.extract(flash(two_by_three), definition(0x060000, "uint16", [2, 3], axes={role: a}))), role + " axis was left out silently"
+
+
+def missing_axis_is_not_confirmed():
+    full, table = {"x": sites(1, 2, 3), "y": sites(1, 2)}, shown(SIX, [1, 2, 3], [1, 2])
+    assert ran(definition(0x060000, "uint16", [2, 3], axes=full), tables=[table])["hpTuners"] == g.CONFIRMED
+    for role in "xy":
+        for identity in ({}, {"identity": "shared"}, {"identity": "firmware"}, {"identity": "weak"}):
+            got = ran(definition(0x060000, "uint16", [2, 3], axes={role: full[role]}), identity, [table])
+            assert got["hpTuners"] not in AGREEMENT | {g.DIFFERS}, "%s: %s" % (got["hpTuners"], got["compared"])
+
+
+def layers_without_an_axis_are_not_confirmed():
+    d = definition(0x060000, "uint16", [2, 1, 3], axes={"x": sites(1, 2, 3), "z": sites("a", "b")})
+    got = ran(d, {"hpt": ["1", "2"]}, [shown([row], [1, 2, 3], [""]) for row in SIX])
+    assert got["hpTuners"] not in AGREEMENT, "%s: %s" % (got["hpTuners"], got["compared"])
+
+
+def label_axes_are_compared_in_full():
+    item = g.extract(flash(two_by_three), definition(0x060000, "uint16", [2, 3], axes={"x": sites("A", "B", "C"), "y": sites(1, 2)}))
+    assert g.compare(item, shown(SIX, "ABC", [1, 2])) == []
+    for x in ("A", "", "ABCD", "ABD"):
+        assert g.compare(item, shown(SIX, x, [1, 2])) == ["x axis differs"], "labels A, B, C against %s: no difference" % (", ".join(x) or "none")
+
+
+def units_of_one_quantity_only():
+    """The stored number is chosen so that the old conversion, which looked at the HP Tuners unit only, gives agreement."""
+    fill = lambda im: put(im, 0x060000, "2f", 1.3558179483, 1000)
+    for ours, theirs, n, ok in (("rpm", "lb·ft", 1, False), ("kPa", "lb·ft", 1, False), ("N·m", "lb·ft", 1, True), ("lb·ft", "lb·ft", 1.3558179483, True)):
+        d = definition(0x060000, "float32", [], units=ours)
+        for got in (ran(d, tables=[shown([[n]], [""], [""], theirs)], fill=fill),
+                    ran(d, {"hpt_value": n, "hpt_unit": theirs, "tolerance": 1e-4}, fill=fill, values={"t": n})):
+            assert (got["hpTuners"] == g.CONFIRMED) == ok and got["hpTuners"] != g.DIFFERS, "%s against %s: %s" % (ours, theirs, got["hpTuners"])
+    d = definition(0x060000, "float32", [2], axes={"x": sites(0, 100, unit="degC")})
+    for unit, ok in (("°F", True), ("rpm", False)):                                          # a curve shown as one column
+        got = ran(d, tables=[shown([[1.3558179483], [1000]], [""], [32, 212], yu=unit)], fill=fill)["hpTuners"]
+        assert (got == g.CONFIRMED) == ok, "column with %s: %s" % (unit, got)
+
+
+def unit_left_out_by_hp_tuners():
+    d, table = definition(0x060000, "uint16", [], units="Nm"), shown([[1]], [""], [""])
+    got = ran(d, tables=[table])["hpTuners"]
+    assert got not in AGREEMENT | {g.DIFFERS}, "N·m against no unit: " + got
+    assert ran(dict(d, units="EQ Ratio"), tables=[table])["hpTuners"] == g.CONFIRMED
+
+
+def blank_axis_is_not_compared():
+    """HP Tuners shows the values but no sites: nothing to agree with, and no difference either."""
+    for role, blank in (("x", ["", "", ""]), ("y", ["", ""])):
+        table = shown(SIX, **{"x": [1, 2, 3], "y": [1, 2], role: blank})
+        got = ran(definition(0x060000, "uint16", [2, 3], axes={"x": sites(1, 2, 3), "y": sites(1, 2)}), tables=[table])
+        assert got["hpTuners"] not in AGREEMENT | {g.DIFFERS}, "blank %s sites: %s" % (role, got["hpTuners"])
+
+
+def display_size_keeps_every_cell():
+    item = {"id": "t", "values": [SIX, [[7, 8, 9], [10, 11, 12]]], "axes": {}}
+    laid = g.as_shown(item, {"display": {"size": [3, 2], "axes": {}}})["values"]
+    assert laid == [[[1, 2], [3, 4], [5, 6]], [[7, 8], [9, 10], [11, 12]]], "%d of 2 layers left" % len(laid)
+    for size in ([99, 4], [2, 2], [0, 6]):
+        assert refuses(lambda: g.as_shown(item, {"display": {"size": size, "axes": {}}})), "size %s accepted" % size
+    assert refuses(lambda: g.as_shown(item, {"display": {"axes": {"x": {}}}}))
+
+
+def display_axis_needs_its_role():
+    got = {"display": {"axes": {"x": sites(1, 2, 3)}}}
+    assert refuses(lambda: ran(definition(0x060000, "uint16", [2, 3], axes={"y": sites(1, 2)}), got, [shown(SIX, [1, 2, 3], [1, 2])]))
+
+
+def layer_count_is_checked_first():
+    axes = {"x": sites(1, 2, 3), "y": sites(1, 2)}
+    got = ran(definition(0x060000, "uint16", [2, 3], axes=axes), {"hpt": ["1", "2"]}, [shown(SIX, [1, 2, 3], [1, 2])] * 2)
+    assert got["hpTuners"] == g.DIFFERS and got["compared"] == "1 layers, HP Tuners 2 tables"
+
+
+def every_row_has_its_length():
+    item = g.extract(flash(two_by_three), definition(0x060000, "uint16", [2, 3], axes={"x": sites(1, 2, 3), "y": sites(1, 2)}))
+    for rows in ([[1, 2, 3], [4, 5]], [[1, 2, 3], [4, 5, 6, 7]], []):
+        found = g.compare(item, shown(rows, [1, 2, 3], [1, 2]))
+        assert found and found[0].startswith("size"), "rows of %s cells: no difference" % [len(r) for r in rows]
+
+
+def header_shift_is_checked():
+    f = flash(lambda im: put(im, 0x060000, "BBB6b", 3, 2, 7, *range(6)))
+    read = lambda **k: g.extract(f, definition(0x060000, "int8", [2, 3], header_format="u8_nx_ny_shift", **k))
+    assert read(header_shift=7)["size"] == "2 x 3"
+    assert refuses(lambda: read(header_shift=2)), "shift 7 accepted for 2"
+    assert refuses(read), "shift accepted without an expected one"
+
+
+def sizes_and_headers_fit():
+    def fill(im):
+        put(im, 0x060100, "HH6H", 3, 2, *range(6))
+        put(im, 0x060200, "H3H", 3, 3, 3, 3)
+    f = flash(fill)
+    read = lambda a, size, h, **k: lambda: g.extract(f, definition(a, "uint16", size, header_format=h, **k))
+    assert refuses(read(0x060100, [3], "u16_nx_ny")), "3 x 2 read as a row of 3"
+    assert refuses(read(0x060200, [2, 3], "stacked_u16_len_per_row", row_stride_bytes=2)), "rows that overlap"
+    for size in ([0], [2, 0], [-1, 3], [1, 1, 1, 6]):
+        assert refuses(read(0x060000, size, "none")), "size %s accepted" % size
+
+
+def addresses_stay_in_the_file():
+    short, whole = flash(full=False), flash()
+    for at in (0x00FFEE, 0x00FFF0, 0x00FFFF):
+        assert refuses(lambda: short.read(at, "B" if at > 0xFFEE else "4B")), "0x%06X: bytes of another address" % at
+    assert whole.read(0x00FFF0, "4B") == (0,) * 4 and short.read(0x00FFEC, "4B") == (0,) * 4
+    for f in (short, whole):
+        assert refuses(lambda: f.read(0x3FFFFE, "4B")) and refuses(lambda: f.read(-4, "4B")) and f.read(0x3FFFFC, "4B") == (0,) * 4
+
+
+def one_site_is_an_axis():
+    grid = {"name": "X", "units": "", "kind": "uniform", "min": 5, "max": 5, "length": 1}
+    assert g.axis(None, grid)["values"] == [5]
+    assert refuses(lambda: g.axis(None, dict(grid, length=0))) and refuses(lambda: g.axis(None, sites()))
+
+
+def unknown_flag_is_refused():
+    d = {"name": "T", "by_flag": {"cpu_address": "0x060000", "when": {"0": {}, "1": {}}}}
+    assert refuses(lambda: g.by_flag(flash(lambda im: put(im, 0x060000, "B", 7)), d))
+
+
+def one_value_does_not_confirm_a_table():
+    d = definition(0x060000, "uint16", [2, 3], axes={"x": sites(1, 2, 3), "y": sites(1, 2)})
+    got = ran(d, {"hpt_value": 1, "tolerance": 0}, values={"t": 1})["hpTuners"]
+    assert got not in AGREEMENT, "1 of 6 values compared: " + got
+
+
+def later_rounds_are_not_early_definitions():
+    for made_in, early in (("Round 1", True), ("Round 2", True), ("Round 5", False), ("Round 6", False), ("Round 10", False)):
+        got = ran(definition(0x060000, "uint16", [], defined_in=made_in), tables=[shown([[1]], [""], [""])])["suppliedResult"]
+        assert (got == "agreed") == early, "%s treated as %s definition" % (made_in, "an early" if got else "a new")
+
+
+# --- defects found in the review of 0.5.1; every test in REVIEWED fails on that version or holds a check in place that no test held ---
+
+LIMITED, IDENTICAL_LIMITED, NOT_VERIFIED = "confirmed with limitations", "identical to stock data confirmed with limitations", "; not verified: "
+FULL = {"x": sites(1, 2, 3), "y": sites(1, 2)}
+VVE, KNOCK, IAT, DEMAND = "airflow_vve_coeff0_primary", "knock_percyl_sensitivity_thresh", "sensor_iat_thermistor", "driver_demand_torque_mode_a"
+
+
+def all_hold(*cases):
+    """Reports every case that fails, not only the first. A case is (what it is, whether it holds) or (what it is, a call that says so)."""
+    bad = []
+    for what, holds in cases:
+        try:
+            holds = holds() if callable(holds) else holds
+        except Exception as e:
+            holds, what = False, "%s (%s)" % (what, type(e).__name__)
+        if not holds:
+            bad.append(what)
+    assert not bad, "; ".join(bad)
+
+
+def result(*args, **more):
+    """The HP Tuners result, or "refused"."""
+    try:
+        return ran(*args, **more)["hpTuners"]
+    except g.Refusal:
+        return "refused"
+
+
+def six(**more):
+    return definition(0x060000, "uint16", [2, 3], **{"axes": FULL, **more})
+
+
+def tolerances(**each):
+    """In the form the version under test reads: up to 0.5.1 one number served all axes."""
+    return each if hasattr(g, "APPROVED") else max(t["tolerance"] for t in each.values())
+
+
+def tool(folder, defs, ref=None, image=None, out="o"):
+    """Runs the tool as a user would. Returns its exit code and all it said; an error it lets through counts as code 1."""
+    folder = pathlib.Path(folder)
+    (folder / "f.bin").write_bytes((image or flash(two_by_three)).data)
+    for name, thing in (("d.json", defs), ("r.json", ref)):
+        if thing is not None:
+            (folder / name).write_bytes(thing if isinstance(thing, bytes) else json.dumps(thing).encode())
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+        try:
+            code = g.main([str(folder / "f.bin"), "--out", str(folder / out), "--definitions", str(folder / "d.json"), "--reference", str(folder / "r.json")])
+        except Exception:
+            traceback.print_exc()
+            code = 1
+    return code, said.getvalue()
+
+
+def definitions(*params):
+    return {"target_os": "99999999", "ecm_family": "E92", "parameters": list(params)}
+
+
+def reference(f, tables, fix=None, name="t", **more):
+    tables = {str(n): {"name": "T", "text": t} for n, t in enumerate(tables, 1)}
+    return {"source": "", "calibration": "", "extra": [], "round1": {}, "digests": {}, "code_names": {}, "coverage": [], "tables": tables,
+            "parameters": {name: {"hpt": "1", **(fix or {})}}, "files": {f.sha: {"calibration": "file A", "tables": tables, "values": {}}}, **more}
+
+
+def private_joined_to_other_letters():
+    low = FAKE_VIN.lower()
+    hidden = ["tune%s.bin" % FAKE_VIN, "%sstock.bin" % FAKE_VIN, "my%sfile" % FAKE_VIN, "TUNE" + low, low + "TUNE", low + ".bin", "x_%s_y" % low, "(%s)" % FAKE_VIN, FAKE_VIN + "\n"]
+    kept = ["1.2345678901234567e-05", "-1.2345678901234567E+05", "0.30000000000000004", "9d495a70189d6490f6ed3226187c808ef9c5871a",
+            "hpt_12360_cranking_ve_vs_map_vs_rpm", "ABCDEFGHJKLMNPRST", FAKE_VIN[:-1], FAKE_VIN + "1", "9d495a12345678901234567bd4"]
+    with tempfile.TemporaryDirectory() as folder:
+        g.write_csv(pathlib.Path(folder) / "h.csv", [FAKE_VIN], [])
+        heading = (pathlib.Path(folder) / "h.csv").read_text(encoding="utf-8-sig")
+    all_hold(("key", FAKE_VIN not in str(g.private({FAKE_VIN: {FAKE_VIN: 1}}))), ("heading of a CSV", FAKE_VIN not in heading), *((t.replace(FAKE_VIN, "<VIN>").replace(low, "<vin>") + " is shown", FAKE_VIN not in g.private(t).upper()) for t in hidden),
+             ("a number as a label", g.private([12345678901234567, 5]) != [12345678901234567, 5] and g.private(5) == 5), *((t + " is taken for the number of a car", g.private(t) == t) for t in kept))
+
+
+def private_in_unexpected_errors():
+    """Whatever is wrong with the input, the tool ends with its own message: no number, no Python error, no folder of this computer."""
+    cases = {"data_type": {"data_type": FAKE_VIN}, "cpu_address": {"cpu_address": FAKE_VIN}, "address as a number": {"cpu_address": 5}, "header_format": {"header_format": FAKE_VIN},
+             "dimensions": {"dimensions": FAKE_VIN}, "scale": {"scale": FAKE_VIN}, "name": {"name": None}, "axis kind": {"axes": {"x": dict(sites(1, 2, 3), kind=FAKE_VIN)}},
+             "axes": {"axes": FAKE_VIN}, "offset": {"offset": FAKE_VIN}, "flag": {"by_flag": {"cpu_address": FAKE_VIN, "when": {}}}}
+    runs = {k: definitions(six(**{"axes": {}, **v})) for k, v in cases.items()}
+    runs.update({"a missing field": definitions({k: v for k, v in six().items() if k != "units"}), "definitions that are a list": [FAKE_VIN], "no parameters": {"target_os": "99999999"},
+                 "not UTF-8": b"\xff" + FAKE_VIN.encode(), "not JSON": b"{" + FAKE_VIN.encode(), "key of the parameters": {"target_os": "99999999", "parameters": {FAKE_VIN: 1}}})
+    with tempfile.TemporaryDirectory() as folder:
+        for what, defs in runs.items():
+            code, said = tool(folder, defs)
+            runs[what] = code == 2 and FAKE_VIN not in said and "Traceback" not in said and "gm_e92_extract.py" not in said
+        left = (pathlib.Path(folder) / "o").exists()
+        _, broken = tool(folder, b"{")
+        _, missing = tool(folder, definitions(six()), out="f.bin/o")
+        real, g.run = g.run, lambda *a: 1 / 0 if a[2] else {}["private text"]
+        try:
+            _, unknown = tool(folder, definitions(six()))
+        finally:
+            g.run = real
+    all_hold(*runs.items(), ("the folder was made although nothing was written", not left), ("what is wrong with the JSON", "not valid JSON" in broken), ("what is wrong with the folder", "Cannot read or write" in missing),
+             ("the text of an error nobody foresaw", "KeyError" in unknown and "private text" not in unknown))
+
+
+def private_in_warnings():
+    with tempfile.TemporaryDirectory() as folder:
+        (pathlib.Path(folder) / "o" / (".unfinished-" + FAKE_VIN)).mkdir(parents=True)
+        bad_sum = flash(lambda im: (two_by_three(im), put(im, 0x040000, "H", 1)))
+        code, said = tool(folder, definitions(six()), image=bad_sum)
+        checks = [s["checksum"] for s in bad_sum.segments]
+    all_hold(("it runs", code == 0), ("the wrong checksum is named", "checksum not valid: System" in said and checks[0] == "not valid" and flash().segments[0]["checksum"] == "valid"),
+             ("the number is in a warning", FAKE_VIN not in said), ("the interrupted run is named", "stopped while writing" in said))
+
+
+def identity_area_has_exact_edges():
+    f = flash(lambda im: im.__setitem__(slice(0x010000, 0x040000), b"\x41" * 0x30000))
+    all_hold(("0x00FFFF", lambda: f.read(0x00FFFF, "B") == (0,)), ("0x010000", refuses(lambda: f.read(0x010000, "B"))), ("into 0x010000", refuses(lambda: f.read(0x00FFFF, "H"))),
+             ("0x03FFFF", refuses(lambda: f.read(0x03FFFF, "B"))), ("0x040000", lambda: f.read(0x040000, "B") == (0,)), ("across", refuses(lambda: f.read(0x00FFFF, "196610s"))))
+
+
+def tolerance_is_for_one_axis_and_unit():
+    """A tolerance for rpm says nothing about volts."""
+    d = six(axes={"x": sites(1000, 2000, 3000, unit="rpm"), "y": sites(10, 12, unit="V")})
+    rpm, right = {"axis_tolerance": tolerances(x={"tolerance": 4, "unit": "rpm"})}, ([1000, 2000, 3000], [10, 12])
+    got = lambda x, y, fix=rpm: result(d, fix, [shown(SIX, x, y, xu="rpm", yu="V")])
+    all_hold(("equal", got(*right) == g.CONFIRMED), ("4 rpm", got([1004, 1996, 3000], [10, 12]) == g.CONFIRMED), ("4.1 rpm", got([1004.1, 2000, 3000], [10, 12]) == g.DIFFERS),
+             ("4 V on the other axis", got(right[0], [14, 16]) == g.DIFFERS), ("0.01 V on the other axis", got(right[0], [10.01, 12]) == g.DIFFERS),
+             ("tolerance for another unit", lambda: got(*right, {"axis_tolerance": {"x": {"tolerance": 4, "unit": "kPa"}}}) == "refused"),
+             ("tolerance without a unit", lambda: got(*right, {"axis_tolerance": {"x": 4}}) == "refused"),
+             ("negative tolerance", lambda: got(*right, {"axis_tolerance": {"x": {"tolerance": -1, "unit": "rpm"}}}) == "refused"),
+             ("values of another unit", lambda: got(*right, {"value_tolerance": {"tolerance": 1, "unit": "rpm"}}) == "refused"),
+             ("the result names it", lambda: "x sites within 4 rpm" in ran(d, rpm, [shown(SIX, *right, xu="rpm", yu="V")])["compared"]))
+
+
+def tolerance_of_a_single_value():
+    d = definition(0x060000, "uint16", [], units="rpm")
+    got = lambda v, t=.5: result(d, {"hpt_value": v, "hpt_unit": "rpm", "tolerance": t}, values={"t": v}, fill=lambda im: put(im, 0x060000, "H", 100))
+    all_hold(("equal", got(100) == g.CONFIRMED), ("0.5 away", got(100.5) == g.CONFIRMED), ("0.6 away", got(100.6) == g.DIFFERS), ("20 away", got(120) == g.DIFFERS),
+             ("negative", got(100, -1) == "refused"), ("infinite", got(120, float("inf")) == "refused"), ("not a number", got(100, float("nan")) == "refused"))
+
+
+def reference_numbers_are_finite():
+    bad = [float("inf"), float("-inf"), float("nan")]
+    text = lambda cell: "\t1\t2\t3\t\r\n1\t%s\t2\t3\r\n2\t4\t5\t6\r\n" % cell
+    cases = [("cell %s" % v, result(six(), tables=[shown([[v, 2, 3], [4, 5, 6]], [1, 2, 3], [1, 2])]) == "refused") for v in bad]
+    cases += [("copied cell %s" % v, result(six(), tables=[text(v)]) == "refused") for v in ("inf", "1e999", "nan")] + [("copied table", result(six(), tables=[text("1")]) == g.CONFIRMED)]
+    cases += [("site %s" % v, result(six(), tables=[shown(SIX, [v, 2, 3], [1, 2])]) == "refused") for v in (*bad, "inf", "1e999", "nan")]
+    cases += [("single value %s" % v, result(definition(0x060000, "uint16", []), {"hpt_value": v, "tolerance": 0}, values={"t": v}) == "refused") for v in bad]
+    with tempfile.TemporaryDirectory() as folder:
+        for v in ("Infinity", "NaN", "1e999"):
+            code, said = tool(folder, json.dumps(definitions(six(scale=7.5))).replace("7.5", v).encode())
+            cases.append(("%s in the definitions" % v, code == 2 and "not a finite number" in said))
+            (pathlib.Path(folder) / "any.json").write_text('{"anything": %s}' % v, encoding="utf-8")
+            cases.append(("%s anywhere in a file" % v, hasattr(g, "load") and refuses(lambda: g.load(pathlib.Path(folder) / "any.json"))))
+    all_hold(*cases)
+
+
+def stored_numbers_are_finite():
+    cases = []
+    with tempfile.TemporaryDirectory() as folder:
+        for name, v in (("NaN", float("nan")), ("infinity", float("inf"))):
+            for where, d in (("value", definition(0x060000, "float32", [2])), ("axis", definition(0x060100, "uint16", [2], axes={"x": memory(0x060000, "float32", 2)}))):
+                code, said = tool(folder, definitions(d), image=flash(lambda im: put(im, 0x060000, "2f", v, 1)))
+                left = sorted(p.name for p in pathlib.Path(folder).glob("o/*"))
+                cases.append(("%s as %s: code %d, %d files left" % (name, where, code, len(left)), code == 2 and not left and "Traceback" not in said))
+        code, _ = tool(folder, definitions(definition(0x060000, "float32", [2], scale=1e300)), image=flash(lambda im: put(im, 0x060000, "2f", 1e30, 1)))
+        cases.append(("scaled beyond every number", code == 2))
+    f = flash(lambda im: put(im, 0x060000, "2f", float("nan"), float("inf")))
+    cases += [("refused where it is read, as %s" % what, refuses(call)) for what, call in (("value", lambda: g.extract(f, definition(0x060000, "float32", [2]))), ("axis", lambda: g.axis(f, memory(0x060000, "float32", 2))))]
+    all_hold(*cases)
+
+
+def empty_table_is_no_evidence():
+    empty = {"heading only": "\t1\t2\t3\t", "heading and line end": "\t1\t2\t3\t\r\n", "nothing": "", "no rows": shown([], [1, 2, 3], []), "rows without cells": shown([[], []], [], [1, 2]),
+             "empty cells": shown([[None] * 3] * 2, [1, 2, 3], [1, 2])}
+    line_ends = "\t1\t2\t3\t\n1\t1\t2\t3\n2\t4\t5\t6\n"
+    all_hold(*((k, lambda t=t: result(six(), tables=[t]) == g.NOT_COMPARED) for k, t in empty.items()), ("plain line ends are read", lambda: result(six(), tables=[line_ends]) == g.CONFIRMED),
+             ("rows without a value", lambda: result(definition(0x060000, "uint16", [1, 3], axes={"x": sites(1, 2, 3), "y": sites(2)}), {"rows": [1]}, [shown([[1, 2, 3], [None] * 3], [1, 2, 3], [1, 2])]) == g.NOT_COMPARED),
+             ("one table of two was read", lambda: result(six(), {"hpt": ["1", "2"], "hpt_name": "T"}, [shown(SIX, [1, 2, 3], [1, 2])]) == g.NOT_COMPARED),
+             ("one empty table of two", lambda: result(six(), {"hpt": ["1", "2"]}, [shown(SIX, [1, 2, 3], [1, 2]), shown([], [], [])]) == g.NOT_COMPARED))
+
+
+def report_says_whether_this_file_was_compared():
+    f, words = flash(two_by_three), {}
+    cover = {"id": 1, "name": "T", "category": "", "size": "", "unit": "", "extractedAs": "t", "state": "confirmed", "tuned": "no"}
+    ref = reference(f, [shown(SIX, [1, 2, 3], [1, 2])], coverage=[cover])
+    for what, r in (("compared", ref), ("other file", dict(ref, files={"0": ref["files"][f.sha]})), ("no reference", None)):
+        with tempfile.TemporaryDirectory() as folder:
+            g.write_outputs(pathlib.Path(folder), f, g.run(f, definitions(six()), r), definitions(six()), r)
+            page = json.loads((pathlib.Path(folder) / "report.html").read_text(encoding="utf-8").split('id="d">')[1].split("</script>")[0])
+            doc = json.loads((pathlib.Path(folder) / "extraction.json").read_text(encoding="utf-8"))
+            words[what] = page["ui"]["note"], (doc["coverage"] or [{}])[0], doc["snapshot"].get("confirmations", {}), page["ui"]["tabs"].get("coverage", [0, 0, []])[2]
+    claim = "comparison of this file"
+    all_hold(("the compared file", claim in words["compared"][0]), ("a file never compared", claim not in words["other file"][0] and "was not compared with HP Tuners" in words["other file"][0]),
+             ("no reference", words["no reference"][0] == "Not compared with HP Tuners."),
+             ("coverage of the compared file", words["compared"][1].get("resultInThisFile") == "confirmed" == words["compared"][1].get("stateInComparedFiles")),
+             ("coverage of the other file", words["other file"][1].get("resultInThisFile") == g.NOT_COMPARED and "state" not in words["other file"][1]),
+             ("heading of the coverage", "State in the compared files" in words["other file"][3] and "Result in this file" in words["other file"][3]),
+             ("machine-readable", words["compared"][2].get("fileComparedWithHpTuners") is True and words["other file"][2].get("fileComparedWithHpTuners") is False))
+
+
+def exception_for_layers():
+    """Approved: HP Tuners shows no sites for the layers of two settings. Everything else about them has to agree, and no other setting gets this."""
+    d = lambda name, **axes: definition(0x060000, "uint16", [2, 1, 3], id=name, axes={"x": sites(1, 2, 3), "z": sites("a", "b"), **axes})
+    layers = [shown([row], [1, 2, 3], [""]) for row in SIX]
+    two, got = {"hpt": ["1", "2"]}, ran(d(VVE), {"hpt": ["1", "2"]}, layers)
+    bare = dict(d(VVE), axes={"x": sites(1, 2, 3)})
+    all_hold(("approved", got["hpTuners"] == LIMITED), ("named in the text", "z sites: not shown by HP Tuners" in got["compared"]), ("named for machines", len(got.get("limitations", [])) == 1),
+             ("the other setting", result(d(KNOCK), two, layers) == LIMITED), ("no other setting", result(d("t"), two, layers) == g.INCOMPLETE and ran(d("t"), two, layers)["compared"] == g.GAPPED + "z axis"),
+             ("without layers of its own", result(bare, two, layers) == g.INCOMPLETE),
+             ("the reference cannot grant it", result(d("t"), {**two, "layers": "z is not shown"}, layers) == "refused"),
+             ("wrong values", result(d(VVE), two, [layers[0], shown([[4, 5, 7]], [1, 2, 3], [""])]) == g.DIFFERS),
+             ("wrong sites", result(d(VVE), two, [layers[0], shown([[4, 5, 6]], [1, 2, 4], [""])]) == g.DIFFERS),
+             ("tables in another order", result(d(VVE), two, layers[::-1]) == g.DIFFERS),
+             ("one table missing", result(d(VVE), {"hpt": "1"}, layers[:1]) == g.INCOMPLETE), ("a y site that is not known here", result(d(VVE), two, [dict(t, y=[7]) for t in layers]) == g.INCOMPLETE),
+             ("a table too many", result(d(VVE), {"hpt": ["1", "2", "3"]}, layers + layers[:1]) == g.DIFFERS))
+
+
+def exception_for_a_copied_axis():
+    """Copied x sites are a limitation in every setting (owner, 2026-12-17); only an approved setting may have layers without a z axis in HP Tuners."""
+    copied, two = dict(sites(1, 2, 3), source="HP Tuners"), {"hpt": ["1", "2"]}
+    d = lambda name: definition(0x060000, "uint16", [2, 1, 3], id=name, axes={"x": copied, "z": sites("a", "b")})
+    layers = [shown([row], [1, 2, 3], [""]) for row in SIX]
+    got, vve = ran(d(KNOCK), two, layers), ran(d(VVE), two, layers)
+    said = lambda i, k: " ".join(i.get(k, []))
+    all_hold(("approved", got["hpTuners"] == LIMITED and "x sites: copied" in said(got, "limitations") and "z sites" in said(got, "limitations") and not got.get("notVerified", 1)),
+             ("the other setting", vve["hpTuners"] == LIMITED and "x sites: copied" in said(vve, "limitations") and not vve.get("notVerified", 1)),
+             ("wrong sites", result(d(KNOCK), two, [dict(t, x=[1, 2, 4]) for t in layers]) == g.DIFFERS))
+
+
+def exception_for_units():
+    """Approved: HP Tuners shows no unit for parts of five settings. Only those parts, only the units named, and only where nothing is shown."""
+    fill = lambda im: put(im, 0x060000, "3H", 1, 2, 3)
+    d = lambda name, unit, x: definition(0x060000, "uint16", [3], id=name, units=unit, axes={"x": sites(1, 2, 3, unit=x)})
+    table = lambda u="", xu="", x=(1, 2, 3): [shown([[1, 2, 3]], x, [""], unit=u, xu=xu)]
+    got = lambda *a, fix=None, **t: result(d(*a), fix, table(**t), fill=fill)
+    iat, demand = ran(d(IAT, "degC", "Ohm"), tables=table("°C"), fill=fill), ran(d(DEMAND, "N·m at the axle", "km/h"), tables=table(), fill=fill)
+    all_hold(("sensor curve", iat["hpTuners"] == LIMITED and iat.get("limitations") == ["x unit: not shown by HP Tuners (here in Ohm)"]),
+             ("demand table", demand["hpTuners"] == LIMITED and len(demand.get("limitations", [])) == 2 and "km/h" in demand["compared"] and "N·m at the axle" in demand["compared"]),
+             ("another unit", got(IAT, "degC", "kPa", u="°C") == g.INCOMPLETE), ("another part", got(IAT, "Ohm", "Ohm") == g.INCOMPLETE), ("another setting", got("t", "degC", "Ohm", u="°C") == g.INCOMPLETE),
+             ("HP Tuners shows another quantity", got(IAT, "degC", "Ohm", u="°C", xu="rpm") == g.INCOMPLETE),
+             ("HP Tuners shows the unit, so nothing is left open", got(IAT, "degC", "Ohm", u="°C", xu="Ohm") == g.CONFIRMED),
+             ("wrong sites", got(IAT, "degC", "Ohm", u="°C", x=(1, 2, 4)) == g.DIFFERS),
+             ("the reference cannot grant it", got("t", "degC", "Ohm", u="°C", fix={"hpt_unit_not_stated": ["Ohm"]}) == "refused"),
+             ("the unit of the axis for the values", got(DEMAND, "km/h", "km/h") == g.INCOMPLETE), ("the unit of the values for the axis", got(DEMAND, "Nm", "N·m") == g.INCOMPLETE))
+
+
+def limitations_reach_every_output():
+    f = flash(two_by_three)
+    d = definition(0x060000, "uint16", [2, 1, 3], id=VVE, axes={"x": sites(1, 2, 3), "z": sites("a", "b")})
+    ref, defs = reference(f, [shown([row], [1, 2, 3], [""]) for row in SIX], {"hpt": ["1", "2"]}, VVE), definitions(d, six(id="plain"))
+    ref["parameters"]["plain"] = {"hpt": "3"}
+    ref["tables"]["3"] = {"name": "P", "text": shown(SIX, [1, 2, 3], [1, 2])}
+    with tempfile.TemporaryDirectory() as folder:
+        code, said = tool(folder, defs, ref=ref, image=f)
+        files = {p.name: p.read_text(encoding="utf-8-sig") for p in pathlib.Path(folder).glob("o/*")}
+    doc = json.loads(files["extraction.json"])
+    rows = {r["id"]: r for r in csv.DictReader(io.StringIO(files["calibrations.csv"]))}
+    axes = {(r["id"], r["axis"]): r for r in csv.DictReader(io.StringIO(files["axes.csv"]))}
+    count, want = doc["snapshot"].get("confirmations", {}), "z sites: not shown by HP Tuners (2 sites, A)"
+    all_hold(("it runs", code == 0), ("JSON", lambda: doc["calibrations"][0]["limitations"] == [want] and doc["calibrations"][0]["comparison"]["evidence"] == "direct"),
+             ("CSV", rows[VVE].get("limitations") == want and rows["plain"].get("limitations") == ""), ("axes", "not shown" in axes[VVE, "z"].get("verification", "") and axes["plain", "x"].get("verification") == "agrees"),
+             ("report", want in files["report.html"] and '"Limitations"' in files["report.html"]),
+             ("counted apart", count.get("settings") == {"unconditional": 1, "withLimitations": 1, "confirmedInAll": 2}),
+             ("HP Tuners IDs", count.get("hpTunersIds") == {"unconditional": 1, "withLimitations": 2, "confirmedInAll": 3}),
+             ("console", "1 without limitation, 1 with limitations" in said))
+
+
+def unknown_labels_are_not_verified():
+    d = lambda *labels: definition(0x060000, "uint16", [2, 3], axes={"x": sites(*labels), "y": sites(1, 2)})
+    table = [shown(SIX, ["1st", "??", "??"], [1, 2])]
+    ours, same = ran(d("1st", "unnamed slot 1", "unnamed slot 2"), tables=table), ran(d("1st", "??", "??"), tables=table)
+    said = lambda i: " ".join(i.get("limitations", [])) + i["compared"]
+    all_hold(("our labels stay", ours["axes"]["x"]["values"][1] == "unnamed slot 1" and ours["hpTuners"] == LIMITED), ("ours are named", "2 of 3" in said(ours)),
+             ("?? on both sides", "2 of 3" in said(same) and "the axes agree" not in said(same)),
+             ("a name of ours that HP Tuners does not know", result(d("1st", "2nd", "??"), tables=table) == g.INCOMPLETE),
+             ("?? here and a name there", result(d("1st", "??", "??"), tables=[shown(SIX, ["1st", "2nd", "??"], [1, 2])]) == g.DIFFERS),
+             ("other labels still count", result(d("2nd", "??", "??"), tables=table) == g.DIFFERS))
+
+
+def copied_axes_are_no_independent_check():
+    grid = {"name": "G", "units": "", "kind": "uniform", "min": 1, "max": 3, "length": 3}
+    fill = lambda im: (two_by_three(im), put(im, 0x060100, "3H", 1, 2, 3))
+    got = lambda x: ran(six(axes={"x": x, "y": sites(1, 2)}), tables=[shown(SIX, [1, 2, 3], [1, 2])], fill=fill)
+    copied = {"labels": dict(sites(1, 2, 3), source="HP Tuners"), "an even grid": dict(grid, source="HP Tuners"), "an index": dict(grid, source="HP Tuners", basis="index, inferred"),
+              "labels of unstated origin": {k: v for k, v in sites(1, 2, 3).items() if k != "source"}}
+    own = {"labels of the firmware": sites(1, 2, 3), "a grid of the firmware": dict(grid, basis="generated by firmware code"), "read from the file": memory(0x060100, "uint16", 3)}
+    named = lambda i: i["hpTuners"] == LIMITED and "no independent check" in " ".join(i.get("limitations", [])) and "no independent check" in i["axes"]["x"].get("verification", "")
+    all_hold(*((k, lambda x=x: named(got(x)) and "x sites: " in got(x)["compared"] and "and the y axis agree" in got(x)["compared"]) for k, x in copied.items()),
+             *((k, lambda x=x: got(x)["hpTuners"] == g.CONFIRMED and not got(x)["notVerified"] + got(x)["limitations"] and got(x)["axes"]["x"]["verification"] == "agrees") for k, x in own.items()))
+
+
+def one_site_is_compared():
+    """Sites HP Tuners shows where a setting has size 1."""
+    row = definition(0x060000, "uint16", [3], axes={"x": sites(1, 2, 3)})
+    cell, bare = definition(0x060000, "uint16", [1], axes={"x": sites(5)}), definition(0x060000, "uint16", [])
+    line = lambda y, yu="": [shown([[1, 2, 3]], [1, 2, 3], y, yu=yu)]
+    caption, column = ran(row, tables=line(["Torque"])), ran(row, tables=[shown([[1], [2], [3]], ["Torque"], [1, 2, 3])])
+    one = lambda d, x, y: result(d, tables=[shown([[1]], x, y)])
+    all_hold(("a number", result(row, tables=line([99])) == g.INCOMPLETE), ("a number and unit", result(row, tables=line([99], "rpm")) == g.INCOMPLETE), ("a unit alone", result(row, tables=line([""], "rpm")) == g.INCOMPLETE),
+             ("nothing", not ran(row, tables=line([""])).get("notVerified", 1)), ("a caption", caption["hpTuners"] == g.CONFIRMED and "Torque" in caption["compared"] and not caption.get("notVerified", 1)),
+             ("the caption of a column", column["hpTuners"] == g.CONFIRMED and "Torque" in column["compared"] and not column.get("notVerified", 1)),
+             ("a number over a column", result(row, tables=[shown([[1], [2], [3]], [99], [1, 2, 3])]) == g.INCOMPLETE),
+             ("one cell, other site", one(cell, [9], [5]) != g.CONFIRMED), ("one cell, same site", one(cell, [5], [""]) == g.CONFIRMED), ("a single value with sites", one(bare, [9], [""]) == g.INCOMPLETE))
+
+
+def twin_files():
+    """Two files with the same data in the tables; only the first is ever compared."""
+    return flash(two_by_three), flash(lambda im: (two_by_three(im), put(im, 0x0C0000, "H", 1)))
+
+
+def record_for(f, defs, ref, name):
+    """The record of an earlier confirmation as the version under test keeps it."""
+    item = g.run(f, defs, ref)[0]
+    return [g.support(item, g.prepared(f, ref["parameters"][name]), ref["files"][f.sha], f.sha, f.os)] if hasattr(g, "support") else {g.digest(item): "file A"}
+
+
+def inherited_confirmation_is_bound():
+    """Another file with the same data confirms only while definition, data, HP Tuners evidence and the way it is compared are all the same."""
+    there, here = twin_files()
+    d, table, name = six(units="rpm", offset=0.0, defined_in="Round 5"), shown(SIX, [1, 2, 3], [1, 2], unit="rpm"), "t"
+    ref = reference(there, [table])
+    ref["digests"] = {name: record_for(there, definitions(d), ref, name)}
+    base = ref["files"][there.sha]
+
+    def got(now=None, fix=None, files=None):
+        use = dict(ref, files={there.sha: base} if files is None else files, parameters={name: {"hpt": "1", **(fix or {})}})
+        return g.run(here, definitions({**d, **(now or {})}), use)[0]["hpTuners"]
+
+    other = lambda **k: {there.sha: dict(base, tables={"1": {"name": "T", "text": {**table, **k}}})}
+    files = {"no capture at all": {}, "the capture is of another file": {"0" * 64: base}, "the capture is empty": {there.sha: dict(base, tables={})}, "another calibration": {there.sha: dict(base, calibration="file B")},
+             "HP Tuners showed other values": other(cells=[[1, 2, 3], [4, 5, 7]]), "HP Tuners showed other sites": other(x=[1, 2, 4]), "HP Tuners showed another unit": other(unit="kPa")}
+    x = lambda *a, **k: {"axes": {"x": {**sites(*(a or (1, 2, 3))), **k}, "y": sites(1, 2)}}
+    reading = {"scale": {"scale": 10.0}, "offset": {"offset": 1.0}, "unit": {"units": "kPa"}, "name": {"name": "Other"}, "type": {"data_type": "int16"}, "scaling text": {"scaling_formula": "raw / 2"},
+               "sites": x(1, 2, 4), "axis name": x(name="B"), "axis unit": x(units="rpm"), "axis origin": x(source="HP Tuners"), "an axis gone": {"axes": {"x": sites(1, 2, 3)}}}
+    ways = {"tolerance": {"value_tolerance": {"tolerance": 5, "unit": "rpm"}}, "identity": {"identity": "shared"}}
+    item = g.run(there, definitions(d), ref)[0] if hasattr(g, "rules") else None
+    other_item = {k: lambda k=k: g.digest({**item, k: "other"}, there.os) != g.digest(item, there.os) for k in ("id", "name", "address", "storedType", "size", "stored", "scaling", "scale", "offset", "unit")}
+    other_item["operating system"] = lambda: g.digest(item, "1") != g.digest(item, there.os)
+    for k in ("basis", "address", "scale", "offset", "source", "values", "unit", "name"):
+        other_item["axis " + k] = lambda k=k: g.digest({**item, "axes": {**item["axes"], "x": {**item["axes"]["x"], k: "other"}}}, there.os) != g.digest(item, there.os)
+    for k in ("hpt", "hpt_value", "hpt_unit", "tolerance", "axis_tolerance", "value_tolerance", "rows", "display", "identity"):
+        other_item["rule " + k] = lambda k=k: g.rules([], {k: "other"}) != g.rules([], {})
+    all_hold(("unchanged", lambda: got() == g.IDENTICAL), *other_item.items(), *((k, lambda v=v: got(files=v) == g.NOT_COMPARED) for k, v in files.items()),
+             *((k, lambda v=v: got(v) == g.NOT_COMPARED) for k, v in reading.items()), *((k, lambda v=v: got(fix=v) == g.NOT_COMPARED) for k, v in ways.items()))
+
+
+def a_record_alone_confirms_nothing():
+    """Even a record that fits is only a pointer: the comparison with the other file is made again."""
+    there, here = twin_files()
+    ref = reference(there, [shown([[1, 2, 3], [4, 5, 9]], [1, 2, 3], [1, 2])])
+    ref["digests"] = {"t": record_for(there, definitions(six()), ref, "t")}
+    got = g.run(here, definitions(six()), ref)[0]["hpTuners"]
+    assert got == g.NOT_COMPARED, "the compared file differs from HP Tuners, and this one is " + got
+
+
+def limitations_are_inherited():
+    there, here = twin_files()
+    d = definition(0x060000, "uint16", [2, 1, 3], id=VVE, axes={"x": dict(sites(1, 2, 3), source="HP Tuners"), "z": sites("a", "b")}, defined_in="Round 5")
+    ref = reference(there, [shown([row], [1, 2, 3], [""]) for row in SIX], {"hpt": ["1", "2"]}, VVE)
+    ref["digests"] = {VVE: record_for(there, definitions(d), ref, VVE)}
+    a, b = (g.run(f, definitions(d), ref)[0] for f in (there, here))
+    all_hold(("result", (a["hpTuners"], b["hpTuners"]) == (LIMITED, IDENTICAL_LIMITED)), ("limitations", lambda: b["limitations"] == a["limitations"] and len(a["limitations"]) == 2), ("no open parts", lambda: b["notVerified"] == a["notVerified"] == []),
+             ("evidence", lambda: (a["comparison"]["evidence"], b["comparison"]["evidence"], b["comparison"]["calibration"]) == ("direct", "inherited", "file A")), ("text", NOT_VERIFIED in b["compared"]))
+
+
+def every_axis_is_compared():
+    """No axis is passed over because the setting has one layer, one value or trouble codes."""
+    z = lambda **k: ran(six(axes={**FULL, "z": dict(sites(7777, unit="rpm"), **k)}), tables=[shown(SIX, [1, 2, 3], [1, 2])])["hpTuners"]
+    one = definition(0x060000, "uint16", [1], axes={"x": sites(5, unit="rpm")})
+    table = {"name": "C", "units": "", "kind": "dtc_code_table_u16", "cpu_address": "0x1C0000", "length": 2}
+    codes = lambda n, *b, **more: lambda: g.run(flash(lambda im: (put(im, 0x1C0000, "2H", 5, 6), put(im, 0x060000, "%dB" % len(b), *b))),
+                                                definitions(definition(0x060000, "uint8", n, axes={"x": table, **more})), None)
+    all_hold(("one layer", z() == g.INCOMPLETE), ("one layer, copied", z(source="HP Tuners") == g.INCOMPLETE),
+             ("one value with an axis", result(one, {"hpt_value": 1, "tolerance": 0}, values={"t": 1}) == g.INCOMPLETE),
+             ("trouble codes in two rows", refuses(codes([2, 2], 0, 0, 7, 7, y=sites(1, 2)))), ("a bit no one knows", refuses(codes([2], 0, 0xF8))), ("trouble codes", lambda: len(codes([2], 0, 7)()) == 1))
+
+
+def what_is_not_known_is_refused():
+    grid = {"name": "G", "units": "", "kind": "uniform", "min": 1, "max": 3, "length": 3}
+    d, table = six(), [shown(SIX, [1, 2, 3], [1, 2])]
+    x = lambda **k: result(six(axes={"x": {**grid, **k}, "y": sites(1, 2)}), tables=table)
+    flag = lambda **k: refuses(lambda: g.run(flash(two_by_three), definitions(dict(d, by_flag={"cpu_address": "0x060100", "when": {"0": k}})), None))
+    ref = reference(flash(two_by_three), table)
+    read = {"definition": {"ofset": 1}, "header": {"header_fromat": "none"}}
+    cases = [(k, result(dict(d, **v), tables=table) == "refused") for k, v in read.items()]
+    cases += [("axis entry", x(sorce="HP Tuners") == "refused")] + [("source %s" % s, x(source=s) == "refused") for s in ("hp tuners", "HP Tuners VCM")]
+    cases += [("a grid said to be read from the file", x(source="HP Tuners", basis=g.READ) == "refused")]
+    cases += [("tolerance for %s" % r, result(d, {"axis_tolerance": {r: {"tolerance": 1, "unit": ""}}}, table) == "refused") for r in ("X", "z")]
+    cases += [("display", result(d, {"display": {"siez": [2, 3]}}, table) == "refused"), ("confidence by flag", flag(confidence="high")), ("id by flag", flag(id="u")), ("name by flag", not flag(name="N"))]
+    cases += [("reference without a definition", refuses(lambda: g.run(flash(), definitions(six(id="u")), ref))), ("reference for another system", refuses(lambda: g.run(flash(), definitions(d), dict(ref, target_os="1")))),
+              ("the labels nan", result(six(axes={"x": sites("nan", "inf", "c"), "y": sites(1, 2)}), tables=[shown(SIX, ["nan", "inf", "c"], [1, 2])]) == "refused"),
+              ("next to nothing is not zero", result(definition(0x060000, "float32", [1]), tables=[shown([[0]], [""], [""])], fill=lambda im: put(im, 0x060000, "f", 9e-10)) == g.DIFFERS)]
+    with tempfile.TemporaryDirectory() as folder:
+        code, said = tool(folder, b'{"target_os": "99999999", "target_os": "99999999", "ecm_family": "E92", "parameters": []}')
+        cases += [("an entry twice", code == 2 and "twice" in said)]
+        bare = six()
+        del bare["axes"]
+        cases += [("no axes", tool(folder, definitions(dict(bare, dimensions=[], evidence="long " * 40000)))[0] == 0)]
+    all_hold(*cases)
+
+
+def an_inferred_grid_is_not_the_firmware():
+    grid = {"name": "G", "units": "", "kind": "uniform", "min": 1, "max": 3, "length": 3}
+    got = lambda **k: ran(six(axes={"x": {**grid, **k}, "y": sites(1, 2)}), tables=[shown(SIX, [1, 2, 3], [1, 2])])
+    all_hold(("inferred", got()["axes"]["x"]["source"] == "not stated" and "unstated origin" in " ".join(got().get("limitations", []))),
+             ("said to be of the firmware", got(source="firmware")["hpTuners"] == LIMITED),
+             ("generated by code", got(basis="generated by firmware code")["axes"]["x"]["source"] == "firmware"))
+
+
+def agreement_elsewhere_is_looked_up():
+    there, here = twin_files()
+    for identity, text in (("weak", "weak"), ("firmware", "firmware")):
+        good, bad = (reference(there, [shown(c, [1, 2, 3], [1, 2])], {"identity": identity}) for c in (SIX, [[1, 2, 3], [4, 5, 9]]))
+        say = lambda ref: g.run(here, definitions(six()), ref)[0]["compared"]
+        all_hold((identity + ", agrees there", "agrees with HP Tuners on" in say(good)), (identity + ", differs there", "agrees" not in say(bad)), (identity + ", no data", "holds no" in say(dict(good, files={}))))
+
+
+def an_empty_capture_is_no_comparison():
+    f = flash(two_by_three)
+    ref = reference(f, [])
+    ref["tables"] = {"1": {"name": "T"}}
+    with tempfile.TemporaryDirectory() as folder:
+        tool(folder, definitions(six()), ref=ref, image=f)
+        out = pathlib.Path(folder) / "o"
+        assert json.loads((out / "extraction.json").read_text(encoding="utf-8"))["snapshot"]["confirmations"]["fileComparedWithHpTuners"] is False
+        assert "was not compared with HP Tuners" in (out / "report.html").read_text(encoding="utf-8")
+
+
+def one_id_is_counted_once():
+    """An HP Tuners ID that belongs to a limited and to an unlimited setting is limited."""
+    item = lambda k, **more: {"id": k, "hptId": "7", "hpTuners": g.CONFIRMED, "limitations": [], "notVerified": [], **more}
+    got = g.summary([item("a"), item("b", hpTuners=LIMITED, limitations=["x"]), item("c", hptId="8"), item("d", hpTuners=g.AGREES, hptId="9"), item("e", hpTuners=IDENTICAL_LIMITED, hptId="10")], True)
+    all_hold(("settings", got["settings"] == {"unconditional": 2, "withLimitations": 2, "confirmedInAll": 4}),
+             ("IDs", got["hpTunersIds"] == {"unconditional": 1, "withLimitations": 2, "confirmedInAll": 3}))
+
+
+def columns_hold_what_they_say():
+    f = flash(lambda im: (put(im, 0x060000, "2B", 1, 6), put(im, 0x1C0000, "2H", 5, 6)))
+    codes = definition(0x060000, "uint8", [2], id="c", axes={"x": {"name": "C", "units": "", "kind": "dtc_code_table_u16", "cpu_address": "0x1C0000", "length": 2}})
+    scaled = definition(0x060000, "uint8", [2], id="s", scale=0.5, name="</script><b>")
+    ref = reference(f, [], {"hpt": None}, "s", code_names={"P0005": "five"})
+    ref["parameters"]["c"] = {"hpt": None}
+    ref["coverage"] = [dict(id=1, name="N", category="C", size="1", unit="u", extractedAs="s", state="confirmed", tuned="no"), dict(tuned="yes", state="weak", extractedAs="", unit="V", size="2", category="D", name="M", id=2)]
+    with tempfile.TemporaryDirectory() as folder:
+        code, said = tool(folder, definitions(codes, scaled), ref=ref, image=f)
+        files = {p.name: p.read_text(encoding="utf-8-sig") for p in pathlib.Path(folder).glob("o/*")}
+    rows = lambda name: list(csv.DictReader(io.StringIO(files[name])))
+    all_hold(("stored and value", [(r["stored"], r["value"]) for r in rows("tables.csv") if r["id"] == "s"] == [("1", "0.5"), ("6", "3.0")]),
+             ("trouble codes", [(r["code"], r["description"], r["mode"], r["serviceEngineSoon"], r["stored"]) for r in rows("trouble-codes.csv")] == [("P0005", "five", g.MODES[1], "False", "1"), ("P0006", "", g.MODES[2], "True", "6")]),
+             ("coverage", [(r["id"], r["name"], r["size"], r["unit"], r["tuned"]) for r in rows("coverage.csv")] == [("1", "N", "1", "u", "no"), ("2", "M", "2", "V", "yes")]),
+             ("columns of the coverage", list(rows("coverage.csv")[0]) == ["id", "name", "category", "kind", "size", "unit", "extractedAs", "identifiedBy", "varies", "tuned", "stateInComparedFiles", "resultInThisFile"]),
+             ("no name ends the script", "</script><b>" not in files["report.html"]))
+
+
+def a_wrong_layer_count_is_named():
+    d = definition(0x060000, "uint16", [2, 1, 3], axes={"x": sites(1, 2, 3), "z": sites("a", "b")})
+    parts = ran(d, {"hpt": ["1", "2", "3"]}, [shown([r], [1, 2, 3], [""]) for r in (*SIX, SIX[0])]).get("comparison", {}).get("parts", [])
+    assert any(p["part"] == "z sites" and "2 layers, HP Tuners 3 tables" in p["detail"] for p in parts)
+
+
+@contextlib.contextmanager
+def failing(target, name, after):
+    """The call with this number, counted from 0, fails as on a full disk. With "after" None the name points nowhere."""
+    real, calls = getattr(target, name), []
+
+    def fake(*a, **k):
+        calls.append(1)
+        if len(calls) == after + 1:
+            raise OSError(28, "No space left", "x")
+        return real(*a, **k)
+    setattr(target, name, fake if after is not None else pathlib.Path("no-such-folder"))
+    try:
+        yield
+    finally:
+        setattr(target, name, real)
+
+
+def outputs_change_together_or_not_at_all():
+    """Whatever fails, the folder holds the complete earlier result, or nothing."""
+    names = {"calibrations.csv", "tables.csv", "axes.csv", "extraction.json", "report.html"}
+    points = [("CSV %d" % n, g.csv, "writer", n) for n in range(3)] + [("JSON %d" % n, g.json, "dumps", n + 1) for n in range(2)] + [("report template", g, "ROOT", None)]
+    cases = []
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        assert tool(folder, definitions(six()))[0] == 0
+        (folder / "o" / "notes.txt").write_text("mine", encoding="utf-8")
+        content = lambda: {p.name: p.read_bytes() for p in (folder / "o").iterdir()}
+        before = content()
+        for what, *point in points + [("swap %d" % n, os, "replace", n) for n in range(10)]:
+            for out in ("o", "fresh/deeper") if what not in ("swap %d" % n for n in range(5, 10)) else ("o",):                   # a new folder needs five swaps only
+                with failing(*point):
+                    code, _ = tool(folder, definitions(six(name="Changed")), out=out)
+                cases.append(("%s, %s" % (what, out), code == 2 and (content() == before if out == "o" else not (folder / "fresh").exists())))
+        code, _ = tool(folder, definitions(six(name="Changed")))
+        now = content()
+        cases.append(("then it works", code == 0 and b"Changed" in now["calibrations.csv"] and now["notes.txt"] == b"mine" and now.keys() == names | {"notes.txt"}))
+    all_hold(*cases)
+
+
+def files_that_cannot_be_put_back_are_kept():
+    real, calls = os.replace, []
+
+    def fake(*a):
+        calls.append(1)
+        if len(calls) > 7:                                                               # five moved away, two placed, then the disk is gone for good
+            raise OSError(28, "No space left", "x")
+        return real(*a)
+    with tempfile.TemporaryDirectory() as folder:
+        tool(folder, definitions(six()))
+        before = {p.name: p.read_bytes() for p in (pathlib.Path(folder) / "o").iterdir()}
+        os.replace = fake
+        try:
+            code, said = tool(folder, definitions(six(name="Changed")))
+        finally:
+            os.replace = real
+        kept = {p.name: p.read_bytes() for p in (pathlib.Path(folder) / "o").glob(".unfinished-*/before/*")}
+    all_hold(("exit code", code == 2), ("the earlier files are kept", kept == before), ("and the message says where", ".unfinished-" in said))
+
+
+def an_interruption_is_undone():
+    real, calls = os.replace, []
+
+    def fake(*a):
+        calls.append(1)
+        if len(calls) == 7:
+            raise KeyboardInterrupt
+        return real(*a)
+    with tempfile.TemporaryDirectory() as folder:
+        tool(folder, definitions(six()))
+        content = lambda: {p.name: p.read_bytes() for p in (pathlib.Path(folder) / "o").iterdir()}
+        before, os.replace = content(), fake
+        try:
+            tool(folder, definitions(six(name="Changed")))
+        except KeyboardInterrupt:
+            pass
+        finally:
+            os.replace = real
+        assert len(calls) > 7 and content() == before
+
+
+def damaged_files_are_noticed():
+    real, cases = g.render, []
+    damage = {"page": lambda o: (o / "report.html").write_text("<html>", encoding="utf-8"), "JSON": lambda o: (o / "extraction.json").write_text('{"calibrations": [], "coverage": []}', encoding="utf-8")}
+    for what, hurt in damage.items():
+        with tempfile.TemporaryDirectory() as folder:
+            def broken(out, *a):
+                got = real(out, *a)
+                hurt(out)
+                return got
+            g.render = broken
+            try:
+                code, _ = tool(folder, definitions(six()))
+            finally:
+                g.render = real
+            cases.append((what, code == 2 and not (pathlib.Path(folder) / "o").exists()))
+    all_hold(*cases)
+
+
+def written_files_are_read_back():
+    """A file that is cut short is noticed before it replaces anything."""
+    real = g.write_csv
+    with tempfile.TemporaryDirectory() as folder:
+        g.write_csv = lambda path, head, rows: real(path, head, list(rows)[:-1])
+        try:
+            code, _ = tool(folder, definitions(six()))
+        finally:
+            g.write_csv = real
+        assert code == 2 and not (pathlib.Path(folder) / "o").exists(), "a table without its last row was accepted"
+
+
+def earlier_files_do_not_stay():
+    """Trouble codes or coverage of an earlier run beside new results would mix two extractions."""
+    with tempfile.TemporaryDirectory() as folder:
+        out = pathlib.Path(folder) / "o"
+        out.mkdir()
+        for name in ("trouble-codes.csv", "coverage.csv"):
+            (out / name).write_text("old", encoding="utf-8")
+        code, _ = tool(folder, definitions(six()))
+        left = sorted(p.name for p in out.iterdir())
+        blocked = pathlib.Path(folder) / "b" / "report.html"
+        blocked.mkdir(parents=True)
+        (blocked / "mine").write_text("", encoding="utf-8")
+        refused, _ = tool(folder, definitions(six()), out="b")
+        kept = sorted(p.name for p in blocked.parent.rglob("*"))
+    all_hold(("only the new files", code == 0 and left == ["axes.csv", "calibrations.csv", "extraction.json", "report.html", "tables.csv"]), ("a folder of that name", refused == 2 and kept == ["mine", "report.html"]))
+
+
+def input_classes_are_known():
+    d, table, f = six(), [shown(SIX, [1, 2, 3], [1, 2])], flash()
+    codes = definition(0x060000, "uint8", [2], axes={"x": {"name": "C", "units": "", "kind": "dtc_code_table_u16", "cpu_address": "0x1C0000", "length": 2}})
+    all_hold(*(("identity %r" % i, lambda i=i: result(d, {"identity": i}, table) == "refused") for i in ("Weak", "", "confirmed", "strong")), *(("confidence %r" % c, lambda c=c: result(dict(d, confidence=c), tables=table) == "refused") for c in ("High", "", "certain")),
+             *(("identity %s" % i, result(d, {"identity": i}, table) == want) for i, want in (("weak", g.AGREES), ("shared", g.SHARED), ("firmware", g.BY_CODE))),
+             ("a setting defined twice", lambda: refuses(lambda: g.run(f, definitions(d, d), None))), ("twice through the reference", lambda: refuses(lambda: g.run(f, definitions(d), dict(reference(f, []), extra=[d])))),
+             ("an HP Tuners ID twice", lambda: result(d, {"hpt": ["1", "1"]}, table) == "refused"), ("a misspelled entry", lambda: result(d, {"tolerence": 1}, table) == "refused"),
+             ("a trouble code twice", lambda: refuses(lambda: g.extract(flash(lambda im: put(im, 0x1C0000, "2H", 5, 5)), codes))), ("two settings", lambda: len(g.run(f, definitions(d, dict(d, id="u")), None)) == 2))
+
+
+def trouble_codes_are_compared_both_ways():
+    d = definition(0x060000, "uint8", [2], axes={"x": {"name": "C", "units": "", "kind": "dtc_code_table_u16", "cpu_address": "0x1C0000", "length": 2}})
+    off = [False, g.MODES[0]]
+    got = lambda **codes: result(d, fill=lambda im: put(im, 0x1C0000, "2H", 5, 6), codes=codes)
+    all_hold(("equal", got(P0005=off, P0006=off) == g.CONFIRMED), ("one missing there", got(P0005=off) == g.DIFFERS), ("one more there", got(P0005=off, P0006=off, P0007=off) == g.DIFFERS),
+             ("another lamp", got(P0005=off, P0006=[True, off[1]]) == g.DIFFERS))
+
+
+def units_without_a_dimension():
+    got = lambda ours, theirs, n=1: result(definition(0x060000, "uint16", [], units=ours), tables=[shown([[n]], [""], [""], theirs)])
+    all_hold(("AFR against EQ ratio", got("AFR", "EQ ratio") == g.INCOMPLETE), ("EQ ratio against none", got("EQ Ratio", "") == g.CONFIRMED), ("rpm against none", got("rpm", "") == g.INCOMPLETE),
+             ("axle torque in lb·ft", got("N·m at the axle", "lb·ft", 1 / 1.3558179483) == g.CONFIRMED), ("axle torque against rpm", got("N·m at the axle", "rpm") == g.INCOMPLETE))
+
+
+def factors_between_units():
+    both = lambda n, a, b, want: abs(g.convert(n, a, b) - want) < 1e-5 and abs(g.convert(want, b, a) - n) < 1e-4
+    all_hold(("torque rate", both(1, "lb·ft/s", "N·m/s", 1.355818)), ("mass flow", both(100, "lb/h", "g/s", 12.599788)), ("temperature", both(212, "°F", "°C", 100)), ("below zero", both(-40, "°F", "°C", -40)),
+             ("speed", both(60, "mph", "km/h", 96.56064)))
+
+
+def stacked_rows_need_their_distance():
+    f = flash(lambda im: put(im, 0x060000, "4H4H", 3, 1, 2, 3, 3, 4, 5, 6))
+    read = lambda form, **k: lambda: g.extract(f, definition(0x060000, "uint16", [2, 3], header_format=form, **k))
+    all_hold(("8 bytes", lambda: read("stacked_u16_len_per_row", row_stride_bytes=8)()["stored"] == [SIX]), ("no distance", refuses(read("stacked_u16_len_per_row"))),
+             ("a distance without stacked rows", refuses(read("none", row_stride_bytes=8))), ("unknown header", lambda: refuses(read("u32_len"))))
+    f = flash(lambda im: put(im, 0x060000, "7H", 3, 3, 3, 3, 3, 3, 3))                                        # every row length fits, but the rows overlap
+    all_hold(*(("rows %d bytes apart" % n, refuses(lambda: g.extract(f, definition(0x060000, "uint16", [2, 3], header_format="stacked_u16_len_per_row", row_stride_bytes=n)))) for n in (4, 6)))
+
+
+# --- the comparison the baseline tests use ---
+
+def changed(was, now):
+    """Every field that is not the same, shapes and axis lengths included: name -> (before, now)."""
+    flat = lambda i: {**{k: v for k, v in i.items() if k != "axes"}, **{"axes.%s.%s" % (r, k): v for r, a in i["axes"].items() for k, v in a.items()}}
+    a, b = flat(was), flat(now)
+    return {k: (a.get(k), b.get(k)) for k in a.keys() | b.keys() if a.get(k) != b.get(k) or (k in a) != (k in b)}
+
+
+def baseline_comparison_sees_shapes():
+    axes = {"x": {"unit": "", "values": [1, 2, 3]}, "y": {"unit": "", "values": [1, 2]}}
+    was, turned = {"id": "t", "size": "2 x 3", "stored": [SIX], "values": [SIX], "axes": axes}, [[[1, 2], [3, 4], [5, 6]]]
+    assert changed(was, was) == {}
+    assert set(changed(was, dict(was, size="3 x 2", stored=turned, values=turned))) == {"size", "stored", "values"}
+    assert set(changed(was, dict(was, axes=dict(axes, x={"unit": "", "values": [1, 2, 3, 4]})))) == {"axes.x.values"}
+    assert set(changed(was, dict(was, axes={"x": axes["x"]}))) == {"axes.y.unit", "axes.y.values"}
+
+
+# --- findings of the independent review of 0.5.2 (AG-R6A-01 to 07) and the owner's policy of 2026-12-17 ---
+
+GRID = {"name": "G", "units": "", "kind": "uniform", "min": 1, "max": 3, "length": 3}
+LIMIT_OF = {"copied labels": "copied", "copied grid": "copied", "copied index": "copied", "labels without an origin": "unstated", "inferred grid": "unstated", "place from HP Tuners": "not traced",
+            "place from its values": "not traced", "names HP Tuners does not give": "not all sites", "another axis shown": "another axis", "use marked as untraced": "untraced"}
+
+
+def kinds_of_evidence():
+    """One made-up setting for every kind of part the policy names: what its x axis is, what HP Tuners shows, and more for the reference."""
+    unstated, there = {k: v for k, v in sites(1, 2, 3).items() if k != "source"}, lambda s: memory(0x060100, "uint16", 3, source=s)
+    return {"copied labels": (dict(sites(1, 2, 3), source="HP Tuners"), {}, {}), "copied grid": (dict(GRID, source="HP Tuners"), {}, {}),
+            "copied index": (dict(GRID, source="HP Tuners", basis="index, inferred"), {}, {}), "labels without an origin": (unstated, {}, {}), "inferred grid": (GRID, {}, {}),
+            "place from HP Tuners": (there("HP Tuners"), {}, {}), "place from its values": (there("found by its values"), {}, {}),
+            "names HP Tuners does not give": (sites("1st", "??", "??"), {"x": ["1st", "??", "??"]}, {}),
+            "another axis shown": (memory(0x060100, "uint16", 3), {"x": [7, 8, 9]}, {"display": {"axes": {"x": dict(GRID, min=7, max=9)}}}),
+            "use marked as untraced": (memory(0x060100, "uint16", 3, ghidra_axis_verified=False), {}, {})}
+
+
+def with_axis(x, table=None, fix=None, **more):
+    fill = lambda im: (two_by_three(im), put(im, 0x060100, "3H", 1, 2, 3))
+    return ran(six(**{"axes": {"x": x, "y": sites(1, 2)}, **more}), fix, [shown(SIX, **{"x": [1, 2, 3], "y": [1, 2], **(table or {})})], fill=fill)
+
+
+def every_confirmation_follows_the_policy():
+    """Each kind of part without an independent check gives "confirmed with limitations" and names itself; nothing else does."""
+    got = {k: with_axis(*v) for k, v in kinds_of_evidence().items()}
+
+    def codes(**more):
+        x = {"name": "C", "units": "", "kind": "dtc_code_table_u16", "cpu_address": "0x1C0000", "length": 2, **more}
+        i = ran(definition(0x060000, "uint8", [2], axes={"x": x}), fill=lambda im: (put(im, 0x1C0000, "2H", 5, 6), put(im, 0x060000, "2B", 1, 6)), codes={"P0005": [False, g.MODES[1]], "P0006": [True, g.MODES[2]]})
+        return i["hpTuners"], i["limitations"]
+    own = {"read from the file": memory(0x060100, "uint16", 3), "read and traced": memory(0x060100, "uint16", 3, ghidra_axis_verified=True), "made by the code": dict(GRID, basis="generated by firmware code"), "labels of the firmware": sites(1, 2, 3)}
+    all_hold(*((k, i["hpTuners"] == LIMITED and len(i.get("limitations", [])) == 1 and LIMIT_OF[k] in i["limitations"][0] and i["limitations"][0] in i["compared"] and not i["notVerified"]) for k, i in got.items()),
+             *(("verification: " + k, LIMIT_OF[k] in i["axes"]["x"].get("verification", "")) for k, i in got.items()),
+             *((k, lambda x=x: with_axis(x)["hpTuners"] == g.CONFIRMED and not with_axis(x)["limitations"]) for k, x in own.items()),
+             ("wrong sites", with_axis(memory(0x060100, "uint16", 3, source="found by its values"), {"x": [1, 2, 4]})["hpTuners"] == g.DIFFERS),
+             ("what it was before", got["copied grid"].get("comparison", {}).get("confirmedAs") == g.CONFIRMED),
+             ("a correction", lambda: with_axis(GRID, fix={"correction": "c"})["comparison"]["confirmedAs"] == g.CORRECTED and g.CORRECTED in with_axis(GRID, fix={"correction": "c"})["compared"]),
+             ("shared data", lambda: with_axis(GRID, fix={"identity": "shared"})["comparison"]["confirmedAs"] == g.SHARED),
+             ("trouble codes at a place found by their values", lambda: codes(source="found by its values")[0] == LIMITED and "not traced" in codes(source="found by its values")[1][0] and codes() == (g.CONFIRMED, [])),
+             ("not a confirmation", lambda: (with_axis(GRID, fix={"identity": "weak"})["hpTuners"], with_axis(GRID, fix={"identity": "weak"})["limitations"]) == (g.AGREES, [])))
+
+
+def a_finding_no_one_classified_confirms_nothing():
+    """The policy is a list. A kind of finding that is not on it leaves the setting unconfirmed."""
+    kept = g.QUALIFIES
+    try:
+        g.QUALIFIES = tuple(k for k in kept if k != g.COPIED)
+        i = with_axis(dict(GRID, source="HP Tuners"))
+        assert (i["hpTuners"], i["limitations"]) == (g.INCOMPLETE, []) and "copied" in " ".join(i["notVerified"]) and i["comparison"]["confirmedAs"] == "", i["hpTuners"]
+        assert g.summary([i], True)["settings"]["confirmedInAll"] == 0
+        both = with_axis(dict(GRID, source="HP Tuners"), axes={"x": dict(GRID, source="HP Tuners"), "y": dict(GRID, max=2, length=2)})
+        assert both["hpTuners"] == g.INCOMPLETE and len(both["notVerified"]) == 2, "an accepted finding hides it"
+    finally:
+        g.QUALIFIES = kept
+
+
+def units_that_are_no_ratio():
+    """"threshold", "EQ/step" and "counts" are not free of a dimension. They are let stand in one setting each, and named."""
+    one = lambda k, unit: ran(definition(0x060000, "uint16", [], id=k, units=unit), {"hpt_value": 1, "tolerance": 0}, values={k: 1})
+    row = lambda k, unit: ran(definition(0x060000, "uint16", [2, 3], id=k, axes={"x": sites(1, 2, 3, unit=unit), "y": sites(1, 2)}), tables=[shown(SIX, [1, 2, 3], [1, 2])])
+    step, counts, limit = one("fuel_pe_ramp_out_rate", "EQ/step"), row("hpt_14100_iat_sensor_curve", "counts"), "%s unit: not shown by HP Tuners (here in %s)"
+    all_hold(("EQ/step", step["hpTuners"] == LIMITED and step.get("limitations") == [limit % ("values", "EQ/step")]), ("counts", counts["hpTuners"] == LIMITED and counts.get("limitations") == [limit % ("x", "counts")]),
+             ("wrong value", lambda: ran(definition(0x060000, "uint16", [], id="fuel_pe_ramp_out_rate", units="EQ/step"), {"hpt_value": 2, "tolerance": 0.5}, values={"fuel_pe_ramp_out_rate": 2})["hpTuners"] == g.DIFFERS),
+             *((u + " of another setting", one("t", u)["hpTuners"] == g.INCOMPLETE and row("t", u)["hpTuners"] == g.INCOMPLETE) for u in ("threshold", "EQ/step", "counts")),
+             *((u, one("t", u)["hpTuners"] == g.CONFIRMED and not one("t", u)["limitations"] and u in one("t", u)["compared"]) for u in ("enum", "cylinders", "EQ ratio", "AFR", "MAP/Baro ratio")))
+
+
+def the_knock_table_names_all_its_limits():
+    grid = lambda n, **more: {"name": "G", "units": "rpm", "kind": "uniform", "min": 1, "max": n, "length": n, **more}
+    d = definition(0x060000, "uint16", [2, 1, 3], id=KNOCK, units="threshold", axes={"x": grid(3, source="HP Tuners"), "y": grid(1), "z": sites("a", "b")})
+    i = ran(d, {"hpt": ["1", "2"]}, [shown([row], [1, 2, 3], [1], xu="rpm", yu="rpm") for row in SIX])
+    parts = sorted(x.split(":")[0] for x in i.get("limitations", []))
+    all_hold(("all four", parts == ["values unit", "x sites", "y sites", "z sites"]), ("the y axis", "unstated origin" in " ".join(i["limitations"]) and g.EVEN in " ".join(i["limitations"])),
+             ("the unit", "threshold" in " ".join(i["limitations"])), ("nothing left open", i["hpTuners"] == LIMITED and not i["notVerified"]),
+             ("the list", g.APPROVED == {VVE: {"z sites": ()}, KNOCK: {"z sites": (), "y sites": (), "x sites": (), "values unit": ("threshold",)}, "fuel_pe_ramp_out_rate": {"values unit": ("EQ/step",)},
+                                          "hpt_14100_iat_sensor_curve": {"x unit": ("counts",)}, IAT: {"x unit": ("Ohm",)},
+                                          **{"driver_demand_torque_mode_" + c: {"values unit": ("N·m", "N·m at the axle"), "x unit": ("km/h", "rpm")} for c in "abcd"}}))
+
+
+def a_caption_is_a_description():
+    """The curve of the intake air sensor: its caption is told and is no limitation."""
+    d = definition(0x060000, "uint16", [3], id=IAT, axes={"x": sites(1, 2, 3, unit="Ohm")})
+    i = ran(d, tables=[shown([[1, 2, 3]], [1, 2, 3], ["Temperature"])])
+    all_hold(("limitation", i.get("limitations") == ["x unit: not shown by HP Tuners (here in Ohm)"]), ("caption", "Temperature" in i["compared"]), ("not open", i.get("notVerified") == []),
+             ("for machines", any(p["part"] == "y sites" and p["detail"] == "Temperature" for p in i["comparison"]["parts"])))
+
+
+def a_caption_is_one_text():
+    row, cell = definition(0x060000, "uint16", [3], axes={"x": sites(1, 2, 3)}), definition(0x060000, "uint16", [1])
+    got = lambda *y: ran(row, tables=[shown([[1, 2, 3]], [1, 2, 3], list(y))])
+    all_hold(("second text", got("", "Extra")["hpTuners"] == g.INCOMPLETE and "2 sites" in got("", "Extra")["compared"]), ("two texts", got("A", "B")["hpTuners"] == g.INCOMPLETE),
+             ("over a value", result(cell, tables=[shown([[1]], ["A", "B"], [""])]) == g.INCOMPLETE), ("one text", got("A")["hpTuners"] == g.CONFIRMED and "(A)" in got("A")["compared"]),
+             ("only spaces", got(" ")["hpTuners"] == g.CONFIRMED and "caption" not in got(" ")["compared"]))
+
+
+def tolerances_and_limits_are_inherited():
+    """What has to be read together with "agrees" is the same in the compared file and in one that takes the result over."""
+    def both(d, table, fix=None, values=None):
+        twins = [flash(lambda im, n=n: (two_by_three(im), put(im, 0x060100, "3H", 1, 2, 3), put(im, 0x0C0000, "H", n))) for n in (0, 1)]
+        ref = reference(twins[0], table, fix, d["id"])
+        ref["tables"].setdefault("1", {"name": "T"})
+        ref["files"][twins[0].sha]["values"] = values or {}
+        ref["digests"] = {d["id"]: record_for(twins[0], definitions(d), ref, d["id"])}
+        return [g.run(f, definitions(d), ref)[0] for f in twins]
+    later, rpm, rule = dict(defined_in="Round 5"), lambda *v, **k: dict(sites(*v, unit="rpm"), **k), lambda n, unit: {"tolerance": n, "unit": unit}
+    d = six(units="V", axes={"x": rpm(1, 2, 3), "y": rpm(1, 2)}, **later)
+    near = [shown([[1, 2, 3], [4, 5, 7]], [1, 2, 5], [1, 4], unit="V", xu="rpm", yu="rpm")]
+    ways = {"value_tolerance": rule(1, "V"), "axis_tolerance": {"x": rule(3, "rpm"), "y": rule(2, "rpm")}}
+    one = definition(0x060000, "uint16", [], units="V", **later)
+    cases = {"all three": (both(d, near, ways), ["values within 1 V", "x sites within 3 rpm", "y sites within 2 rpm"]),
+             "a copied axis": (both(dict(d, axes={"x": rpm(1, 2, 3, source="HP Tuners"), "y": rpm(1, 2)}), near, ways), ["values within 1 V", "x sites within 3 rpm", "y sites within 2 rpm", "copied"]),
+             "a single value": (both(one, [], {"hpt_value": 1, "hpt_unit": "V", "tolerance": 0.5}, {"t": 1.25}), ["values within 0.5 V"]),
+             "a single value that fits exactly": (both(one, [], {"hpt_value": 1, "hpt_unit": "V", "tolerance": 0.5}, {"t": 1}), [])}
+    for k, (x, table, fix) in kinds_of_evidence().items():
+        cases[k] = both(six(axes={"x": x, "y": sites(1, 2)}, **later), [shown(SIX, **{"x": [1, 2, 3], "y": [1, 2], **table})], fix), [LIMIT_OF[k]]
+    for k, unit in (("a ratio", "AFR"),):
+        cases[k] = both(six(units=unit, **later), [shown(SIX, [1, 2, 3], [1, 2])]), ["here " + unit]
+    same = lambda a, b: a["limitations"] == b["limitations"] and a["notVerified"] == b["notVerified"] and a["comparison"]["parts"] == b["comparison"]["parts"] and a["comparison"]["confirmedAs"] == b["comparison"]["confirmedAs"]
+    verified = lambda i: [x["verification"] for x in i["axes"].values()]
+    all_hold(*((k, b["comparison"]["evidence"] == "inherited" and all(t in a["compared"] and t in b["compared"] for t in texts)) for k, ((a, b), texts) in cases.items()),
+             *((k + ", parts", lambda a=a, b=b: same(a, b) and verified(a) == verified(b)) for k, ((a, b), _) in cases.items()),
+             *((k + ", result", (a["hpTuners"] == LIMITED) == (b["hpTuners"] == IDENTICAL_LIMITED) == bool(k in LIMIT_OF or "copied" in k)) for k, ((a, b), _) in cases.items()),
+             ("it agrees, and within what", lambda: cases["all three"][0][0]["compared"].startswith("all 6 values and the axes agree; ") and cases["all three"][0][1]["axes"]["x"]["verification"] == "agrees; within 3 rpm"),
+             ("no tolerance where none was needed", "within" not in cases["a single value that fits exactly"][0][0]["compared"] + cases["a single value that fits exactly"][0][1]["compared"]))
+
+
+def a_size_is_a_number():
+    f = flash(lambda im: (two_by_three(im), put(im, 0x060100, "4H", 3, 1, 2, 3), put(im, 0x060200, "BBB6b", 3, 2, 1, *range(6)), put(im, 0x060300, "H", 1)))
+    got = lambda size, **k: refuses(lambda: g.extract(f, definition(0x060000, "uint16", size, **k)))
+    stored = lambda n: got([3], axes={"x": memory(0x060100, "uint16", 3, header_bytes=n)})
+    shift = lambda n: refuses(lambda: g.extract(f, definition(0x060200, "int8", [2, 3], header_format="u8_nx_ny_shift", header_shift=n)))
+    table = [shown(SIX, [1, 2, 3], [1, 2])]
+    all_hold(("true by two", lambda: got([True, 2])), ("two by true", lambda: got([2, True])), ("true", lambda: got([True])), ("a size", lambda: not got([2, 3])), ("a length", refuses(lambda: g.axis(f, dict(GRID, length=True)))),
+             *(("header of %s bytes" % n, lambda n=n: stored(n)) for n in (True, False, 1, 4, "2")), ("header of 2 bytes", not stored(2)), ("a shift", not shift(1)), ("a shift that is true", lambda: shift(True)),
+             *(("rows at a distance of %s" % n, lambda n=n: refuses(lambda: g.extract(f, definition(0x060300, "uint16", [1, 1], header_format="stacked_u16_len_per_row", row_stride_bytes=n)))) for n in (True, "10")),
+             ("shown size", lambda: result(six(), {"display": {"axes": {}, "size": [True, 6]}}, table) == "refused"), *(("rows %s" % n, lambda n=n: result(six(), {"rows": n}, table) == "refused") for n in ([-1], [True], 1)),
+             ("the scale of an axis", lambda: refuses(lambda: g.axis(f, memory(0x060102, "uint16", 3, scale="2")))), *(("trace %s" % v, refuses(lambda v=v: g.axis(f, memory(0x060102, "uint16", 3, ghidra_axis_verified=v)))) for v in (1, "yes")))
+
+
+def a_flag_needs_an_address():
+    good = {"cpu_address": "0x060100", "when": {"0": {"name": "N"}}}
+    d = lambda rule: definition(0x060000, "uint16", [2, 3], by_flag=rule)
+    wrong = {"no address at all": {"when": good["when"]}, "a number as address": dict(good, cpu_address=0x060100), "not hexadecimal": dict(good, cpu_address="NOT_HEX"), "empty": dict(good, cpu_address=""),
+             "negative": dict(good, cpu_address="-0x10"), "outside the file": dict(good, cpu_address="0x7FFFFFFF"), "identity area": dict(good, cpu_address="0x010000"), "no cases": {"cpu_address": "0x060100"},
+             "cases as a list": dict(good, when=[]), "a case that is no group": dict(good, when={"0": "N"}), "not a group": "0x060100", "an unknown entry": dict(good, cpu_adress="x")}
+    with tempfile.TemporaryDirectory() as folder:
+        code, said = tool(folder, definitions(d(wrong["not hexadecimal"])))
+    all_hold(("a good flag", lambda: g.extract(flash(two_by_three), d(good))["name"] == "N"), *((k, lambda v=v: refuses(lambda: g.extract(flash(two_by_three), d(v)))) for k, v in wrong.items()),
+             *(("axis: " + k, lambda v=v: refuses(lambda: g.axis(flash(two_by_three), dict(GRID, by_flag=v)))) for k, v in wrong.items()), ("told plainly", code == 2 and "NOT_HEX" in said and "unexpected" not in said))
+
+
+def a_plain_unit_in_an_approved_setting():
+    """An exception is for the unit it names. Another unit at the same place is judged like in any other setting."""
+    i = ran(definition(0x060000, "uint16", [3], id=IAT, axes={"x": sites(1, 2, 3, unit="AFR")}), tables=[shown([[1, 2, 3]], [1, 2, 3], [""])])
+    assert i["hpTuners"] == g.CONFIRMED and not i["limitations"] and "here AFR" in i["compared"], i["compared"]
+
+
+def the_trace_of_an_axis_is_told():
+    got = {v: g.axis(flash(two_by_three), memory(0x060000, "uint16", 3, **({} if v == "none" else {"ghidra_axis_verified": v}))).get("trace") for v in (True, False, "none")}
+    f = flash(two_by_three)
+    with tempfile.TemporaryDirectory() as folder:
+        tool(folder, definitions(six(axes={"x": memory(0x060000, "uint16", 3, ghidra_axis_verified=False), "y": sites(1, 2)})), image=f)
+        rows = list(csv.DictReader(io.StringIO((pathlib.Path(folder) / "o" / "axes.csv").read_text(encoding="utf-8-sig"))))
+    all_hold(("traced", got[True] == "traced in the firmware code"), ("not traced", got[False] == "not traced in the firmware code"), ("nothing known", got["none"] == "no trace recorded"),
+             ("CSV", [r.get("trace") for r in rows] == ["not traced in the firmware code", ""]))
+
+
+def who_may_read(path):
+    """The access rights of a file or folder in a form that can be compared: on Windows the access list, elsewhere the mode."""
+    if os.name != "nt":
+        return path.stat().st_mode & 0o777
+    said = subprocess.run(["icacls", str(path)], capture_output=True, check=True).stdout.replace(str(path).encode("mbcs"), b"")
+    return sorted(line.strip() for line in said.splitlines()[:-1] if line.strip())
+
+
+def outputs_are_open_like_any_file():
+    """The files are written in a folder of their own and moved. They must get the rights of the target folder and not those of a private temporary one."""
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        if os.name == "nt":                                                              # a right that only the target folder hands down: everyone may read
+            subprocess.run(["icacls", str(folder), "/grant", "*S-1-1-0:(OI)(CI)R"], capture_output=True, check=True)
+        (folder / "plain").mkdir()
+        (folder / "plain" / "file").write_text("x")
+        want_folder, want = who_may_read(folder / "plain"), who_may_read(folder / "plain" / "file")
+        for turn in ("new", "replaced"):
+            assert tool(folder, definitions(six()))[0] == 0
+            made = sorted((folder / "o").iterdir())
+            assert len(made) == 5 and who_may_read(folder / "o") == want_folder, turn
+            closed = [p.name for p in made if who_may_read(p) != want]
+            assert not closed, "%s: other rights than an ordinary file: %s" % (turn, ", ".join(closed))
+
+
 # --- private files ---------------------------------------------------------------
 
-BASELINE = LOCAL / "extracted-r4"                                                       # what tool 0.4.0 wrote for the ten files
+BASELINE_040, BASELINE_050, BASELINE_051 = (LOCAL / n for n in ("extracted-r4", "extracted-r5", "extracted-r6a"))
+BASELINE_052 = LOCAL / "extracted-r6ac"                                                  # what these tools wrote for the ten files
 REJECTED = (213, 221, 226, 2480, 3131, 6974, 7040, 8052, 8053, 20211, 26461)            # the code contradicts the name Round 5 gives
 OTHER_AXES = {"6801", "12063", "12429", "12440", "12587", "12620", "12622", "12624", "12625", "12628", "12662", "12668", "12718", "12741", "12744", "14019",
               "17091", "17093", "26410", "26411", "26412", "26419", "26463", "32950", "32951", "33207", "33906"}
+
+# Every axis that is not the same as in 0.4.0, with the largest change of a site.
+AXES_SINCE_040 = {  # HP Tuners rounds or misprints these; since 0.5.0 they come from the firmware
+                  ("12361", "x"): 0.5, ("12418", "x"): 4, ("12650", "x"): 4, ("12654", "x"): 4, ("12764", "x"): 4, ("12783", "x"): 4, ("14110", "x"): 18,
+                  ("12650", "y"): 0.001, ("12651", "y"): 0.001, ("12706", "y"): 1e-12,
+                  ("12546", "x"): 1e-12, ("12547", "x"): 1e-12, ("12548", "x"): 1e-12, ("12549", "x"): 1e-12, ("12583", "x"): 1e-12, ("12675", "x"): 1e-12,
+                  ("17081", "x"): 1e-12,
+                  # HP Tuners shows other axes than the firmware uses; 0.5.0 holds those of the firmware
+                  ("12429", "x"): 116, ("12440", "x"): 6248, ("12440", "y"): 60, ("12587", "x"): 3848, ("12620", "x"): 4, ("12620", "y"): 32, ("12622", "x"): 2400,
+                  ("12625", "x"): 4, ("12625", "y"): 20, ("12628", "x"): 32, ("12662", "x"): 128, ("12668", "x"): 2400, ("12718", "x"): 800, ("12741", "x"): 25,
+                  ("17093", "x"): 6984, ("26410", "x"): 5360, ("26410", "y"): 5360, ("26411", "x"): 5360, ("26411", "y"): 5360, ("26412", "x"): 5360,
+                  ("26412", "y"): 5360, ("26419", "x"): 5360, ("26419", "y"): 5360, ("26463", "x"): 5869, ("26463", "y"): 5869, ("32950", "y"): 2600,
+                  ("32951", "y"): 2600, ("6801", "x"): 6, ("12744", "x"): 6600, ("12744", "y"): 7800, ("12063", "y"): 10, ("12624", "x"): 20,
+                  # no numbers to compare: 33906 turned from 5 x 9 to 9 x 5 in 0.5.0
+                  ("33906", "x"): None, ("33906", "y"): None}
+# Everything that is not the same as in 0.5.0, (setting, field) -> what it is now or begins with. First what holds in all ten files.
+SINCE_050 = {("airflow_maf_secondary_enable", "hpTuners"): g.ABSENT, ("airflow_maf_secondary_enable", "limit"): "No HP Tuners setting is known for this flag.",
+             ("rpm_limit_hysteresis", "hpTuners"): g.ABSENT, ("rpm_limit_hysteresis", "hptId"): "", ("rpm_limit_hysteresis", "hptName"): "",
+             ("hpt_2946_intercooler_pump_ert_min", "unit"): "s",
+             ("hpt_12070_rpm_limit_torque_vs_rpm_delta_vs_gear", "firmware"): "medium-high",
+             ("hpt_12073_rpm_limit_torque_vs_rpm_vs_gear", "firmware"): "medium-high",
+             ("hpt_12683_cranking_spark", "firmware"): "medium-high",
+             ("hpt_2201_cot_min_enrichment", "firmware"): "medium-high",
+             ("hpt_2297_cfco_enable_vss", "firmware"): "medium-high",
+             ("hpt_5310_c_a_g_s_min_coolant_temp", "firmware"): "medium-high"}
+# What changes only in the seven files HP Tuners was read for. "suppliedResult" is about the definitions of Rounds 1 and 2 before their correction.
+NO_UNIT = "not compared: "
+SINCE_050_CAPTURED = {("rpm_limit_fuel_cut_hysteresis", "compared"): "HP Tuners shows 550 rpm",
+                      ("rpm_limit_fuel_cut_by_gear", "suppliedResult"): "does not fit the file: x axis with 11 sites, size [13]",
+                      ("airflow_vve_coeff0_primary", "suppliedResult"): NO_UNIT,
+                      ("driver_demand_torque_mode_a", "suppliedResult"): NO_UNIT, ("driver_demand_torque_mode_b", "suppliedResult"): NO_UNIT,
+                      ("driver_demand_torque_mode_c", "suppliedResult"): NO_UNIT, ("driver_demand_torque_mode_d", "suppliedResult"): NO_UNIT,
+                      ("injector_di_flow_offset_railp_mode0", "suppliedResult"): NO_UNIT, ("injector_di_flow_offset_railp_mode1", "suppliedResult"): NO_UNIT,
+                      ("injector_di_flow_offset_railp_mode2", "suppliedResult"): NO_UNIT, ("injector_di_soi_primary", "suppliedResult"): NO_UNIT,
+                      ("knock_burst_delta_airmass_thresh", "suppliedResult"): NO_UNIT, ("knock_sensor_global_gain_vs_rpm", "suppliedResult"): NO_UNIT,
+                      ("spark_min_or_torque_v8", "suppliedResult"): NO_UNIT, ("spark_modifier_blend_a", "suppliedResult"): NO_UNIT,
+                      ("spark_modifier_blend_b", "suppliedResult"): NO_UNIT}
+# What 0.5.2 and 0.5.3 say in addition, the text they word anew, and the 19 label and inferred axes that no longer claim the firmware as their origin.
+ADDED = {"scale", "offset", "comparison", "limitations", "notVerified", "verification", "trace"}
+GEAR_SETTINGS = {"torque_driveline_gear_limit", "rpm_limit_fuel_cut_by_gear"}
+NOW_LIMITED = {(a, LIMITED) for a in (g.CONFIRMED, g.CORRECTED, g.SHARED)} | {(g.IDENTICAL, IDENTICAL_LIMITED)}
+
+
+def finding(text):
+    """What a comparison found, without what has to be read together with it."""
+    return text.split("; ")[0].split(" agree")[0].split(" values")[0]
+
+
+def since_051(was, i):
+    """Changes since 0.5.1 by rule: what may change, and into what. Returns the fields left, which have to be none."""
+    diff = {k: v for k, v in changed(was, i).items() if k.split(".")[-1] not in ADDED}
+    for k, (a, b) in list(diff.items()):
+        if k == "hpTuners":
+            fine = (a, b) in NOW_LIMITED and i["limitations"]
+        elif k == "compared":
+            fine = finding(a) == finding(b) or a.startswith("the definition agrees") and b == g.ELSEWHERE["weak" if i["hpTuners"] == g.UNPROVEN else "firmware"]
+        elif k == "axes.x.values" and i["id"] in GEAR_SETTINGS:
+            fine = a[:11] == b[:11] and (a[11:], b[11:]) == (["??", "??"], ["unnamed slot 11", "unnamed slot 12"])
+        else:
+            fine = k.endswith(".source") and (a, b) == ("firmware", "not stated") and i["axes"][k[5]]["basis"] in (g.FIXED, g.EVEN)
+        if fine:
+            del diff[k]
+    return diff
+
+
+def saved(folder, version, count):
+    runs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(folder.glob("*/extraction.json"))]
+    assert len(runs) == 10 and all(r["snapshot"]["toolVersion"] == version and len(r["calibrations"]) == count for r in runs)
+    return {r["snapshot"]["sourceSha256"]: r["calibrations"] for r in runs}
 
 
 class Private:
     def __init__(self):
         read = lambda name: json.loads((LOCAL / name).read_text(encoding="utf-8"))
-        self.defs, self.ref = read("definitions-r5.json"), read("hpt-reference-r5.json")
+        self.defs, self.ref = read("definitions-r6a.json"), read("hpt-reference-r6ag.json")
         self.flashes = [g.Flash(pathlib.Path(p).read_bytes()) for p in sorted(glob.glob(str(LOCAL / "source" / "bin" / "*.bin")))]
+        self.defined = {d["id"]: d for d in self.defs["parameters"] + self.ref["extra"]}
         self.items = {f.sha: {i["id"]: i for i in g.run(f, self.defs, self.ref)} for f in self.flashes}
 
 
@@ -229,8 +1392,10 @@ def captures_agree(p):
     assert len(p.ref["files"]) == 7
     for sha in p.ref["files"]:
         count = collections.Counter(i["hpTuners"] for i in p.items[sha].values())
-        assert [k for k, i in p.items[sha].items() if i["hpTuners"] == g.DIFFERS] == ["rpm_limit_hysteresis"]
-        assert (count[g.CONFIRMED] + count[g.CORRECTED], count[g.SHARED], count[g.BY_CODE], count[g.AGREES]) == (377, 225, 372, 60)
+        assert not [k for k, i in p.items[sha].items() if i["hpTuners"] in (g.DIFFERS, g.INCOMPLETE, g.NOT_COMPARED)]
+        assert (count[g.CONFIRMED] + count[g.CORRECTED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES], count[g.ABSENT]) == (244, 216, 142, 372, 59, 32)
+        before = collections.Counter(i["comparison"]["confirmedAs"] for i in p.items[sha].values())     # what they were before the limitations
+        assert (before[g.CONFIRMED] + before[g.CORRECTED], before[g.SHARED], before[""]) == (377, 225, 463)
 
 
 def uncaptured_files_claim_no_proof(p):
@@ -238,9 +1403,23 @@ def uncaptured_files_claim_no_proof(p):
     for sha in p.items.keys() - p.ref["files"].keys():
         items = p.items[sha].values()
         assert {i["id"] for i in items if i["hpTuners"] in (g.UNPROVEN, g.BY_CODE_UNREAD)} == weak
-        assert not any(i["hpTuners"] == g.UNREAD for i in items)
-    confidence = {d["id"]: d["confidence"] for d in p.defs["parameters"]}
-    assert not [k for k, f in p.ref["parameters"].items() if f.get("identity") == "weak" and confidence.get(k) == "high"]
+        assert sum(i["hpTuners"] == g.IDENTICAL_LIMITED for i in items) == 142 and not any(i["hpTuners"] == g.NOT_COMPARED for i in items)
+        assert all(i["comparison"]["evidence"] == ("inherited" if i["hpTuners"] in (g.IDENTICAL, g.IDENTICAL_LIMITED) else "none") for i in items)
+        claims = [i["id"] for i in items if i["hpTuners"] in AGREEMENT - {g.IDENTICAL} | {g.DIFFERS}]
+        assert not claims, "a comparison result without a comparison: " + ", ".join(claims)
+
+
+def confidence_identity_and_result_stay_apart(p):
+    """Firmware confidence is about address, type and scaling, support is what the name rests on, and identity says which result agreement gives."""
+    by_result = {None: (g.CONFIRMED, g.CORRECTED, g.LIMITED), "shared": (g.SHARED, g.LIMITED), "weak": (g.AGREES,), "firmware": (g.BY_CODE,)}
+    for sha, items in p.items.items():
+        for k, i in items.items():
+            fix = p.ref["parameters"][k]
+            assert i["identifiedBy"] == fix["support"] and (fix.get("identity") == "firmware") == (fix["support"] == "firmware code"), k
+            assert i["firmware"] != "high" or fix["support"] not in ("values only", "place in the file and values"), "%s: high without firmware evidence" % k
+            assert i["firmware"] in ("low", "medium") or fix.get("identity") != "weak", "%s: not proven, at most medium" % k
+            if sha in p.ref["files"]:
+                assert i["hpTuners"] in (by_result[fix.get("identity")] if i["hptId"] else (g.ABSENT,)), k
 
 
 def trouble_codes_agree(p):
@@ -257,9 +1436,96 @@ def coverage_is_complete(p):
     listed = {str(r["id"]) for r in rows if r["extractedAs"]}
     for items in p.items.values():                                                       # what HP Tuners does not have is kept out of its coverage
         only = [i for i in items.values() if not i["hptId"]]
-        assert len(only) == 31 and not {i["id"] for i in only} & {k for r in rows for k in r["extractedAs"].split(", ")}
+        assert len(only) == 32 and not {i["id"] for i in only} & {k for r in rows for k in r["extractedAs"].split(", ")}
         assert {h for i in items.values() for h in i["hptId"].split(", ") if h} == listed
     assert sum(r["tuned"] == "yes" for r in rows) == 85 and all(r["extractedAs"] for r in rows if r["tuned"] == "yes")
+
+
+def coverage_states_are_the_results(p):
+    """The state in the compared files is what the seven comparisons gave, and the accounting of the 1,143 IDs stays: 610 confirmed, 151 of them with limitations."""
+    count = collections.Counter(r["state"] for r in p.ref["coverage"])
+    assert (count[g.CONFIRMED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES]) == (243, 216, 151, 372, 59) and 243 + 216 + 151 == 610
+    for sha in p.ref["files"]:
+        for r in p.ref["coverage"]:
+            for k in filter(None, r["extractedAs"].split(", ")):
+                assert r["state"] == {g.CORRECTED: g.CONFIRMED}.get(p.items[sha][k]["hpTuners"], p.items[sha][k]["hpTuners"]), r["id"]
+
+
+def confirmations_are_counted_apart(p):
+    for sha, items in p.items.items():
+        got = g.summary(list(items.values()), sha in p.ref["files"])
+        assert got["settings"] == {"unconditional": 460, "withLimitations": 142, "confirmedInAll": 602}, got
+        assert got["hpTunersIds"] == {"unconditional": 459, "withLimitations": 151, "confirmedInAll": 610}, got
+
+
+def policy_of(p, k):
+    """The limitations a setting must have, worked out from the definition, the reference and what HP Tuners showed, and not from what the tool says of it."""
+    fix, seen = p.ref["parameters"][k], [f["tables"] for f in p.ref["files"].values()]
+    axes, want = dict(p.defined[k].get("axes") or {}), {(part, "not shown") for part in {
+        VVE: ["z sites"], KNOCK: ["z sites", "values unit"], IAT: ["x unit"], "fuel_pe_ramp_out_rate": ["values unit"], "hpt_14100_iat_sensor_curve": ["x unit"],
+        **{"driver_demand_torque_mode_" + c: ["values unit", "x unit"] for c in "abcd"}}.get(k, [])}
+    axes.update({r: a for r, a in (fix.get("axes") or {}).items() if a})
+    for r, a in axes.items():
+        stored, origin = a["kind"] in ("memory", "dtc_code_table_u16"), a.get("source")
+        if (r + " sites", "not shown") in want:
+            continue
+        if r in fix.get("display", {}).get("axes", {}):
+            want.add((r + " sites", "another axis"))
+        elif origin in ("HP Tuners", "found by its values"):
+            want.add((r + " sites", "not traced" if stored else "copied"))
+        elif not stored and a.get("basis") != "generated by firmware code" and origin != "firmware":
+            want.add((r + " sites", "unstated"))
+        elif stored and a.get("ghidra_axis_verified") is False:                      # read from the file; its use is marked as untraced
+            want.add((r + " sites", "untraced"))
+        shown = [g.parse(t[h]["text"]) for t in seen for h in g.hpt_ids(fix) if h in t and "text" in t[h]]
+        if isinstance(a.get("labels", [0])[0], str) and any("??" in t[side] and len(t[side]) == len(a["labels"]) for t in shown for side in "xy"):
+            want.add((r + " sites", "not all sites"))
+    return want
+
+
+def every_setting_has_the_class_the_policy_gives(p):
+    """All 602 confirmed settings, in the seven files that were compared and in the three that inherit, against a second way of working it out."""
+    kinds = ("not shown", "another axis", "not traced", "untraced", "copied", "unstated", "not all sites")
+    for sha, items in p.items.items():
+        sure = [i for i in items.values() if i["comparison"]["confirmedAs"]]
+        assert len(sure) == 602 and all(not i["notVerified"] for i in sure) and not any(i["limitations"] for i in items.values() if not i["comparison"]["confirmedAs"])
+        for i in sure:
+            said = {(x.split(":")[0], kind) for x in i["limitations"] for kind in kinds if kind in x.split(" (")[0]}
+            want = policy_of(p, i["id"])
+            assert said == want and len(i["limitations"]) == len(want), "%s: %s, expected %s" % (i["id"], sorted(said), sorted(want))
+            assert i["hpTuners"] in ((LIMITED, IDENTICAL_LIMITED) if want else (g.CONFIRMED, g.CORRECTED, g.SHARED, g.IDENTICAL)), i["id"]
+            assert i["comparison"]["evidence"] == ("direct" if sha in p.ref["files"] else "inherited"), i["id"]
+            assert all(x in i["compared"] for x in i["limitations"]), i["id"]
+
+
+def the_groups_behind_the_limits(p):
+    """How many confirmed settings have each kind of part."""
+    for items in p.items.values():
+        told = {k: i["comparison"]["parts"] for k, i in items.items() if i["comparison"]["confirmedAs"]}
+        having = lambda *r: {k for k, parts in told.items() if any(x["result"] in r for x in parts)}
+        count = {r: len(having(r)) for r in (g.COPIED, g.UNNAMED, g.DISPLAY, g.UNSHOWN, g.UNSTATED, g.LOCATED, g.UNTRACED, g.CAPTION, g.PLAIN_UNIT)}
+        assert list(count.values()) == [69, 9, 15, 9, 4, 44, 8, 119, 14], count
+        assert len(having(*g.QUALIFIES)) == 142
+        found = [a["trace"] for k in told for a in items[k]["axes"].values() if "trace" in a and a["source"] != "firmware"]
+        assert len(found) == 50 and set(found) == {"no trace recorded"}                  # none of the places found through HP Tuners has a trace
+
+
+def inherited_text_keeps_tolerances_and_limits(p):
+    """The three files HP Tuners was not read for, against the compared file each result comes from."""
+    by_name = {f["calibration"]: p.items[sha] for sha, f in p.ref["files"].items()}
+    files = [items for sha, items in p.items.items() if sha not in p.ref["files"]]
+    assert len(files) == 3
+    for items in files:
+        close = set()
+        for k, i in items.items():
+            if i["comparison"]["confirmedAs"]:
+                there = by_name[i["comparison"]["calibration"]][k]
+                assert i["comparison"]["parts"] == there["comparison"]["parts"] and i["limitations"] == there["limitations"], k
+                for x in there["comparison"]["parts"]:
+                    if x["result"] == g.TOLERANCE:
+                        close.add(k)
+                        assert "; %s within %s" % (x["part"], x["detail"]) in i["compared"] and "; %s within %s" % (x["part"], x["detail"]) in there["compared"], k
+        assert len(close) == 37, len(close)
 
 
 def inferred_axes_are_marked(p):
@@ -285,6 +1551,7 @@ def firmware_scales_are_kept(p):
     for items in p.items.values():
         by = {i["hptId"]: i for i in items.values()}
         for h in ("12360", "33493"):                                                         # 1/32768 in the code, 1/32767 in HP Tuners
+            assert [[len(r) for r in z] for z in by[h]["stored"]] == [[len(r) for r in z] for z in by[h]["values"]] and len(by[h]["values"]) == 1
             for stored, shown in zip(by[h]["stored"][0], by[h]["values"][0]):
                 assert all(abs(b - a * 100 / 32768) < 1e-5 for a, b in zip(stored, shown))
         assert max(v for r in by["12360"]["values"][0] for v in r) == 100
@@ -298,45 +1565,191 @@ def values_are_plausible(p):
                 assert all(not v or 1e-12 < abs(v) < 1e12 for layer in i["stored"] for row in layer for v in row), i["id"]
 
 
-def baseline_is_kept(p):
-    """Same 904 settings, stored data, values and trouble codes as tool 0.4.0 gave in all ten files, from its saved output."""
+def baseline_040_is_kept(p):
+    """The 904 settings of tool 0.4.0 in all ten files: stored data, values, sizes, units, trouble codes and axes. Every exception is named."""
     flat = lambda v: [x for layer in v for row in layer for x in row]
-    saved = sorted(BASELINE.glob("*/extraction.json"))
-    assert len(saved) == 10
-    for path in saved:
-        base = json.loads(path.read_text(encoding="utf-8"))
-        now = p.items[base["snapshot"]["sourceSha256"]]
-        assert base["snapshot"]["toolVersion"] == "0.4.0" and len(base["calibrations"]) == 904
-        for was in base["calibrations"]:
+    allowed = {"hpt_2946_intercooler_pump_ert_min": {"unit"},                                # missing until 0.5.1
+               "hpt_33493_turbo_max_ve": {"values"},                                         # its scale is corrected to the one in the code
+               "hpt_33906_injector_soi_ect_offset_mult": {"size", "stored", "values"}}       # 5 x 9 read as 9 x 5, the cells in the same order
+    for sha, before in saved(BASELINE_040, "0.4.0", 904).items():
+        now, moved = p.items[sha], {}
+        for was in before:
             if was["id"] == "fw_dod_torque_margin_nm":                                       # now known as HP Tuners 2851
                 i = next(i for i in now.values() if i["hptId"] == "2851")
-                assert (i["stored"], i["dataAddress"]) == (was["stored"], was["dataAddress"])
+            else:
+                i = now[was["id"]]
+            diff = changed(was, i)
+            assert diff.keys() & {"stored", "values", "size", "dataAddress", "unit", "codes"} <= allowed.get(was["id"], set()), "%s: %s" % (was["id"], sorted(diff))
+            assert was["axes"].keys() == i["axes"].keys(), was["id"]
+            if "size" in allowed.get(was["id"], ()):
+                assert (was["size"], i["size"]) == ("5 x 9", "9 x 5") and all(flat(was[k]) == flat(i[k]) for k in ("stored", "values"))
+            moved.update({(i["hptId"], k[5]): v for k, v in diff.items() if k in ("axes.x.values", "axes.y.values", "axes.z.values")})
+        assert moved.keys() == AXES_SINCE_040.keys(), sorted(moved.keys() ^ AXES_SINCE_040.keys())
+        for key, (a, b) in moved.items():
+            if AXES_SINCE_040[key] is not None:
+                assert len(a) == len(b) and max(abs(x - y) for x, y in zip(a, b)) <= AXES_SINCE_040[key], key
+
+
+def baseline_050_is_kept(p):
+    """Every field of all 1,065 settings of tool 0.5.0 in all ten files. Each change has to be listed above, and each listed change has to be there."""
+    before_051 = saved(BASELINE_051, "0.5.1", 1065)
+    for sha, before in saved(BASELINE_050, "0.5.0", 1065).items():
+        assert [i["id"] for i in before] == list(p.items[sha])
+        later = {(i["id"], k) for i in before_051[sha] for k in changed(i, p.items[sha][i["id"]])}                # held by the next test
+        diff = {(was["id"], k): v[1] for was in before for k, v in changed(was, p.items[sha][was["id"]]).items()}
+        listed = {**SINCE_050, **(SINCE_050_CAPTURED if sha in p.ref["files"] else {})}
+        assert {k for k in diff.keys() - listed.keys() if k not in later} == set() == listed.keys() - diff.keys(), sorted(listed.keys() - diff.keys())
+        for key in listed:
+            assert diff[key] == listed[key] or listed[key] and isinstance(diff[key], str) and diff[key].startswith(listed[key]), key
+
+
+def baseline_051_is_kept(p):
+    """Every field of the reviewed candidate 0.5.1 in all ten files."""
+    anew = collections.Counter()                                                         # comparison texts that are worded anew, in compared files and in the others
+    for sha, before in saved(BASELINE_051, "0.5.1", 1065).items():
+        assert [i["id"] for i in before] == list(p.items[sha])
+        count = collections.Counter()
+        for was in before:
+            i = p.items[sha][was["id"]]
+            count.update(k if k in ("hpTuners", "compared") else k[7:] for k in changed(was, i) if k.split(".")[-1] not in ADDED)
+            assert not since_051(was, i), "%s: %s" % (was["id"], sorted(since_051(was, i)))
+        anew[sha in p.ref["files"]] += count.pop("compared")
+        assert count == {"hpTuners": 142, "source": 19, "values": 2}, count
+    assert anew == {True: 3049, False: 2040}, anew
+
+
+def baseline_052_is_kept(p):
+    """Every field of the reviewed candidate 0.5.2 in all ten files. Only results, their wording and what is listed as limitation may change."""
+    for sha, before in saved(BASELINE_052, "0.5.2", 1065).items():
+        assert [i["id"] for i in before] == list(p.items[sha])
+        for was in before:
+            i = p.items[sha][was["id"]]
+            diff = {k: v for k, v in changed(was, i).items() if not k.startswith(("comparison", "limitations", "notVerified")) and k.split(".")[-1] not in ("trace", "verification")}
+            assert set(diff) <= {"hpTuners", "compared"}, "%s: %s" % (was["id"], sorted(diff))
+            assert diff.get("hpTuners", (g.CONFIRMED, LIMITED)) in NOW_LIMITED and finding(was["compared"]) == finding(i["compared"]), was["id"]
+            named = {x.split(":")[0] for x in was["limitations"] + [x for x in was["notVerified"] if g.CAPTION not in x]}
+            assert named <= {x.split(":")[0] for x in i["limitations"] + i["notVerified"]}, "%s: a part that was named is not any more" % was["id"]
+
+
+# --- the owner's decision on axes whose use is marked as untraced (0.5.4) ---
+
+UNTRACED_AXES = {"hpt_6970_base_fuel_pump_duty_cycle": "y", "hpt_6975_max_desired_pressure": "x", "hpt_12361_cranking_ve_baro_mult": "y",
+                 "hpt_12541_open_loop_ivt_gain_clo_alcohol": "x", "hpt_17062_fuel_pump_leading_edge_angle": "y", "hpt_19532_pedal_progression_neutral_state": "y",
+                 "hpt_33491_turbo_overspeed_max_pressure_ratio": "x", "hpt_33740_idle_external_load": "x"}
+
+
+def an_untraced_axis_is_limited():
+    """Sites read from the file whose use the definitions mark as untraced: the origin stays "firmware", the limitation is named, and nothing else changes."""
+    axis = lambda **more: memory(0x060100, "uint16", 3, **more)
+    plain, marked, traced = with_axis(axis()), with_axis(axis(ghidra_axis_verified=False)), with_axis(axis(ghidra_axis_verified=True))
+    timed = [with_axis(axis(units="s", **more), {"xu": "s"}) for more in ({}, {"ghidra_axis_verified": False})]     # an axis with a unit HP Tuners shows
+    two = ran(six(axes={"x": axis(ghidra_axis_verified=False), "y": memory(0x060200, "uint16", 2, ghidra_axis_verified=False)}), None, [shown(SIX, [1, 2, 3], [1, 2])],
+              fill=lambda im: (two_by_three(im), put(im, 0x060100, "3H", 1, 2, 3), put(im, 0x060200, "2H", 1, 2)))
+    there = with_axis(axis(source="HP Tuners", ghidra_axis_verified=False))
+    kept = g.QUALIFIES
+    try:
+        g.QUALIFIES = tuple(k for k in kept if k != g.UNTRACED)
+        closed = with_axis(axis(ghidra_axis_verified=False))
+    finally:
+        g.QUALIFIES = kept
+    keys = ("values", "stored", "size", "address", "unit", "firmware", "identifiedBy")
+    all_hold(("limited", marked["hpTuners"] == LIMITED and marked["limitations"] == ["x sites: %s (firmware, 0x060100)" % g.UNTRACED]),
+             ("named in the text", marked["limitations"][0] in marked["compared"] and not marked["notVerified"]),
+             ("the axis still agrees", marked["compared"] == plain["compared"] + "; not verified: " + marked["limitations"][0]),
+             ("only the sites are limited", [x for x in timed[1]["comparison"]["parts"] if x["result"] != g.UNTRACED] == [x for x in timed[0]["comparison"]["parts"] if x["part"] != "x sites"]
+              and any(x["part"] == "x unit" and x["result"] == g.SAME for x in timed[1]["comparison"]["parts"])),
+             ("origin stays firmware", marked["axes"]["x"]["source"] == "firmware" and marked["axes"]["x"]["trace"] == g.TRACE[False]),
+             ("verification of the axis", marked["axes"]["x"].get("verification") == g.UNTRACED),
+             ("what it was before", marked["comparison"]["confirmedAs"] == g.CONFIRMED),
+             ("values and places unchanged", all(marked[k] == plain[k] for k in keys) and marked["axes"]["x"]["values"] == plain["axes"]["x"]["values"]),
+             ("no trace recorded", plain["hpTuners"] == g.CONFIRMED and not plain["limitations"]),
+             ("traced", traced["hpTuners"] == g.CONFIRMED and not traced["limitations"]),
+             ("two axes, two limitations", sorted(x.split(":")[0] for x in two.get("limitations", [])) == ["x sites", "y sites"]),
+             ("a place from HP Tuners is named once", there["hpTuners"] == LIMITED and len(there["limitations"]) == 1 and "not traced" in there["limitations"][0] and g.UNTRACED not in there["compared"]),
+             ("wrong sites", with_axis(axis(ghidra_axis_verified=False), {"x": [1, 2, 4]})["hpTuners"] == g.DIFFERS),
+             ("not a confirmation", lambda: (with_axis(axis(ghidra_axis_verified=False), fix={"identity": "weak"})["hpTuners"], with_axis(axis(ghidra_axis_verified=False), fix={"identity": "weak"})["limitations"]) == (g.AGREES, [])),
+             ("off the list, not confirmed", closed["hpTuners"] == g.INCOMPLETE and closed["comparison"]["confirmedAs"] == "" and "untraced" in " ".join(closed["notVerified"])),
+             ("counted apart", (g.summary([marked], True)["settings"], g.summary([plain], True)["settings"]) == ({"unconditional": 0, "withLimitations": 1, "confirmedInAll": 1}, {"unconditional": 1, "withLimitations": 0, "confirmedInAll": 1})))
+
+
+def the_untraced_axes_are_the_eight(p):
+    """In all ten files exactly the eight axes the definitions mark as untraced are limited for it, read from the firmware, and inherited alike."""
+    flagged = {(d["id"], r) for d in p.defs["parameters"] for r, a in (d.get("axes") or {}).items() if a.get("ghidra_axis_verified") is False}
+    assert flagged == set(UNTRACED_AXES.items()), sorted(flagged)
+    for sha, items in p.items.items():
+        named = {(k, x.split(" sites:")[0]) for k, i in items.items() for x in i["limitations"] if g.UNTRACED in x}
+        assert named == flagged, sorted(named ^ flagged)
+        for k, r in flagged:
+            a = items[k]["axes"][r]
+            assert a["source"] == "firmware" and a["trace"] == g.TRACE[False] and a["basis"] == g.READ, k
+            assert items[k]["hpTuners"] in ((LIMITED,) if sha in p.ref["files"] else (IDENTICAL_LIMITED,)), k
+
+
+BASELINE_053 = LOCAL / "extracted-r6af"
+
+
+def baseline_053_is_kept(p):
+    """Every field of the candidate 0.5.3 in all ten files. Only the eight settings with an untraced axis change, and only in their result: seven become
+    "confirmed with limitations", and 19532, limited already, names one limitation more."""
+    moved = set(UNTRACED_AXES)
+    for sha, before in saved(BASELINE_053, "0.5.3", 1065).items():
+        assert [i["id"] for i in before] == list(p.items[sha])
+        for was in before:
+            i = p.items[sha][was["id"]]
+            diff = changed(was, i)
+            if was["id"] not in moved:
+                assert not diff, "%s: %s" % (was["id"], sorted(diff))
                 continue
-            i = now[was["id"]]
-            assert flat(i["stored"]) == flat(was["stored"]) and (i["dataAddress"], i["unit"], i.get("codes")) == (was["dataAddress"], was["unit"], was.get("codes"))
-            if was["id"] != "hpt_33493_turbo_max_ve":                                        # its scale is corrected to the one in the code
-                assert flat(i["values"]) == flat(was["values"]), was["id"]
-            for r, a in was["axes"].items():                                                 # HP Tuners misprints up to 18 rpm; otherwise its sites are rounded
-                if i["hptId"] not in OTHER_AXES:
-                    assert all(x == y or abs(x - y) <= (18 if a["unit"] == "rpm" else 0.5) for x, y in zip(i["axes"][r]["values"], a["values"])), was["id"]
+            assert set(diff) <= {"hpTuners", "compared", "limitations", "comparison", "axes.%s.verification" % UNTRACED_AXES[was["id"]]}, "%s: %s" % (was["id"], sorted(diff))
+            assert {k: v for k, v in was["comparison"].items() if k != "parts"} == {k: v for k, v in i["comparison"].items() if k != "parts"}, was["id"]
+            assert [x for x in i["comparison"]["parts"] if x["result"] != g.UNTRACED] == [x for x in was["comparison"]["parts"] if x["part"] != UNTRACED_AXES[was["id"]] + " sites" or x["result"] != g.SAME], was["id"]
+            limit = "%s sites: %s (firmware, %s)" % (UNTRACED_AXES[was["id"]], g.UNTRACED, i["axes"][UNTRACED_AXES[was["id"]]]["address"])
+            assert diff.get("hpTuners", (LIMITED, LIMITED)) in NOW_LIMITED | {(LIMITED, LIMITED), (IDENTICAL_LIMITED, IDENTICAL_LIMITED)} and i["limitations"] == was["limitations"] + [limit], was["id"]
+            assert ("hpTuners" in diff) == (not was["limitations"]), was["id"]
+            added = "; not verified: " + limit if not was["limitations"] else "; " + limit
+            told = "; " + i["comparison"]["confirmedAs"] if i["comparison"]["confirmedAs"] in (g.CORRECTED, g.SHARED) and not was["limitations"] else ""   # said once a limitation is there
+            assert i["compared"].replace(added, "", 1).replace(told, "", 1) == was["compared"] != i["compared"], was["id"]                 # only the limitation is added
 
 
 SYNTHETIC = [address_translation, numeric_conversion, display_units, dimensions_and_axis_order, headers, trouble_codes_decode,
              axis_basis, comparison_finds_differences, firmware_axes_and_display_axes, whole_run]
-PRIVATE = [all_files_extract, captures_agree, uncaptured_files_claim_no_proof, trouble_codes_agree, coverage_is_complete, inferred_axes_are_marked,
-           axes_of_the_firmware, firmware_scales_are_kept, values_are_plausible, baseline_is_kept]
+DEFECTS = [private_in_any_case, private_in_every_output, private_in_messages, identity_area_is_never_read, result_needs_a_capture,
+           empty_capture_is_no_result, text_follows_the_result, axis_that_does_not_fit_is_refused, missing_axis_is_not_confirmed,
+           layers_without_an_axis_are_not_confirmed, label_axes_are_compared_in_full, units_of_one_quantity_only, unit_left_out_by_hp_tuners,
+           blank_axis_is_not_compared, display_size_keeps_every_cell, display_axis_needs_its_role, layer_count_is_checked_first,
+           every_row_has_its_length, header_shift_is_checked, sizes_and_headers_fit, addresses_stay_in_the_file, one_site_is_an_axis,
+           unknown_flag_is_refused, one_value_does_not_confirm_a_table, later_rounds_are_not_early_definitions]
+REVIEWED = [private_joined_to_other_letters, private_in_unexpected_errors, private_in_warnings, identity_area_has_exact_edges,
+            tolerance_is_for_one_axis_and_unit, tolerance_of_a_single_value, reference_numbers_are_finite, stored_numbers_are_finite,
+            empty_table_is_no_evidence, report_says_whether_this_file_was_compared, exception_for_layers, exception_for_a_copied_axis,
+            exception_for_units, limitations_reach_every_output, unknown_labels_are_not_verified, copied_axes_are_no_independent_check,
+            one_site_is_compared, inherited_confirmation_is_bound, a_record_alone_confirms_nothing, limitations_are_inherited,
+            outputs_change_together_or_not_at_all, files_that_cannot_be_put_back_are_kept, written_files_are_read_back, an_interruption_is_undone, damaged_files_are_noticed,
+            earlier_files_do_not_stay, input_classes_are_known, trouble_codes_are_compared_both_ways, units_without_a_dimension,
+            factors_between_units, stacked_rows_need_their_distance, every_axis_is_compared, what_is_not_known_is_refused, an_inferred_grid_is_not_the_firmware,
+            agreement_elsewhere_is_looked_up, an_empty_capture_is_no_comparison, one_id_is_counted_once, columns_hold_what_they_say,
+            a_wrong_layer_count_is_named]
+FINAL = [every_confirmation_follows_the_policy, a_finding_no_one_classified_confirms_nothing, units_that_are_no_ratio, the_knock_table_names_all_its_limits,
+         a_caption_is_a_description, a_caption_is_one_text, tolerances_and_limits_are_inherited, a_size_is_a_number, a_flag_needs_an_address,
+         a_plain_unit_in_an_approved_setting, the_trace_of_an_axis_is_told, outputs_are_open_like_any_file]
+UNTRACED = [an_untraced_axis_is_limited]
+SYNTHETIC += [*DEFECTS, *REVIEWED, *FINAL, *UNTRACED, baseline_comparison_sees_shapes]
+PRIVATE = [all_files_extract, captures_agree, uncaptured_files_claim_no_proof, confidence_identity_and_result_stay_apart,
+           trouble_codes_agree,            coverage_is_complete, coverage_states_are_the_results, confirmations_are_counted_apart,
+           every_setting_has_the_class_the_policy_gives, the_groups_behind_the_limits, inherited_text_keeps_tolerances_and_limits, inferred_axes_are_marked, axes_of_the_firmware, firmware_scales_are_kept, values_are_plausible,
+           baseline_040_is_kept,            baseline_050_is_kept, baseline_051_is_kept, baseline_052_is_kept, the_untraced_axes_are_the_eight, baseline_053_is_kept]
 
 
 def main():
     failed = 0
     jobs = [(t, ()) for t in SYNTHETIC]
-    if (LOCAL / "definitions-r5.json").is_file():
+    if (LOCAL / "definitions-r6a.json").is_file():
         try:
             p = Private()
+            jobs += [(t, (p,)) for t in PRIVATE]
         except g.Refusal as e:
             print("FAIL     private files: %s" % e)
-            return 1
-        jobs += [(t, (p,)) for t in PRIVATE]
+            failed += 1
     for test, args in jobs:
         try:
             test(*args)
