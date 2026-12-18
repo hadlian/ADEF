@@ -10,10 +10,12 @@ import collections
 import contextlib
 import csv
 import glob
+import hashlib
 import io
 import json
 import os
 import pathlib
+import re
 import struct
 import subprocess
 import sys
@@ -1375,17 +1377,32 @@ def saved(folder, version, count):
     return {r["snapshot"]["sourceSha256"]: r["calibrations"] for r in runs}
 
 
+BASELINE_054 = LOCAL / "extracted-r6ag"                                                 # what the accepted 0.5.4 wrote for the ten files
+GROUP_B_NEW = 1069 - 1065 + 7                                                            # work group B adds eleven settings and takes seven out
+
+
 class Private:
     def __init__(self):
         read = lambda name: json.loads((LOCAL / name).read_text(encoding="utf-8"))
-        self.defs, self.ref = read("definitions-r6a.json"), read("hpt-reference-r6ag.json")
+        self.defs, self.ref = read("definitions-r6b.json"), read("hpt-reference-r6c.json")
         self.flashes = [g.Flash(pathlib.Path(p).read_bytes()) for p in sorted(glob.glob(str(LOCAL / "source" / "bin" / "*.bin")))]
         self.defined = {d["id"]: d for d in self.defs["parameters"] + self.ref["extra"]}
         self.items = {f.sha: {i["id"]: i for i in g.run(f, self.defs, self.ref)} for f in self.flashes}
+        self.chain = Chain(self)
+
+
+class Chain:
+    """The settings as the accepted 0.5.4 gave them, for the tests of earlier baselines: what work group B changes is taken from the outputs of 0.5.4,
+    and everything else from this run. That the rest of this run is 0.5.4 field by field is held by baseline_054_is_kept."""
+    def __init__(self, p):
+        old = saved(BASELINE_054, "0.5.4", 1065)
+        self.ref, self.flashes = p.ref, p.flashes
+        self.items = {sha: {i["id"]: (i if i["id"] in GROUP_B else {k: v for k, v in p.items[sha][i["id"]].items() if k not in GROUP_B_FIELDS}) for i in was}
+                      for sha, was in old.items()}
 
 
 def all_files_extract(p):
-    assert len(p.flashes) == 10 and {len(i) for i in p.items.values()} == {1065}
+    assert len(p.flashes) == 10 and {len(i) for i in p.items.values()} == {1069}                   # group B: 1,065 + 11 found - 7 given up
 
 
 def captures_agree(p):
@@ -1393,9 +1410,11 @@ def captures_agree(p):
     for sha in p.ref["files"]:
         count = collections.Counter(i["hpTuners"] for i in p.items[sha].values())
         assert not [k for k, i in p.items[sha].items() if i["hpTuners"] in (g.DIFFERS, g.INCOMPLETE, g.NOT_COMPARED)]
-        assert (count[g.CONFIRMED] + count[g.CORRECTED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES], count[g.ABSENT]) == (244, 216, 142, 372, 59, 32)
+        assert (count[g.CONFIRMED] + count[g.CORRECTED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES], count[g.ABSENT]) == (241, 216, 145, 419, 16, 32)
+        # group B (0.5.4: 244, 216, 142, 372, 59, 32): 33471, 33482 and 17567 confirmed with limitations (D-B3); 36 names raised and 11 found by the firmware code;
+        # 7 names given up (D-B2)
         before = collections.Counter(i["comparison"]["confirmedAs"] for i in p.items[sha].values())     # what they were before the limitations
-        assert (before[g.CONFIRMED] + before[g.CORRECTED], before[g.SHARED], before[""]) == (377, 225, 463)
+        assert (before[g.CONFIRMED] + before[g.CORRECTED], before[g.SHARED], before[""]) == (377, 225, 467)  # 0.5.4: 463; + 11 found - 7 given up
 
 
 def uncaptured_files_claim_no_proof(p):
@@ -1403,7 +1422,7 @@ def uncaptured_files_claim_no_proof(p):
     for sha in p.items.keys() - p.ref["files"].keys():
         items = p.items[sha].values()
         assert {i["id"] for i in items if i["hpTuners"] in (g.UNPROVEN, g.BY_CODE_UNREAD)} == weak
-        assert sum(i["hpTuners"] == g.IDENTICAL_LIMITED for i in items) == 142 and not any(i["hpTuners"] == g.NOT_COMPARED for i in items)
+        assert sum(i["hpTuners"] == g.IDENTICAL_LIMITED for i in items) == 145 and not any(i["hpTuners"] == g.NOT_COMPARED for i in items)
         assert all(i["comparison"]["evidence"] == ("inherited" if i["hpTuners"] in (g.IDENTICAL, g.IDENTICAL_LIMITED) else "none") for i in items)
         claims = [i["id"] for i in items if i["hpTuners"] in AGREEMENT - {g.IDENTICAL} | {g.DIFFERS}]
         assert not claims, "a comparison result without a comparison: " + ", ".join(claims)
@@ -1430,7 +1449,7 @@ def trouble_codes_agree(p):
 
 def coverage_is_complete(p):
     rows = p.ref["coverage"]
-    assert len(rows) == 1143 and sum(not r["extractedAs"] for r in rows) == 102
+    assert len(rows) == 1143 and sum(not r["extractedAs"] for r in rows) == 98                  # group B: 102 - 11 found + 7 given up
     assert sum(r["state"].startswith("HP Tuners operating system patch") for r in rows) == 3
     assert {r["id"] for r in rows if r["state"] == "the code contradicts the Round 5 place"} == set(REJECTED)
     listed = {str(r["id"]) for r in rows if r["extractedAs"]}
@@ -1444,7 +1463,7 @@ def coverage_is_complete(p):
 def coverage_states_are_the_results(p):
     """The state in the compared files is what the seven comparisons gave, and the accounting of the 1,143 IDs stays: 610 confirmed, 151 of them with limitations."""
     count = collections.Counter(r["state"] for r in p.ref["coverage"])
-    assert (count[g.CONFIRMED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES]) == (243, 216, 151, 372, 59) and 243 + 216 + 151 == 610
+    assert (count[g.CONFIRMED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES]) == (240, 216, 154, 419, 16) and 240 + 216 + 154 == 610   # group B; 0.5.4: 243, 216, 151, 372, 59
     for sha in p.ref["files"]:
         for r in p.ref["coverage"]:
             for k in filter(None, r["extractedAs"].split(", ")):
@@ -1454,8 +1473,8 @@ def coverage_states_are_the_results(p):
 def confirmations_are_counted_apart(p):
     for sha, items in p.items.items():
         got = g.summary(list(items.values()), sha in p.ref["files"])
-        assert got["settings"] == {"unconditional": 460, "withLimitations": 142, "confirmedInAll": 602}, got
-        assert got["hpTunersIds"] == {"unconditional": 459, "withLimitations": 151, "confirmedInAll": 610}, got
+        assert got["settings"] == {"unconditional": 457, "withLimitations": 145, "confirmedInAll": 602}, got           # group B, D-B3; 0.5.4: 460, 142
+        assert got["hpTunersIds"] == {"unconditional": 456, "withLimitations": 154, "confirmedInAll": 610}, got        # 0.5.4: 459, 151
 
 
 def policy_of(p, k):
@@ -1480,12 +1499,18 @@ def policy_of(p, k):
         shown = [g.parse(t[h]["text"]) for t in seen for h in g.hpt_ids(fix) if h in t and "text" in t[h]]
         if isinstance(a.get("labels", [0])[0], str) and any("??" in t[side] and len(t[side]) == len(a["labels"]) for t in shown for side in "xy"):
             want.add((r + " sites", "not all sites"))
+    if k in OWNER_SCALES:                                                             # D-B1, D-B3: HP Tuners shows the values with another scale
+        want.add(("values", "HP Tuners' scale"))
     return want
+
+
+OWNER_SCALES = {"hpt_33471_supercharger_knock_max_airmass", "hpt_33482_turbocharger_knock_max_airmass", "hpt_17567_minimum_desired_fuel_pressure",
+                "hpt_19532_pedal_progression_neutral_state", "hpt_12580_multi_pulse_spark_extra_pulses"}
 
 
 def every_setting_has_the_class_the_policy_gives(p):
     """All 602 confirmed settings, in the seven files that were compared and in the three that inherit, against a second way of working it out."""
-    kinds = ("not shown", "another axis", "not traced", "untraced", "copied", "unstated", "not all sites")
+    kinds = ("not shown", "another axis", "not traced", "untraced", "copied", "unstated", "not all sites", "HP Tuners' scale")
     for sha, items in p.items.items():
         sure = [i for i in items.values() if i["comparison"]["confirmedAs"]]
         assert len(sure) == 602 and all(not i["notVerified"] for i in sure) and not any(i["limitations"] for i in items.values() if not i["comparison"]["confirmedAs"])
@@ -1503,9 +1528,9 @@ def the_groups_behind_the_limits(p):
     for items in p.items.values():
         told = {k: i["comparison"]["parts"] for k, i in items.items() if i["comparison"]["confirmedAs"]}
         having = lambda *r: {k for k, parts in told.items() if any(x["result"] in r for x in parts)}
-        count = {r: len(having(r)) for r in (g.COPIED, g.UNNAMED, g.DISPLAY, g.UNSHOWN, g.UNSTATED, g.LOCATED, g.UNTRACED, g.CAPTION, g.PLAIN_UNIT)}
-        assert list(count.values()) == [69, 9, 15, 9, 4, 44, 8, 119, 14], count
-        assert len(having(*g.QUALIFIES)) == 142
+        count = {r: len(having(r)) for r in (g.COPIED, g.UNNAMED, g.DISPLAY, g.UNSHOWN, g.UNSTATED, g.LOCATED, g.UNTRACED, g.CAPTION, g.PLAIN_UNIT, g.SCALED)}
+        assert list(count.values()) == [68, 9, 15, 9, 4, 44, 8, 119, 14, 4], count            # group B: 12063 x from the code (0.5.4: 69 copied); four scales
+        assert len(having(*g.QUALIFIES)) == 145
         found = [a["trace"] for k in told for a in items[k]["axes"].values() if "trace" in a and a["source"] != "firmware"]
         assert len(found) == 50 and set(found) == {"no trace recorded"}                  # none of the places found through HP Tuners has a trace
 
@@ -1531,14 +1556,15 @@ def inherited_text_keeps_tolerances_and_limits(p):
 def inferred_axes_are_marked(p):
     items = next(iter(p.items.values())).values()
     count = collections.Counter(a["basis"] for i in items for a in i["axes"].values())
-    assert count["generated by firmware code"] == 173 and count[g.EVEN] == 7 and count["index, inferred"] == 14
+    assert count["generated by firmware code"] == 186 and count[g.EVEN] == 6 and count["index, inferred"] == 0
+    # group B (0.5.4: 173, 7, 14): 18 axis rows from the code, + 12448 (2) + 33380 (1) + 12447 x (1), - 12440, 12587, 12662, 12741 (5); 18047 to 18049 are fixed labels
 
 
 def axes_of_the_firmware(p):
     """The settings where HP Tuners shows other axes than the code uses, with the sites the code uses."""
     for items in p.items.values():
         by = {i["hptId"]: i["axes"] for i in items.values()}
-        assert {h for h, axes in by.items() if any("hpTunersAxis" in a for a in axes.values())} == OTHER_AXES
+        assert {h for h, axes in by.items() if any("hpTunersAxis" in a for a in axes.values())} == OTHER_AXES - set(GIVEN_UP)       # group B: 22
         ends = lambda h, r: (by[h][r]["values"][0], by[h][r]["values"][-1])
         assert ends("12620", "y") == ends("12625", "y") == ends("12628", "x") == ends("12624", "x") == (-40, 152)
         assert by["32950"]["y"]["values"] == by["32951"]["y"]["values"] and by["32950"]["y"]["values"][:3] == [0, 600, 800] and ends("32950", "y") == (0, 6000)
@@ -1567,6 +1593,7 @@ def values_are_plausible(p):
 
 def baseline_040_is_kept(p):
     """The 904 settings of tool 0.4.0 in all ten files: stored data, values, sizes, units, trouble codes and axes. Every exception is named."""
+    p = p.chain                                                                         # the 0.5.4 chain
     flat = lambda v: [x for layer in v for row in layer for x in row]
     allowed = {"hpt_2946_intercooler_pump_ert_min": {"unit"},                                # missing until 0.5.1
                "hpt_33493_turbo_max_ve": {"values"},                                         # its scale is corrected to the one in the code
@@ -1592,6 +1619,7 @@ def baseline_040_is_kept(p):
 
 def baseline_050_is_kept(p):
     """Every field of all 1,065 settings of tool 0.5.0 in all ten files. Each change has to be listed above, and each listed change has to be there."""
+    p = p.chain                                                                         # the 0.5.4 chain
     before_051 = saved(BASELINE_051, "0.5.1", 1065)
     for sha, before in saved(BASELINE_050, "0.5.0", 1065).items():
         assert [i["id"] for i in before] == list(p.items[sha])
@@ -1605,6 +1633,7 @@ def baseline_050_is_kept(p):
 
 def baseline_051_is_kept(p):
     """Every field of the reviewed candidate 0.5.1 in all ten files."""
+    p = p.chain                                                                         # the 0.5.4 chain
     anew = collections.Counter()                                                         # comparison texts that are worded anew, in compared files and in the others
     for sha, before in saved(BASELINE_051, "0.5.1", 1065).items():
         assert [i["id"] for i in before] == list(p.items[sha])
@@ -1620,6 +1649,7 @@ def baseline_051_is_kept(p):
 
 def baseline_052_is_kept(p):
     """Every field of the reviewed candidate 0.5.2 in all ten files. Only results, their wording and what is listed as limitation may change."""
+    p = p.chain                                                                         # the 0.5.4 chain
     for sha, before in saved(BASELINE_052, "0.5.2", 1065).items():
         assert [i["id"] for i in before] == list(p.items[sha])
         for was in before:
@@ -1691,6 +1721,7 @@ BASELINE_053 = LOCAL / "extracted-r6af"
 def baseline_053_is_kept(p):
     """Every field of the candidate 0.5.3 in all ten files. Only the eight settings with an untraced axis change, and only in their result: seven become
     "confirmed with limitations", and 19532, limited already, names one limitation more."""
+    p = p.chain                                                                         # the 0.5.4 chain
     moved = set(UNTRACED_AXES)
     for sha, before in saved(BASELINE_053, "0.5.3", 1065).items():
         assert [i["id"] for i in before] == list(p.items[sha])
@@ -1709,6 +1740,405 @@ def baseline_053_is_kept(p):
             added = "; not verified: " + limit if not was["limitations"] else "; " + limit
             told = "; " + i["comparison"]["confirmedAs"] if i["comparison"]["confirmedAs"] in (g.CORRECTED, g.SHARED) and not was["limitations"] else ""   # said once a limitation is there
             assert i["compared"].replace(added, "", 1).replace(told, "", 1) == was["compared"] != i["compared"], was["id"]                 # only the limitation is added
+
+
+# --- work group B (0.6.0): the register of 2026-12-18 and the owner's decisions D-B1 to D-B6 ---
+
+GROUP_B_FIELDS = {"evidenceKind", "hpTunersAxisMark"}                                 # fields 0.6.0 adds to every setting
+GROUP_B = {                                  # setting -> what work group B changes in it, against the outputs of 0.5.4 (register, section 10, item 10)
+    'fw_temp_threshold_a_fun1bea40': {'firmware', 'firmwareEvidence', 'limit', 'name'},
+    'fw_temp_threshold_b_fun1bea40': {'firmware', 'firmwareEvidence', 'limit', 'name'},
+    'hpt_12429_open_loop_eq_fuel_pressure_gain': '(removed)',
+    'hpt_12440_open_loop_airflow_gain_vs_map_vs_rpm': '(removed)',
+    'hpt_12446_open_loop_air_enrich': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'firmwareEvidence', 'notVerified'},
+    'hpt_12447_open_loop_air_gain': {'address', 'axes.x.basis', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'dataAddress', 'definedIn', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit', 'notVerified', 'scale', 'scaling', 'stored', 'storedType'},
+    'hpt_12448_open_loop_air_airflow_gain': '(new)',
+    'hpt_12470_closed_loop_integrator_delay_vs_airflow_mode': {'firmwareEvidence'},
+    'hpt_12472_closed_loop_integrator_delay_mult_vs_rpm': {'firmwareEvidence'},
+    'hpt_12531_o2_sensor_b2_r_l_vs_airflow_mode': {'axes.x.basis', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'firmwareEvidence', 'notVerified'},
+    'hpt_12544_open_loop_ivt_gain_zones': '(removed)',
+    'hpt_12580_multi_pulse_spark_extra_pulses': {'compared', 'comparison', 'firmwareEvidence', 'limit', 'notVerified', 'scale', 'scaling', 'unit'},
+    'hpt_12587_multi_pulse_spark_dwell_time': '(removed)',
+    'hpt_12662_max_torque_timing_egr_adder': '(removed)',
+    'hpt_12703_minimum_final_spark_reduced_power_mode': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_12741_knock_retard_amount_baro_multiplier': '(removed)',
+    'hpt_13431_dynamic_airflow_base_gain': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_13432_dynamic_airflow_current_gain': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_13433_dynamic_airflow_old_gain': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_13434_dynamic_airflow_map_current_gain': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_13435_dynamic_airflow_map_old_gain': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_13436_dynamic_airflow_map_old2_gain': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_13437_dynamic_airflow_tps_current_gain': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_13438_dynamic_airflow_tps_old_gain': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_13439_dynamic_airflow_tps_old2_gain': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_17080_crank_proportional_gain': {'firmwareEvidence'},
+    'hpt_17567_minimum_desired_fuel_pressure': {'compared', 'comparison', 'firmwareEvidence', 'hpTuners', 'limit', 'limitations', 'scale', 'scaling', 'shown', 'unit', 'values'},
+    'hpt_18047_fan_output_1_vs_current_state': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'firmwareEvidence', 'notVerified'},
+    'hpt_18048_fan_output_2_vs_current_state': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'firmwareEvidence', 'notVerified'},
+    'hpt_18049_fan_output_3_vs_current_state': {'axes.x.basis', 'axes.x.name', 'axes.x.source', 'axes.x.verification', 'compared', 'comparison', 'firmwareEvidence', 'notVerified'},
+    'hpt_18160_desired_ect_torque_zones': {'axes.y.basis', 'axes.y.name', 'axes.y.source', 'axes.y.verification', 'compared', 'comparison', 'correction', 'firmwareEvidence', 'limitations'},
+    'hpt_190_forced_induction_actuator_type_turbo_a2': {'address', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'limit'},
+    'hpt_191_forced_induction_actuator_type_turbo_b': '(new)',
+    'hpt_19532_pedal_progression_neutral_state': {'compared', 'comparison', 'firmwareEvidence', 'limit', 'limitations', 'scale', 'scaling', 'shown', 'values'},
+    'hpt_2001_cylinder_volume': {'firmwareEvidence'},
+    'hpt_20200_ve_use_temp_correction': {'firmwareEvidence'},
+    'hpt_20201_maf_2_diag_enable': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_20215_noise_control_hp_pump_pulse': '(new)',
+    'hpt_20216_noise_control_low_current': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_206_intercooler_pump_fitted': {'firmwareEvidence'},
+    'hpt_215_forced_induction_type': {'firmwareEvidence'},
+    'hpt_216_forced_induction_actuator_type': {'firmwareEvidence'},
+    'hpt_2246_idle_torque_limit_offset': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2312_dfco_disable_high_cat_temp': {'firmwareEvidence'},
+    'hpt_2313_dfco_disable_high_cat_temp_low_vss': '(new)',
+    'hpt_2315_dfco_enable_high_cat_temp': {'firmwareEvidence'},
+    'hpt_2316_dfco_enable_low_cat_temp': {'firmwareEvidence'},
+    'hpt_23570_pass_by_torque_disable_max_speed': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_242_use_airflow_mode_at_idle': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2452_dod_max_v4_time_upper': {'firmwareEvidence'},
+    'hpt_2455_dod_enable_delay_max_v4': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2485_dod_disable_brake_vac': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2486_dod_enable_brake_vac': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2487_dod_oil_pressure_lower': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2488_dod_oil_pressure_upper': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2490_dod_oil_temp_upper': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_259_open_loop_ivt_gain_axis_select': {'firmwareEvidence'},
+    'hpt_27388_lubrication_protection': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2811_trans_output_torque_limit': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2812_front_axle_torque_limit': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2813_front_propshaft_torque_limit': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2814_rear_axle_torque_limit': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_2815_rear_propshaft_torque_limit': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_28331_oil_high_pressure_engine_speed_hysteresis': {'firmwareEvidence'},
+    'hpt_2996_ve_base_temp': '(new)',
+    'hpt_3002_backup_airflow_filter_coefficient': {'firmwareEvidence'},
+    'hpt_3055_short_pulse_limit': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_3148_composition_change_transition_volume': '(removed)',
+    'hpt_3307_supercharger_fail_airmass_limit': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_3308_supercharger_dc_min': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_33131_exhaust_cam_ect_correction_b': {'axes.y.basis', 'axes.y.source', 'axes.y.verification', 'compared', 'comparison', 'firmwareEvidence', 'notVerified'},
+    'hpt_33371_split_factor_clo': {'firmwareEvidence'},
+    'hpt_33373_split_factor_crank_high_pressure_autostart': '(new)',
+    'hpt_33374_split_factor_crank_low_pressure_autostart': '(new)',
+    'hpt_33380_injector_offset_temperature_adder': '(new)',
+    'hpt_33381_injector_offset_temperature_adder_multiplier': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_33471_supercharger_knock_max_airmass': {'compared', 'comparison', 'firmwareEvidence', 'hpTuners', 'limit', 'limitations', 'scale', 'scaling', 'shown', 'values'},
+    'hpt_33482_turbocharger_knock_max_airmass': {'compared', 'comparison', 'firmwareEvidence', 'hpTuners', 'limit', 'limitations', 'scale', 'scaling', 'shown', 'values'},
+    'hpt_33694_idle_integ_limit_max': {'firmwareEvidence'},
+    'hpt_33695_idle_integ_limit_min': {'firmwareEvidence'},
+    'hpt_4002_maf_freq_test_ert_min': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_4005_maf_freq_test_enable_delay': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_439_ecm_transmission_type': {'firmwareEvidence'},
+    'hpt_490_reverse_inhibit_solenoid': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_6977_pressure_sensor_offset': {'firmwareEvidence'},
+    'hpt_6978_pressure_sensor_gain': {'firmwareEvidence'},
+    'hpt_7020_cranking_pressure_transition_rate': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_7021_high_flow_pressure_transition_rate': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_7022_low_flow_pressure_transition_rate': '(new)',
+    'hpt_7023_cold_pressure_transition_rate': '(new)',
+    'hpt_7024_normal_pressure_transition_rate': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_7025_default_pressure_transition_rate': {'firmwareEvidence'},
+    'hpt_7026_hot_fuel_pressure_transition_rate': '(new)',
+    'hpt_7030_high_flow_fuel_pressure': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_7031_low_flow_fuel_pressure': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_7032_cold_fuel_pressure': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_7034_default_fuel_pressure': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_7035_fault_fuel_pressure': {'address', 'compared', 'dataAddress', 'fileOffset', 'firmwareEvidence', 'history', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_7072_noise_control_pump_pulse_rpm_hi': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_7073_noise_control_pump_pulse_rpm_lo': {'compared', 'firmwareEvidence', 'hpTuners', 'identifiedBy', 'limit'},
+    'hpt_8062_ignition_off_fan_run_time_max': {'firmwareEvidence'},
+    'hpt_9051_drive_sprocket_ratio': {'firmwareEvidence'},
+    'rpm_limit_cold_temp_2d': {'axes.x.basis', 'axes.x.hpTunersAxis', 'axes.x.hpTunersSites', 'axes.x.source', 'axes.x.values', 'axes.x.verification', 'compared', 'comparison', 'correction', 'limitations'},
+    'rpm_limit_hysteresis': {'firmwareEvidence', 'limit', 'name'},
+    'vehicle_speed_limiter_reverse': {'firmwareEvidence'},
+}
+GIVEN_UP = {"3148": "hpt_3148_composition_change_transition_volume", "12429": "hpt_12429_open_loop_eq_fuel_pressure_gain", "12440": "hpt_12440_open_loop_airflow_gain_vs_map_vs_rpm",
+            "12544": "hpt_12544_open_loop_ivt_gain_zones", "12587": "hpt_12587_multi_pulse_spark_dwell_time", "12662": "hpt_12662_max_torque_timing_egr_adder",
+            "12741": "hpt_12741_knock_retard_amount_baro_multiplier"}
+assert {k for k, v in GROUP_B.items() if v == "(removed)"} == set(GIVEN_UP.values())
+RAISED = [242, 490, 2246, 2455, 2485, 2486, 2487, 2488, 2490, 2811, 2812, 2813, 2814, 2815, 3055, 3307, 3308, 4002, 4005, 7020, 7021, 7024, 7030, 7031, 7032, 7034, 7035,
+          7072, 7073, 12447, 12703, 20201, 20216, 23570, 27388, 33381]                       # from "agrees, not proven", 14 of them at another place
+FOUND = [191, 2313, 2996, 7022, 7023, 7026, 12448, 20215, 33373, 33374, 33380]
+RESCALED_IDS = ["17567", "33471", "33482"]                                               # D-B3: confirmed with limitations
+CLASSES_060 = {"agrees, identified by firmware code": 419, "confirmed": 240, "confirmed, same data as another setting": 216, "confirmed with limitations": 154,
+               "not located": 65, "agrees, not proven": 16, "the code contradicts the Round 5 place": 11,
+               "one value throughout in all seven files, so it cannot be located by value": 10, "the code contradicts the name (Round 6)": 7,
+               "HP Tuners operating system patch, not a calibration": 3, "the Round 4 place failed its check": 2}
+OWNER_7022 = ("hpt_7022_low_flow_pressure_transition_rate", "hpt_7023_cold_pressure_transition_rate", "hpt_7026_hot_fuel_pressure_transition_rate")
+
+
+def owner_tolerance_has_exact_edges():
+    """D-B5: 0.07 kPa for 7022, 7023 and 7026 and for no other setting; its edge holds on both sides, and no other tolerance is taken for these three."""
+    d = lambda k=OWNER_7022[0]: definition(0x060000, "uint16", [], id=k, units="kPa", evidence_kind=g.EVIDENCE_KINDS[0])
+    got = lambda v, t=0.07, k=OWNER_7022[0], unit="kPa": result(d(k), {"hpt_value": v, "hpt_unit": unit, "tolerance": t, "identity": "firmware"}, values={k: v},
+                                                                 fill=lambda im: put(im, 0x060000, "H", 0))
+    all_hold(*(("%s at 0.07" % k[4:8], got(0.07, k=k) == g.BY_CODE) for k in OWNER_7022),
+             ("at -0.07", got(-0.07) == g.BY_CODE), ("equal", got(0) == g.BY_CODE),
+             ("just above", got(0.0701) == g.DIFFERS), ("just below", got(-0.0701) == g.DIFFERS), ("0.0625 inside", got(0.0625) == g.BY_CODE),
+             ("a wider tolerance", got(0, 0.08) == "refused"), ("a narrower tolerance", got(0, 0.05) == "refused"), ("in another unit", got(0, 0.07, unit="Pa") == "refused"),
+             ("compared as a table", result(dict(d(), dimensions=[2, 3]), {"identity": "firmware"}, values={}) == "refused"),
+             ("another setting does not get it", g.OWNER_TOLERANCE.keys() == set(OWNER_7022)),
+             ("another setting keeps its own rule", result(definition(0x060000, "uint16", [], id="hpt_7024_x", units="kPa"), {"hpt_value": 0.07, "hpt_unit": "kPa", "tolerance": 0.05},
+                                                           values={"hpt_7024_x": 0.07}, fill=lambda im: put(im, 0x060000, "H", 0)) == g.DIFFERS))
+
+
+def a_scale_of_hp_tuners_is_named():
+    """D-B1, D-B3: a setting read with the firmware's scale is compared with HP Tuners' numbers through its listed factor, only for the listed settings,
+    and is confirmed with limitations that name HP Tuners' scale."""
+    quarter = [[v / 4 for v in r] for r in SIX]
+    k = "hpt_19532_pedal_progression_neutral_state"
+    one = lambda key=k, cells=quarter, unit="", fix=None, **more: ran(six(id=key, **more), fix, [shown(cells, [1, 2, 3], [1, 2], unit=unit)])
+    named, plain = one(), ran(six(), None, [shown(SIX, [1, 2, 3], [1, 2])])
+    pressure = ran(six(id="hpt_17567_minimum_desired_fuel_pressure", units="MPa"), None, [shown([[v * 64 for v in r] for r in SIX], [1, 2, 3], [1, 2], unit="kPa")])
+    kept = g.QUALIFIES
+    try:
+        g.QUALIFIES = tuple(x for x in kept if x != g.SCALED)
+        closed = one()
+    finally:
+        g.QUALIFIES = kept
+    all_hold(("limited", named["hpTuners"] == LIMITED and len(named["limitations"]) == 1 and g.SCALED in named["limitations"][0]),
+             ("HP Tuners' scale is told", "times 0.25" in named["limitations"][0] and named["limitations"][0] in named["compared"]),
+             ("values stay the firmware's", named["values"] == plain["values"] and named["comparison"]["confirmedAs"] == g.CONFIRMED),
+             ("another unit", pressure["hpTuners"] == LIMITED and "times 64 (its comparison factor), in kPa" in pressure["limitations"][0]),
+             ("unscaled numbers differ", one(cells=SIX)["hpTuners"] == g.DIFFERS),
+             ("a setting not listed", one(key="t")["hpTuners"] == g.DIFFERS),
+             ("HP Tuners in another unit", one(unit="kPa")["hpTuners"] not in (g.CONFIRMED, LIMITED, g.CORRECTED)),
+             ("one value differs", one(cells=[[0.25, 0.5, 0.75], [1, 1.25, 2]])["hpTuners"] == g.DIFFERS),
+             ("not a confirmation", (lambda i: (i["hpTuners"], i["limitations"]))(one(fix={"identity": "weak"})) == (g.AGREES, [])),
+             ("off the list, not confirmed", closed["hpTuners"] == g.INCOMPLETE),
+             ("no single value", result(definition(0x060000, "uint16", [], id=k), {"hpt_value": 1, "tolerance": 0}, values={k: 1}) == "refused"),
+             ("no tolerance", result(six(id=k), {"value_tolerance": 0.1}, tables=[shown(quarter, [1, 2, 3], [1, 2])]) == "refused"),
+             ("counted apart", g.summary([named], True)["settings"] == {"unconditional": 0, "withLimitations": 1, "confirmedInAll": 1}),
+             ("only the owner's five", set(g.RESCALED) == {"hpt_33471_supercharger_knock_max_airmass", "hpt_33482_turbocharger_knock_max_airmass", k,
+                                                         "hpt_17567_minimum_desired_fuel_pressure", "hpt_12580_multi_pulse_spark_extra_pulses"}))
+
+
+def evidence_kind_and_axis_marks_are_checked():
+    """R6-GR-04 and AG-R6-27: a name from the firmware code says what its evidence is; a mark needs the axes HP Tuners shows."""
+    code = {"identity": "firmware"}
+    shows = {"display": {"axes": {"x": sites(4, 5, 6)}}}
+    with_kind = lambda kind: result(six(evidence_kind=kind), code, tables=[shown(SIX, [1, 2, 3], [1, 2])])
+    all_hold(("without a kind", ran(six(), code, [shown(SIX, [1, 2, 3], [1, 2])])["evidenceKind"] == ""),
+             *(("kind: " + k, with_kind(k) == g.BY_CODE) for k in g.EVIDENCE_KINDS), ("unknown kind", with_kind("read somewhere") == "refused"),
+             ("kind in the output", ran(six(evidence_kind=g.EVIDENCE_KINDS[1]), code, [shown(SIX, [1, 2, 3], [1, 2])])["evidenceKind"] == g.EVIDENCE_KINDS[1]),
+             *(("mark: " + m, ran(six(), dict(shows, axis_mark=m), [shown(SIX, [4, 5, 6], [1, 2])])["hpTunersAxisMark"] == m) for m in g.MARKS),
+             ("unknown mark", result(six(), dict(shows, axis_mark="moved"), tables=[shown(SIX, [4, 5, 6], [1, 2])]) == "refused"),
+             ("a mark without the axes HP Tuners shows", result(six(), {"axis_mark": g.MARKS[0]}, tables=[shown(SIX, [1, 2, 3], [1, 2])]) == "refused"))
+
+
+def group_b_classes_are_fixed(p):
+    """Register 10.1 and 10.12: the class of every HP Tuners ID, each ID once; only the listed IDs change class, and only as listed."""
+    old = {str(c["id"]): c for c in json.loads((LOCAL / "hpt-reference-r6ag.json").read_text(encoding="utf-8"))["coverage"]}
+    now = {str(c["id"]): c for c in p.ref["coverage"]}
+    assert len(p.ref["coverage"]) == len(now) == len(old) == 1143 and now.keys() == old.keys()
+    assert collections.Counter(c["state"] for c in now.values()) == CLASSES_060
+    moved = {h: (old[h]["state"], now[h]["state"]) for h in now if old[h]["state"] != now[h]["state"]}
+    expect = {**{str(h): g.BY_CODE for h in RAISED + FOUND}, **{h: "the code contradicts the name (Round 6)" for h in GIVEN_UP}, **{h: LIMITED for h in RESCALED_IDS}}
+    assert {h: b for h, (a, b) in moved.items()} == expect, sorted(moved.keys() ^ expect.keys())
+    assert all(old[h]["state"] == g.AGREES for h in map(str, RAISED)) and all(old[h]["state"] == g.CONFIRMED for h in RESCALED_IDS)
+    hp = collections.Counter({g.CONFIRMED: "confirmed", g.SHARED: "confirmed", LIMITED: "confirmed", g.BY_CODE: "code", g.AGREES: "weak"}.get(c["state"], "missing")
+                             for c in now.values() if c["state"] != "HP Tuners operating system patch, not a calibration")
+    assert hp == {"confirmed": 610, "code": 419, "weak": 16, "missing": 95}, hp
+    assert len(p.defined) == 1069
+
+
+def group_b_names_its_instructions(p):
+    """Register 10.2: every name group B raises or adds cites an instruction, and every name from the firmware code says what its evidence is."""
+    for h in RAISED + FOUND + [190]:
+        d = p.defined[next(c["extractedAs"] for c in p.ref["coverage"] if str(c["id"]) == str(h))]
+        assert d["evidence_kind"] == g.EVIDENCE_KINDS[0] and d["code_references"] and re.search(r"0x[0-9A-F]{6}", d["evidence"].split("Round 6")[1]), h
+    code = [k for k, f in p.ref["parameters"].items() if f.get("identity") == "firmware"]
+    assert len(code) == 419 and all(p.defined[k].get("evidence_kind") in g.EVIDENCE_KINDS for k in code)
+    kinds = collections.Counter(p.defined[k]["evidence_kind"] for k in code)
+    assert kinds == {g.EVIDENCE_KINDS[0]: 289, g.EVIDENCE_KINDS[1]: 130}, kinds
+    vague = re.compile(r"(FUN_[0-9a-f]{8}|0x[0-9A-Fa-f]{6}|instruction)")
+    assert all(vague.search(p.defined[k]["evidence"]) for k in code), [k for k in code if not vague.search(p.defined[k]["evidence"])]
+
+
+def group_b_places_agree(p):
+    """Register 10.3 to 10.5: the moved and new settings agree in all seven captured files; places do not collide; the given-up names are gone."""
+    by = lambda h: next(c["extractedAs"] for c in p.ref["coverage"] if str(c["id"]) == str(h))
+    at = lambda h: p.defined[by(h)]["cpu_address"]
+    for sha in p.ref["files"]:
+        items = p.items[sha]
+        for h in RAISED + FOUND:
+            assert items[by(h)]["hpTuners"] == g.BY_CODE and not items[by(h)]["notVerified"], (h, items[by(h)]["compared"])
+        for k in OWNER_7022:
+            assert items[k]["compared"].endswith("within 0.07 kPa") and abs(items[k]["values"][0][0][0]) <= 0.0625, k
+        for h, n in (("12447", 561), ("12448", 561), ("33380", 289)):
+            assert items[by(h)]["compared"] == "all %d values and the axes agree" % n, (h, items[by(h)]["compared"])
+    assert len({at(h) for h in (189, 190, 191)}) == 3 and len({at(h) for h in (20214, 20215, 20216)}) == 3
+    singles = [h for h in RAISED if p.defined[by(h)]["dimensions"] == []]
+    assert len({at(h) for h in singles}) == len(singles) and (at(2246), at(33740)) == ("0x066608", "0x0668C8")
+    rows = {("LT4" in p.ref["files"][s]["calibration"], tuple(p.items[s][by(33380)]["axes"]["y"]["values"])) for s in p.ref["files"]}
+    assert len(rows) == 2 and {e for e, _ in rows} == {True, False}, "33380 has other rows (rail pressure sites) for LT1 and LT4"
+    gone = set(GIVEN_UP.values())
+    assert not gone & set(p.defined) and all(not c["extractedAs"] for c in p.ref["coverage"] if str(c["id"]) in GIVEN_UP)
+    assert sum(c["state"] == "the code contradicts the Round 5 place" for c in p.ref["coverage"]) == 11
+    record = json.loads((LOCAL / "research-record-r6c.json").read_text(encoding="utf-8"))
+    assert {e["setting"] for e in record["entries"]} == gone | {"hpt_12447_open_loop_air_gain"} and all(e["definition"]["cpu_address"] for e in record["entries"])
+    assert {e["hptId"] for e in record["entries"] if e.get("ownerDecision") == "D-B2"} == {"12429", "12587", "12662", "12741"}
+
+
+def group_b_axes_scales_marks_texts(p):
+    """Register 10.6 to 10.9."""
+    by = lambda h: next(c["extractedAs"] for c in p.ref["coverage"] if str(c["id"]) == str(h))
+    for sha, items in p.items.items():
+        i = items[by(18160)]
+        assert i["axes"]["y"]["values"] == [1, 2, 3, 4, 5, 6] and i["axes"]["y"]["source"] == "firmware"
+        assert all(items[by(h)]["axes"]["x"]["values"] == list(range(30)) for h in range(13431, 13440))
+        cold = items["rpm_limit_cold_temp_2d"]
+        assert cold["axes"]["x"]["values"][-1] == 85 and cold["axes"]["x"]["basis"] == g.MADE
+        if sha in p.ref["files"]:
+            shown_end = "%s s" % p.ref["parameters"]["rpm_limit_cold_temp_2d"]["display"]["axes"]["x"]["labels"][-1]    # HP Tuners' end, from the reference
+            assert any(x.startswith("x sites: " + g.DISPLAY) and shown_end in x for x in cold["limitations"])
+            for h in (12446, 12447, 12531, 18047, 18048, 18049, 33131):
+                role = "y" if h == 33131 else "x"
+                part = [x for x in items[by(h)]["comparison"]["parts"] if x["part"] == role + " sites"]
+                assert part and all(x["result"] in (g.SAME, g.TOLERANCE) for x in part), (h, part)
+            for k in ("hpt_33471_supercharger_knock_max_airmass", "hpt_33482_turbocharger_knock_max_airmass", "hpt_17567_minimum_desired_fuel_pressure", "hpt_19532_pedal_progression_neutral_state"):
+                assert items[k]["hpTuners"] == LIMITED and any(g.SCALED in x and "times" in x for x in items[k]["limitations"]), k
+            assert any(g.SCALED in x for x in items["hpt_12580_multi_pulse_spark_extra_pulses"]["notVerified"])
+        flat = lambda k: [v for r in items[k]["values"][0] for v in r]
+        assert all(v == round(v) for v in flat("hpt_12580_multi_pulse_spark_extra_pulses")) and items["hpt_12580_multi_pulse_spark_extra_pulses"]["unit"] == "pulses"
+        assert min(flat("hpt_17567_minimum_desired_fuel_pressure")) == min(flat("fuel_railp_desired_base"))
+        marks = collections.Counter(i.get("hpTunersAxisMark", "") for i in items.values())
+        assert marks == {"": 1069 - 22, g.MARKS[0]: 6, g.MARKS[1]: 16}, marks
+        assert items["hpt_33906_injector_soi_ect_offset_mult"]["size"] == "9 x 5" and "9 rows of 5" in items["hpt_33906_injector_soi_ect_offset_mult"]["correction"]
+        assert "reverse" not in items["vehicle_speed_limiter_reverse"]["firmwareEvidence"].lower()
+        assert not any("probable" in items[k]["name"] for k in ("fw_temp_threshold_a_fun1bea40", "fw_temp_threshold_b_fun1bea40"))
+        assert items["rpm_limit_hysteresis"]["name"] == "Engine Speed Limit Addition in Mode 2" and "when 0x04028E is 2" in items["rpm_limit_hysteresis"]["limit"]
+    seen = {v for s in p.items for k in ("hpt_33471_supercharger_knock_max_airmass", "hpt_33482_turbocharger_knock_max_airmass")
+            for r in p.items[s][k]["values"][0] for v in r}
+    assert {210, 900, 2000} <= seen, sorted(seen)[:5]
+    old = {r["snapshot"]["sourceSha256"]: {i["id"]: i for i in r["calibrations"]} for r in
+           (json.loads(x.read_text(encoding="utf-8")) for x in sorted(BASELINE_040.glob("*/extraction.json")))}
+    for sha, was in old.items():
+        a, b = was["vehicle_speed_limiter_reverse"], p.items[sha]["vehicle_speed_limiter_reverse"]
+        assert (a["stored"], a["address"], a["values"]) == (b["stored"], b["address"], b["values"]) and b["hptId"] == "9015"
+
+
+def baseline_054_is_kept(p):
+    """Register 10.10: every field of all settings of the accepted 0.5.4 in all ten files. Only the settings in GROUP_B change, each in exactly the fields
+    listed; seven are taken out and eleven added at the end. The two new fields are on every setting."""
+    for sha, before in saved(BASELINE_054, "0.5.4", 1065).items():
+        now = p.items[sha]
+        assert [i["id"] for i in before if GROUP_B.get(i["id"]) != "(removed)"] == [k for k in now if GROUP_B.get(k) != "(new)"]
+        at = [n for n, k in enumerate(now) if GROUP_B.get(k) == "(new)"]
+        assert len(at) == 11 and at == list(range(at[0], at[0] + 11)) and len(now) - at[-1] - 1 == 5                  # one block, before the five extra definitions
+        assert {k for k in now if k not in {i["id"] for i in before}} == {k for k, v in GROUP_B.items() if v == "(new)"}
+        seen = collections.defaultdict(set)
+        for was in before:
+            if GROUP_B.get(was["id"]) == "(removed)":
+                assert was["id"] not in now
+                continue
+            i = now[was["id"]]
+            assert GROUP_B_FIELDS <= i.keys()
+            seen[was["id"]] |= {k for k in changed(was, {k: v for k, v in i.items() if k not in GROUP_B_FIELDS})}
+        for k in [k for k in seen if seen[k]]:
+            assert k in GROUP_B and seen[k] <= GROUP_B[k], "%s: %s" % (k, sorted(seen[k] - GROUP_B.get(k, set())))
+        p.__dict__.setdefault("seen054", collections.defaultdict(set))
+        for k, v in seen.items():
+            p.seen054[k] |= v
+    listed = {k: v for k, v in GROUP_B.items() if isinstance(v, set)}
+    assert {k: p.seen054[k] for k in listed} == listed, sorted(k for k in listed if p.seen054[k] != listed[k])
+
+
+def two_runs_give_the_same_bytes(p):
+    """Register 10.10: the outputs of two runs are identical, byte for byte."""
+    source = sorted(glob.glob(str(LOCAL / "source" / "bin" / "*.bin")))[0]
+    with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b, contextlib.redirect_stdout(io.StringIO()):
+        for out in (a, b):
+            assert g.main([source, "--out", str(pathlib.Path(out) / "o"), "--definitions", str(LOCAL / "definitions-r6b.json"), "--reference", str(LOCAL / "hpt-reference-r6c.json")]) in (0, None)
+        for name in g.FILES:
+            assert (pathlib.Path(a) / "o" / name).read_bytes() == (pathlib.Path(b) / "o" / name).read_bytes(), name
+
+
+def outputs_carry_kind_and_mark():
+    """The kind of evidence and the axis mark reach the written files: two columns of calibrations.csv, and the notes of the report."""
+    f = flash(two_by_three)
+    fix = {"identity": "firmware", "display": {"axes": {"x": sites(4, 5, 6)}}, "axis_mark": g.MARKS[0]}
+    with tempfile.TemporaryDirectory() as folder:
+        code, said = tool(folder, definitions(dict(six(evidence_kind=g.EVIDENCE_KINDS[1]), defined_in="Round 5")), ref=reference(f, [shown(SIX, [4, 5, 6], [1, 2])], fix), image=f)
+        files = {p.name: p.read_text(encoding="utf-8-sig") for p in pathlib.Path(folder).glob("o/*")}
+    rows = list(csv.DictReader(io.StringIO(files.get("calibrations.csv", ""))))
+    all_hold(("written", code == 0 and len(rows) == 1), ("the last two columns", list(rows[0])[-2:] == ["evidenceKind", "hpTunersAxisMark"] if rows else False),
+             ("kind", rows and rows[0]["evidenceKind"] == g.EVIDENCE_KINDS[1]), ("mark", rows and rows[0]["hpTunersAxisMark"] == g.MARKS[0]),
+             ("mark in the notes of the report", "axes " + g.MARKS[0] in files.get("report.html", "")))
+
+
+def the_rejections_and_the_copies_of_246_stay(p):
+    """Register rows B-NC (AG-R6-09, R6-GR-10, AG-R6-12, R6-GR-07): no change. The 11 Round 5 rejections have no setting; 246 at 0x066668 and its copy at
+    0x04B3D1 both stay in every output, and their stored bytes are equal in all ten files, so a difference between them would be reported here."""
+    rows = [c for c in p.ref["coverage"] if c["state"] == "the code contradicts the Round 5 place"]
+    assert len(rows) == 11 and not any(c["extractedAs"] for c in rows) and {c["id"] for c in rows} == set(REJECTED)
+    for sha, items in p.items.items():
+        a, b = items["hpt_246_dod_enable"], items["fw_dod_enable_companion_seg5"]
+        assert (a["address"], b["address"], a["hptId"]) == ("0x066668", "0x04B3D1", "246"), sha[:8]
+        assert a["stored"] == b["stored"], "246 and its copy at 0x04B3D1 differ in a file"
+
+
+# --- corrective work (0.6.1): AG-GB-01 / R-GB-03 and R-GB-02 of the reviews of 0.6.0 ---
+
+def scale_words_name_four_quantities():
+    """AG-GB-01 / R-GB-03: a setting read with the firmware's scale names apart the stored numbers, the values extracted here, HP Tuners' factor and
+    the numbers HP Tuners displays; the factor applies to the extracted values, not to the stored numbers."""
+    k = "hpt_19532_pedal_progression_neutral_state"
+    half = ran(six(id=k, scale=0.5), None, [shown([[v * 0.5 * 0.25 for v in r] for r in SIX], [1, 2, 3], [1, 2])])
+    words = half["limitations"][0] if half["limitations"] else ""
+    all_hold(("limited", half["hpTuners"] == LIMITED),
+             ("the values extracted here", "the values extracted here are the stored numbers times 0.5, without a unit (the firmware's scale)" in words),
+             ("the factor applies to them", "HP Tuners displays the values extracted here times 0.25 (its comparison factor), without a unit" in words),
+             ("and so to the stored numbers", words.endswith("which is the stored numbers times 0.125)")),
+             ("not the old words", "shows the stored numbers times" not in words and "values here times" not in words),
+             ("an offset", g.scale_words(2, 1, "V", 3, "mV").endswith("which is (the stored numbers times 2 plus 1) times 3")),
+             ("a unit", g.scale_words(0.0625, 0, "mg", 1 / 1024, "g") == "the values extracted here are the stored numbers times 0.0625, in mg (the firmware's scale); "
+              "HP Tuners displays the values extracted here times 0.0009765625 (its comparison factor), in g, which is the stored numbers times 6.103515625e-05"),
+             ("written in full", (g.exact(1 / 1024), g.exact(64.0), g.exact(2 ** -18)) == ("0.0009765625", "64", "3.814697265625e-06")))
+
+
+def rescaled_wording_in_written_outputs(p):
+    """AG-GB-01 / R-GB-03: in extraction.json, calibrations.csv and report.html of a captured file, run with the files the tool reads by default, the five
+    rescaled settings carry the same words in their limit and their limitations; the words agree with the numbers; the words of 0.6.0 are gone."""
+    source = next(s for s in sorted(glob.glob(str(LOCAL / "source" / "bin" / "*.bin"))) if g.Flash(pathlib.Path(s).read_bytes()).sha in p.ref["files"])
+    with tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()):
+        assert g.main([source, "--out", str(pathlib.Path(out) / "o")]) in (0, None)                  # the files 0.6.1 reads unless told otherwise
+        files = {n: (pathlib.Path(out) / "o" / n).read_text(encoding="utf-8-sig") for n in g.FILES}
+    items = {i["id"]: i for i in json.loads(files["extraction.json"])["calibrations"]}
+    rows = {r["id"]: r for r in csv.DictReader(io.StringIO(files["calibrations.csv"]))}
+    for k, (factor, unit) in g.RESCALED.items():
+        i, d = items[k], p.defined[k]
+        words = g.scale_words(d["scale"], d.get("offset", 0.0), d["units"], factor, unit)
+        assert (i["scale"], i["unit"]) == (d["scale"], d["units"]) and words in i["limit"] and words in rows[k]["limit"], k
+        if i["hpTuners"] == LIMITED:
+            scaled = [x for x in i["limitations"] if x.startswith("values: ")]                        # 19532 has limits of its axes too
+            assert scaled == ["values: %s (%s)" % (g.SCALED, words)] and rows[k]["limitations"] == "; ".join(i["limitations"]), k
+        else:
+            assert i["hpTuners"] == g.BY_CODE and k == "hpt_12580_multi_pulse_spark_extra_pulses", k
+        assert words in files["report.html"], k
+        said = float(re.search(r"which is the stored numbers times (\S+)$", words).group(1))
+        assert said == d["scale"] * factor and all(v == s * d["scale"] for a, b in zip(i["values"], i["stored"]) for ra, rb in zip(a, b) for v, s in zip(ra, rb)), k
+    for name, text in files.items():
+        assert "shows the stored numbers times" not in text and "shows the values here times" not in text, name
+
+
+def research_record_keeps_12447(p):
+    """R-GB-02: the research record names the coverage state 12447 had in the accepted 0.5.4 and the file it is recovered from."""
+    record = json.loads((LOCAL / "research-record-r6c.json").read_text(encoding="utf-8"))
+    old = json.loads((LOCAL / "hpt-reference-r6ag.json").read_text(encoding="utf-8"))
+    e = [x for x in record["entries"] if x["hptId"] == "12447"]
+    assert len(e) == 1 and json.loads(e[0]["coverage"]) == next(c for c in old["coverage"] if str(c["id"]) == "12447")
+    assert json.loads(e[0]["coverage"])["state"] == "agrees, not proven" and "hpt-reference-r6ag.json" in e[0]["coverageSource"]
+    assert hashlib.sha256((LOCAL / "hpt-reference-r6ag.json").read_bytes()).hexdigest() in e[0]["coverageSource"]
+    before = json.loads((LOCAL / "research-record-r6b.json").read_text(encoding="utf-8"))
+    assert [{k: v for k, v in x.items() if k not in ("coverage", "coverageSource")} if x["hptId"] == "12447" else x for x in record["entries"]] == before["entries"]
+
+
+GROUP_B_SYNTHETIC = [owner_tolerance_has_exact_edges, a_scale_of_hp_tuners_is_named, evidence_kind_and_axis_marks_are_checked, outputs_carry_kind_and_mark,
+                     scale_words_name_four_quantities]
+GROUP_B_PRIVATE = [group_b_classes_are_fixed, group_b_names_its_instructions, group_b_places_agree, group_b_axes_scales_marks_texts, baseline_054_is_kept,
+                   two_runs_give_the_same_bytes, the_rejections_and_the_copies_of_246_stay,
+                   rescaled_wording_in_written_outputs, research_record_keeps_12447]
 
 
 SYNTHETIC = [address_translation, numeric_conversion, display_units, dimensions_and_axis_order, headers, trouble_codes_decode,
@@ -1733,17 +2163,17 @@ FINAL = [every_confirmation_follows_the_policy, a_finding_no_one_classified_conf
          a_caption_is_a_description, a_caption_is_one_text, tolerances_and_limits_are_inherited, a_size_is_a_number, a_flag_needs_an_address,
          a_plain_unit_in_an_approved_setting, the_trace_of_an_axis_is_told, outputs_are_open_like_any_file]
 UNTRACED = [an_untraced_axis_is_limited]
-SYNTHETIC += [*DEFECTS, *REVIEWED, *FINAL, *UNTRACED, baseline_comparison_sees_shapes]
+SYNTHETIC += [*DEFECTS, *REVIEWED, *FINAL, *UNTRACED, baseline_comparison_sees_shapes, *GROUP_B_SYNTHETIC]
 PRIVATE = [all_files_extract, captures_agree, uncaptured_files_claim_no_proof, confidence_identity_and_result_stay_apart,
            trouble_codes_agree,            coverage_is_complete, coverage_states_are_the_results, confirmations_are_counted_apart,
            every_setting_has_the_class_the_policy_gives, the_groups_behind_the_limits, inherited_text_keeps_tolerances_and_limits, inferred_axes_are_marked, axes_of_the_firmware, firmware_scales_are_kept, values_are_plausible,
-           baseline_040_is_kept,            baseline_050_is_kept, baseline_051_is_kept, baseline_052_is_kept, the_untraced_axes_are_the_eight, baseline_053_is_kept]
+           baseline_040_is_kept,            baseline_050_is_kept, baseline_051_is_kept, baseline_052_is_kept, the_untraced_axes_are_the_eight, baseline_053_is_kept, *GROUP_B_PRIVATE]
 
 
 def main():
     failed = 0
     jobs = [(t, ()) for t in SYNTHETIC]
-    if (LOCAL / "definitions-r6a.json").is_file():
+    if (LOCAL / "definitions-r6b.json").is_file():
         try:
             p = Private()
             jobs += [(t, (p,)) for t in PRIVATE]

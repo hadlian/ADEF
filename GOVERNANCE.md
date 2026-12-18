@@ -207,6 +207,35 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
     (2026-12-15, owner; REPORT.md §55). Reopening it, registration and a
     tag each need separate owner authorization.
 
+- **GM E92 work group B is AUTHORIZED** (2026-12-18, owner) on branch
+  `gm-e92/group-b` from the accepted 0.5.4 baseline `11185b0`, as extractor
+  0.6.0 with separate versioned definitions and reference files. Scope: the
+  approved rows of the Group B engineering register
+  (`local/gm-e92/groupb-register/`) with owner decisions D-B1 to D-B6:
+  19532 keeps its supported factor without a unit (D-B1); the four
+  contradicted curves leave the active definitions and are kept in a
+  research record (D-B2); 33471, 33482 and 17567 are confirmed with
+  limitations where the scale differs from HP Tuners by a documented factor
+  (D-B3); the eight untraced axes go to group C (D-B4); a 0.07 kPa
+  tolerance for 7022, 7023 and 7026 only (D-B5). The 16 unresolved
+  identities stay in group C. The Round 6A evidence and confirmation policy
+  stays. Not authorized: changes to `main` or to the suspended E92-COMP-01
+  work, HTML work, group C, Round 7, commit, merge, push or tag. The work
+  stops at the independent implementation acceptance gate.
+  Corrective work AUTHORIZED (2026-12-18, owner) after the reviews of
+  0.6.0 (Grok: accept; Antigravity: amend before acceptance), as extractor
+  0.6.1: the scaling wording of the five rescaled settings (AG-GB-01,
+  R-GB-03), fail-closed redaction of calibration readings in the free text
+  of shared review packages (AG-GB-03, R-GB-01), the count of regenerated
+  inheritance records (AG-GB-02) and the 0.5.4 coverage state of 12447 in
+  the research record (R-GB-02). No new calibration research, no change to
+  the accepted scaling arithmetic. Same exclusions as above; the work stops
+  at the targeted independent acceptance gate.
+  **Work group B is ACCEPTED** (2026-12-18, owner) as extractor 0.6.1, after
+  ACCEPT from Grok and Antigravity with no blocking finding, and committed
+  and merged into `main` (REPORT.md §57). Work group C, Round 7, resuming
+  E92-COMP-01 and a tag each need separate owner authorization.
+
 - **E3.3-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
   MaxxECU investigation, validation and adapter design (REPORT.md §38).
   Binding decisions: preserve the lambda status codes, but map all three

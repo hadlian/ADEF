@@ -398,7 +398,11 @@ ECU engineering is the priority following AiM XRK closeout.
   - `tests/m1_c1r2_gate.py` pins 0.2.0 and applies only to `d3b1b06`.
 - **GM E92** calibration extraction is **active** (started 2026-12-16, owner).
   Round 6A (work group A) is **accepted** (2026-12-17, owner, after ACCEPT from
-  Grok and Antigravity; REPORT.md §56). Work groups B and C are open. `tools/gm_e92_extract.py` 0.5.4 writes 1,065 calibrations
+  Grok and Antigravity; REPORT.md §56). Work group B is **accepted**
+  (2026-12-18, owner, after ACCEPT from Grok and Antigravity; REPORT.md §57).
+  Work group C is open. `tools/gm_e92_extract.py` 0.6.1 writes 1,069
+  calibrations (the counts in the bullets below up to "Retained limits of the
+  tool" are those of 0.5.x; for 0.6.1 see the work group B bullet). 0.5.4 wrote 1,065 calibrations
   from a full E92 flash file (operating system 12678648 only) as a report,
   CSV and JSON, with all 1,133 trouble codes and a list of all 1,143 HP Tuners
   parameters. 162 definitions are new from Antigravity's Round 5 package, whose
@@ -471,8 +475,34 @@ ECU engineering is the priority following AiM XRK closeout.
     with limitations" until the lookup that uses each axis is traced in the
     code; then the definition can say so and the limitation goes. Not part of
     Round 6A.
-  - **Round 6 work group B, calibration and firmware research corrections (not
-    started; needs owner authorization):** identities (36 raised, 7 given up,
+  - **Round 6 work group B: accepted** (2026-12-18, owner; extractor 0.6.1;
+    REPORT.md §57). It implemented the Group B register with owner decisions
+    D-B1 to D-B6, and corrected the findings on 0.6.0 (AG-GB-01 to -03,
+    R-GB-01 to -03).
+    - **Counts:** 1,069 settings; 457 confirmed without limitation and 145
+      with limitations. Of the 1,143 HP Tuners IDs: 610 confirmed (154 with
+      limitations), 419 identified by firmware code, 16 unproven, 95 missing,
+      3 operating system patches.
+    - **Retained limitations of 0.6.1:**
+      - **Scales:** 33471, 33482, 17567 and 19532 are confirmed with a
+        limitation that names HP Tuners' factor. 19532 has no proven unit.
+        12580's pulse scale is shown by the code, not by data.
+      - **Tolerance:** the 0.07 kPa exception stands for 7022, 7023 and 7026
+        only.
+      - **Cited evidence:** 130 names identified by the firmware code rest on
+        cited evidence that was not read again here.
+      - **Copied axes:** 68 confirmed settings still have an axis copied from
+        HP Tuners.
+      - **Display axes:** 22 marked settings show HP Tuners' display axes
+        beside the firmware's.
+      - **12063** keeps HP Tuners' run time axis as its display axis.
+      - **Round 5 rejections:** the 11 (AG-R6-09) stay missing.
+      - **Uncaptured files:** three files inherit their results and are not
+        compared directly.
+    - **E92-COMP-01** reads the extractor's outputs. Whether it needs anything
+      for the new columns `evidenceKind` and `hpTunersAxisMark` has not been
+      examined.
+    - **As planned before the work:** identities (36 raised, 7 given up,
     14 of the 36 at another address, 190 moved); 11 found settings; 18 axes and
     the scales of 33471, 33482, 17567, 19532 and 12580; texts of 2452, 9015,
     the 23 general evidence texts and the kind of evidence for the 372;
@@ -482,7 +512,18 @@ ECU engineering is the priority following AiM XRK closeout.
     Tuners apart from the named scales, and every changed identity names an
     instruction. Owner decisions 3 (the unit of 19532) and 4 (the four coolant
     curves that lose their names) of the rebuttal are still open.
-  - **Round 6 work group C, unresolved research (not started):** 95 missing
+  - **Round 6 work group C, unresolved research (not started; needs owner
+    authorization):** as left by work group B:
+    - the 16 unproven names: 238, 310, 311, 438, 601, 2456, 2739, 5016, 5017,
+      8056, 9653, 20217, 20219, 20221, 33200, 33910;
+    - the eight axes whose use is not traced (D-B4; see "Firmware research, axes
+      marked as untraced" above);
+    - the order of 190 and 191, which rests on the code only;
+    - the meaning of the four coolant-temperature curves given up under D-B2
+      (12429, 12587, 12662, 12741), kept in the research record;
+    - 246 and its copy at 0x04B3D1.
+
+    As recorded before work group B: 95 missing
     settings; 16 unproven names (for 9653, a file where 0x075150 and 0x075158
     differ); the order of 190 and 191; which copy of 246 HP Tuners reads; the
     low range of 9015 (needs a transfer-case truck file); the unit of 19532 (the

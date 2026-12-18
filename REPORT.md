@@ -65,6 +65,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 54. E3.4 final acceptance record — E3.4-A, B and C ACCEPTED WITH DOCUMENTED LIMITATIONS; closeout prepared, commit not yet authorized (2026-12-10)
 - 55. MoTeC M1 closeout — M1-A, M1-B and M1-C closed with documented limitations (2026-12-15)
 - 56. GM E92 Round 6A acceptance record — extraction tool 0.5.4 accepted; work groups B and C open (2026-12-17)
+- 57. GM E92 work group B acceptance record — extraction tool 0.6.1 accepted; work group C open (2026-12-18)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -10387,3 +10388,132 @@ research). Definitions, flash files, HP Tuners files, outputs and review
 evidence stay in git-ignored `local/gm-e92/`.
 
 Earlier sections are unchanged apart from the added index line.
+
+## 57. GM E92 work group B acceptance record — extraction tool 0.6.1 accepted; work group C open (2026-12-18)
+
+The owner accepted `tools/gm_e92_extract.py` 0.6.1 on 2026-12-18. This is
+work group B of the Round 6 rebuttal. Both independent reviewers, Grok and
+Antigravity, returned ACCEPT with no blocking finding. Baseline: 0.5.4,
+`11185b06ba7983a7b32620dccc8a2f7a5b7538ca`. GM E92 extraction stays active;
+work group C is open.
+
+### 57.1 What 0.6.0 and 0.6.1 change from 0.5.4
+
+0.6.0 implements the Group B engineering register (109 rows) with owner
+decisions D-B1 to D-B6:
+
+- **Identities.** 22 names are now identified by the firmware code at their
+  present place. 14 names and 190 moved to the accepted place; 191 is the
+  next element of 190's array. 11 settings were found. 7 names were given up:
+  they left the active definitions and are kept in a private research record
+  (D-B2).
+- **Scales.** `RESCALED`, a fixed owner list in the code, holds five settings:
+  33471, 33482, 17567, 19532 and 12580. Each is read with the firmware's
+  scale and compared with HP Tuners through a stated factor and unit. The
+  finding `SCALED` can only limit a confirmation (D-B1, D-B3). 19532 has no
+  proven unit.
+- **Tolerance.** 0.07 kPa for 7022, 7023 and 7026 only (D-B5).
+- **Axes.** 18 axes are now read from the code. The eight axes whose use is
+  not traced stay limited and go to group C (D-B4).
+- **Evidence.** Every name identified by the firmware code says what kind
+  of evidence it rests on: 289 instructions read in this project and 130
+  cited from an earlier round. The 23 general evidence texts now name an
+  instruction, and the texts of 2452 and 9015 are corrected.
+- **Axis marks.** 6 settings are marked as having swapped axes in HP Tuners,
+  and 16 as using other sites there.
+- **Inheritance.** 21 inheritance records of 15 settings were made again.
+
+0.6.1 is the corrective work after the reviews of 0.6.0, where Grok returned
+ACCEPT and Antigravity AMEND BEFORE ACCEPTANCE:
+
+- The limitation of the five rescaled settings names four quantities apart
+  (AG-GB-01, R-GB-03).
+- Calibration readings in the free text of shared review packages are
+  redacted fail-closed (AG-GB-03, R-GB-01).
+- The count of inheritance records is corrected (AG-GB-02).
+- The research record keeps the 0.5.4 coverage row of 12447 (R-GB-02).
+
+Against 0.6.0, only wording fields of the five rescaled settings changed.
+Against 0.5.4, 971 settings are identical in every field in each of the ten
+files, and every other change is traced to a register row.
+
+### 57.2 Accepted results
+
+| Item | Result |
+|---|---|
+| Settings extracted per file | 1,069 |
+| Confirmed settings | 457 without limitation, 145 with limitations (602) |
+| HP Tuners IDs (1,143) | 610 confirmed (154 with limitations), 419 identified by firmware code, 16 agree but unproven, 95 missing, 3 operating system patches |
+| GM E92 tests | 123 passed, 0 failed |
+| Other suites | core 52/52, AiM adapter 56/56, AiM validation 16/16, MaxxECU 34/34, time series 148/148, MoTeC M1 phase E2 gate MET |
+| Mutations | tool 239 of 239 noticed; redaction 17 of 17 noticed |
+| Redaction tests | 11 passed, 0 failed |
+
+### 57.3 Independent acceptance
+
+- **Antigravity:** ACCEPT. All six findings on 0.6.0 are closed, and all ten
+  required verifications passed. It made one documentation observation, which
+  does not block (57.4). The package is in
+  `reviews/GM-E92-GroupB-v061-Final-Acceptance-Antigravity`.
+- **Grok:** ACCEPT, no new finding. Grok worked signed out of Drive. Its
+  seven files were copied unchanged to
+  `reviews/GM-E92-GroupB-v061-Final-Acceptance-Grok`. Its one observation
+  (OBS-01): it could not re-read the Drive permissions. The owner-side
+  readback in 57.4 answers it.
+- Byte copies of both packages are in the owner-only
+  `ADEF-private-review-originals` folder and in git-ignored
+  `local/gm-e92/groupb-reviews/`. Every copy matches its package's own
+  SHA-256 list.
+- Both reviewers checked tool `10f927a6…` and tests `20f6f97d…`, and the
+  committed files are those files. `GOVERNANCE.md` differs from the
+  reviewed candidate only by the acceptance entry. The private data files of
+  0.6.1 match the hashes recorded in the corrective package:
+  `definitions-r6b.json` `a5be4a93…`, `hpt-reference-r6c.json` `335d5865…`
+  and `research-record-r6c.json` `a96b2a83…`.
+
+### 57.4 Privacy closeout
+
+- **Withdrawn and kept owner-only:**
+  - the 0.6.0 package `GM-E92-Group-B-Implementation-Review`;
+  - the first corrective edition `GM-E92-Group-B-Corrective-Review`;
+  - Antigravity's unredacted review of 0.6.0.
+- **Shared:**
+  - the corrective package `GM-E92-Group-B-Corrective-Review-R2`;
+  - redacted editions of both 0.6.0 reviews;
+  - the privacy closeout record;
+  - both 0.6.1 acceptance packages;
+  - `GM-E92-Group-B-Final-Closeout-Record`.
+- **Drive permissions:** read back through the Drive API on 2026-12-18.
+  Every withdrawn or original package is private to the owner. Every shared
+  package is readable by anyone with the link.
+- **Scans:** both acceptance packages were scanned for VINs, private words,
+  personal paths, flash hashes and calibration readings. One hit was found,
+  in Antigravity's verification script. It is the script's own pattern for
+  detecting personal paths, not a personal identifier.
+- **Observation resolved:**
+  - In the corrective package R2, line 3 of `research-record.md` names
+    `research-record-r6b.json`, which is the 0.6.0 record.
+  - The record that 0.6.1 reads is `research-record-r6c.json`. It differs
+    from the 0.6.0 record only in 12447's coverage row, its source line and
+    the record note.
+  - R2 is left unchanged, so its SHA-256 list stays valid. The correction is
+    recorded here and in `GM-E92-Group-B-Final-Closeout-Record`.
+- **What is committed:** nothing from `local/gm-e92/`. The commit holds the
+  tool, its tests and four documents. Before the commit they were scanned
+  for VINs, private words, personal paths, flash hashes and calibration
+  readings in the added lines.
+
+### 57.5 Retained limitations and open work
+
+These are listed in ENGINEERING_BACKLOG.md under GM E92:
+
+- the limitations of 0.6.1, including:
+  - scales that differ from HP Tuners;
+  - the 0.07 kPa exception;
+  - 130 names that rest on cited evidence;
+  - 68 confirmed settings with an axis copied from HP Tuners;
+  - display axes;
+- work group C.
+
+Section 56 and earlier sections are unchanged apart from the added index
+line.

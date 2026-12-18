@@ -15,7 +15,8 @@ what the name rests on, "hpTuners" is the result of comparing every value and ax
 site of this very file. An axis, value or unit that cannot be compared is never
 counted as agreement, except for the settings in APPROVED. A setting with a part that
 has no independent check is "confirmed with limitations"; QUALIFIES says which findings
-do that. "comparison" names every part that was compared, copied from HP Tuners or not
+do that. Where the firmware's scale differs from the one HP Tuners shows, the settings
+in RESCALED are compared with HP Tuners' scale and the difference is named. "comparison" names every part that was compared, copied from HP Tuners or not
 verified, and whether the evidence is direct or inherited from another file with the
 same data. Where HP Tuners shows other axis
 sites than the firmware uses, the output holds those of the firmware and names the
@@ -42,7 +43,7 @@ import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "local" / "gm-e92"
-VERSION = "0.5.4"
+VERSION = "0.6.1"
 GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out the 16 empty bytes at 0x00FFF0
 IDENTITY = (0x010000, 0x040000)          # can hold the identity of the ECU: never read
 SEGMENTS = ((2, "System", 0x040000, 0x043000), (3, "Diagnostics", 0x043000, 0x048000), (4, "Fuel system", 0x048000, 0x04A000),
@@ -88,16 +89,30 @@ DISPLAY, UNNAMED = "HP Tuners shows another axis than the firmware uses", "not a
 CAPTION, PLAIN_UNIT = "HP Tuners shows a caption where the setting has no axis", "no dimension, and HP Tuners shows no unit"
 LOCATED, TOLERANCE = "agrees, but the place was found through HP Tuners and its use by the firmware is not traced", "compared with a tolerance"
 UNTRACED = "agrees, read from the file, but the definitions mark its use by the firmware code as untraced"
+SCALED = "agrees with HP Tuners' scale, which is not the one the firmware uses"
+# The owner's decisions of 2026-12-18 (D-B1, D-B3, register row B-SC-12580), and no others: these settings are read with the scale of the firmware, and
+# HP Tuners shows them on another one. Setting -> (factor, unit): HP Tuners shows the value extracted here, which is already on the firmware's scale,
+# times the factor, in that unit; scale_words says this with all four quantities (AG-GB-01).
+# The reference file cannot add to this list.
+RESCALED = {"hpt_33471_supercharger_knock_max_airmass": (1 / 1024, "g"), "hpt_33482_turbocharger_knock_max_airmass": (1 / 1024, "g"),
+            "hpt_17567_minimum_desired_fuel_pressure": (64, "kPa"), "hpt_19532_pedal_progression_neutral_state": (0.25, ""),
+            "hpt_12580_multi_pulse_spark_extra_pulses": (2 ** -18, "°")}
+# The owner's decision of 2026-12-18 (D-B5), and no other: HP Tuners shows these three rates as 0 kPa; the file holds at most 0.0625 kPa.
+OWNER_TOLERANCE = {"hpt_7022_low_flow_pressure_transition_rate": (0.07, "kPa"), "hpt_7023_cold_pressure_transition_rate": (0.07, "kPa"),
+                   "hpt_7026_hot_fuel_pressure_transition_rate": (0.07, "kPa")}
+# What a name identified by the firmware code rests on (R6-GR-04), and how HP Tuners shows an axis it shows differently (AG-R6-27)
+EVIDENCE_KINDS = ("instruction read in this project", "cited from an earlier round")
+MARKS = ("swapped in HP Tuners", "other sites in HP Tuners")
 # The owner's policy of 2026-12-17, with the decision of the same day on axes whose use is marked as untraced. A confirmed setting with a part that QUALIFIES is confirmed with limitations; what only DESCRIBES a part changes
 # nothing. Any other finding leaves the setting unconfirmed, so a kind of finding no one has classified can not count as a confirmation.
-QUALIFIES, DESCRIBES = (UNSHOWN, COPIED, UNSTATED, LOCATED, UNTRACED, DISPLAY, UNNAMED), (SAME, TOLERANCE, CAPTION, PLAIN_UNIT)
+QUALIFIES, DESCRIBES = (UNSHOWN, COPIED, UNSTATED, LOCATED, UNTRACED, DISPLAY, UNNAMED, SCALED), (SAME, TOLERANCE, CAPTION, PLAIN_UNIT)
 FIX_KEYS = {"name", "category", "units", "dimensions", "scaling_formula", "cpu_address", "scale", "offset", "data_type", "by_flag", "axes", "xname", "yname",
             "hpt", "hpt_name", "hpt_value", "hpt_unit", "hpt_text", "tolerance", "axis_tolerance", "value_tolerance", "rows", "display", "identity",
-            "support", "limit", "correction", "history"}
+            "support", "limit", "correction", "history", "axis_mark"}
 AXIS_KEYS = {"name", "units", "kind", "length", "cpu_address", "header_bytes", "data_type", "scale", "offset", "file_offset", "ghidra_axis_verified", "basis",
              "source", "min", "max", "labels", "by_flag"}
 SETTING_KEYS = {"id", "name", "category", "cpu_address", "header_format", "data_type", "dimensions", "scaling_formula", "scale", "offset", "units", "axes",
-                "evidence", "confidence", "limitations", "defined_in", "header_shift", "row_stride_bytes", "by_flag"} | {       # used here; the others are notes
+                "evidence", "confidence", "limitations", "defined_in", "header_shift", "row_stride_bytes", "by_flag", "evidence_kind"} | {       # used here; the others are notes
                 "data_cpu_address", "byte_order", "verification_tier", "file_offset", "storage_order", "hpt_ids", "hpt_id", "source_round", "data_file_offset",
                 "verified_7_binaries", "code_references", "parent_3d_base_cpu", "parent_3d_layer_index", "is_reciprocal", "choices", "derived_display", "legacy_r2_id",
                 "dtc_code_table_cpu_address", "dtc_code_table_file_offset", "dtc_slot0_sentinel_cpu_address", "dtc_code_slot0_cpu_address", "dtc_ftb_table_cpu_address"}
@@ -175,6 +190,21 @@ def stored_as(d, what):
 
 def number(v):
     return "%.7g" % v if isinstance(v, float) else str(v)
+
+
+def exact(v):
+    """A factor written in full, so that it can be checked: 0.0009765625, 6.103515625e-05, 64."""
+    return str(int(v)) if float(v).is_integer() else repr(float(v))
+
+
+def scale_words(scale, offset, unit, factor, hpt_unit):
+    """AG-GB-01: how a setting in RESCALED is shown, naming apart the stored numbers in the file, the values extracted here on the firmware's scale,
+    HP Tuners' comparison factor and the numbers HP Tuners displays. HP Tuners' factor applies to the extracted values, not to the stored numbers."""
+    unit_of = lambda u: ", in " + u if u else ", without a unit"
+    stored = "the stored numbers times %s%s" % (exact(scale), " plus %s" % exact(offset) if offset else "")
+    shown = ("the stored numbers times %s" % exact(scale * factor)) if not offset else "(%s) times %s" % (stored, exact(factor))
+    return ("the values extracted here are %s%s (the firmware's scale); HP Tuners displays the values extracted here times %s (its comparison factor)%s, "
+            "which is %s" % (stored, unit_of(unit), exact(factor), unit_of(hpt_unit), shown))
 
 
 def number_of(v):
@@ -273,6 +303,8 @@ def extract(flash, d):
     d = by_flag(flash, d)
     for k in ("name", "category", "units", "scaling_formula", "confidence", "evidence"):
         field(d, k, str, d["id"])
+    if d.get("evidence_kind", EVIDENCE_KINDS[0]) not in EVIDENCE_KINDS:
+        raise Refusal("%s: %s is not a known kind of evidence" % (d["id"], d["evidence_kind"]))
     dims, at, fmt = field(d, "dimensions", list, d["id"]), address(d, d["id"]), stored_as(d, d["id"])
     scale, plus = finite(field(d, "scale", (int, float), d["id"]), d["id"]), finite(d.get("offset", 0), d["id"])
     if len(dims) > 3 or not all(type(n) is int and n > 0 for n in dims):                          # true is no size
@@ -315,7 +347,7 @@ def extract(flash, d):
             "fileOffset": "0x%06X" % flash.offset(at), "definedIn": d.get("defined_in", ""), "storedType": d["data_type"], "scaling": d["scaling_formula"], "scale": scale, "offset": plus,
             "size": " x ".join(map(str, dims)) or "1", "axes": axes,
             "stored": fold(raw), "values": fold(values), "firmware": d["confidence"],
-            "firmwareEvidence": d["evidence"], "firmwareLimits": d.get("limitations", "")}
+            "firmwareEvidence": d["evidence"], "firmwareLimits": d.get("limitations", ""), "evidenceKind": d.get("evidence_kind", "")}
 
 
 def as_supplied(flash, d):
@@ -443,11 +475,20 @@ def compare(item, table, z=0, slack=None, value_slack=None, parts=None):
         problem("values", "size %s, HP Tuners %s" % (shape(ours), shape(cells)))
         return found
     total, shown, close = len(ours) * len(ours[0]), sum(b is not None for r in cells for b in r), allowed(value_slack, item["unit"], item["id"])
+    rescaled = RESCALED.get(item["id"])
     try:
-        bad = sum(b is not None and not same(a, b, table["unit"], item["unit"], close, may.get("values unit", ())) for r, s in zip(ours, cells) for a, b in zip(r, s))
+        if rescaled and table["unit"] != rescaled[1]:
+            raise Refusal("HP Tuners shows %s, its scale is known in %s" % (table["unit"] or "no unit", rescaled[1] or "no unit"))
+        if rescaled:                                                   # HP Tuners' numbers in HP Tuners' unit, on both sides
+            bad = sum(b is not None and not same(a * rescaled[0], b, rescaled[1], rescaled[1]) for r, s in zip(ours, cells) for a, b in zip(r, s))
+        else:
+            bad = sum(b is not None and not same(a, b, table["unit"], item["unit"], close, may.get("values unit", ())) for r, s in zip(ours, cells) for a, b in zip(r, s))
         if bad:
             problem("values", "%d of %d values differ" % (bad, total))
-        note_unit(parts, "values unit", table["unit"], item["unit"], may.get("values unit", ()))
+        if rescaled:
+            note(parts, "values", SCALED, scale_words(item["scale"], item["offset"], item["unit"], *rescaled))
+        else:
+            note_unit(parts, "values unit", table["unit"], item["unit"], may.get("values unit", ()))
     except Refusal as e:
         problem("values", "values, %s" % e, True)
     if shown < total:
@@ -638,7 +679,7 @@ def against_hpt(item, supplied, fix, ref, seen, system):
     ids = hpt_ids(fix)
     names = [fix.get("hpt_name") or ref["tables"][i]["name"] for i in ids]
     item.update(hptId=", ".join(ids), hptName="; ".join(names), correction=fix.get("correction", ""), limit=fix.get("limit", ""),
-                history=fix.get("history", ""), suppliedResult="", suppliedName=supplied["name"] if supplied else "")
+                history=fix.get("history", ""), suppliedResult="", suppliedName=supplied["name"] if supplied else "", hpTunersAxisMark=fix.get("axis_mark", ""))
     for r, a in fix.get("display", {}).get("axes", {}).items():
         if r in item["axes"]:
             item["axes"][r]["hpTunersAxis"] = "%s, %s to %s %s" % (a["name"], a["values"][0], a["values"][-1], a["unit"])
@@ -732,6 +773,12 @@ def check_inputs(defs, ref):
             raise Refusal("%s: rows %s" % (k, fix["rows"]))
         if "hpt_value" in fix and finite(fix.get("tolerance"), k) < 0:
             raise Refusal("%s: negative tolerance" % k)
+        if k in OWNER_TOLERANCE and ("hpt_value" not in fix or (fix["tolerance"], fix.get("hpt_unit", "")) != OWNER_TOLERANCE[k]):
+            raise Refusal("%s: the tolerance is not the one the owner set" % k)
+        if k in RESCALED and ("hpt_value" in fix or fix.get("value_tolerance")):
+            raise Refusal("%s: a setting HP Tuners shows with another scale is compared as a table, without a tolerance" % k)
+        if "axis_mark" in fix and (fix["axis_mark"] not in MARKS or not fix.get("display", {}).get("axes")):
+            raise Refusal("%s: %s is no mark of an axis HP Tuners shows differently" % (k, fix["axis_mark"]))
 
 
 def prepared(flash, fix):
@@ -772,7 +819,7 @@ def run(flash, defs, ref):
             item["definedIn"] = item["definedIn"] or ("Round 1" if d["id"] in ref["round1"] else "Round 2")
         else:
             item.update(dict.fromkeys(("hptId", "hptName", "correction", "limit", "history", "suppliedResult", "suppliedName",
-                                       "firstName"), ""), hpTuners="not compared")
+                                       "firstName", "hpTunersAxisMark"), ""), hpTuners="not compared")
         flat = [v for p in item["values"] for r in p for v in r]
         item["shown"] = number(flat[0]) if len(flat) == 1 else number(min(flat)) if min(flat) == max(flat) else \
             "%s to %s" % (number(min(flat)), number(max(flat)))
@@ -887,7 +934,7 @@ def render(out, flash, items, defs, ref):
     items = private(items)
     cols = ["id", "name", "category", "shown", "unit", "size", "address", "dataAddress", "fileOffset", "storedType", "scaling", "firmware",
             "hpTuners", "evidence", "limitations", "notVerified", "identifiedBy", "hptId", "hptName", "compared", "correction", "limit", "definedIn", "firstName", "suppliedName", "suppliedResult", "history", "firmwareEvidence",
-            "firmwareLimits"]
+            "firmwareLimits", "evidenceKind", "hpTunersAxisMark"]
     flat = lambda i: {**i, "evidence": " ".join(filter(None, [i["comparison"]["evidence"], i["comparison"]["calibration"]])),
                       **{k: "; ".join(i[k]) for k in ("limitations", "notVerified")}}
     write_csv(out / "calibrations.csv", cols, ([f[c] for c in cols] for f in map(flat, items)))
@@ -929,6 +976,7 @@ def render(out, flash, items, defs, ref):
         note += ["not verified: " + n for n in i["notVerified"] if n not in i["compared"]]
         note += ["%s axis: %s%s" % (r, a["basis"], " (HP Tuners shows %s)" % a["hpTunersAxis"].strip() if "hpTunersAxis" in a else "")
                  for r, a in i["axes"].items()]
+        note += ["axes " + i["hpTunersAxisMark"]] if i.get("hpTunersAxisMark") else []
         note += [s for s in (i["compared"], i["correction"], i["limit"]) if s]
         tables.append({"name": i["name"], "unit": i["unit"], "axes": axes, "status": i["hpTuners"], "note": " · ".join(note),
                        "cells": [[[number(v) for v in r] for r in p] for p in i["values"]], "setting": i["id"],
@@ -1003,8 +1051,8 @@ def main(argv=None):
     ap = Arguments(description="Extract GM E92 calibrations into readable files.")
     ap.add_argument("flash")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r6a.json"))
-    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r6ag.json"), help="HP Tuners tables and corrections (optional)")
+    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r6b.json"))
+    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r6c.json"), help="HP Tuners tables and corrections (optional)")
     a = ap.parse_args(argv)
     try:
         flash = Flash(pathlib.Path(a.flash).read_bytes())
