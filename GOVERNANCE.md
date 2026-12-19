@@ -235,6 +235,14 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   ACCEPT from Grok and Antigravity with no blocking finding, and committed
   and merged into `main` (REPORT.md §57). Work group C, Round 7, resuming
   E92-COMP-01 and a tag each need separate owner authorization.
+  **GM E92 work group C1 is ACCEPTED** (2026-12-19, owner) as extractor
+  0.7.0, after ACCEPT from Grok and Antigravity with no blocking finding
+  (REPORT.md §58). It was implemented on branch `gm-e92/group-c`
+  from `e7cf91e`, with owner decisions D-C1 to D-C4 and
+  specification `GM-E92-Group-C-Consolidated-Research` as corrected by
+  SC-1 to SC-16. Work groups C2 (firmware research), C3 (controlled
+  application experiments) and C4 (corpus expansion), Round 7, resuming
+  E92-COMP-01 and a tag each need separate owner authorization.
 
 - **E3.3-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
   MaxxECU investigation, validation and adapter design (REPORT.md §38).

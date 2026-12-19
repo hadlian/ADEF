@@ -66,6 +66,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 55. MoTeC M1 closeout — M1-A, M1-B and M1-C closed with documented limitations (2026-12-15)
 - 56. GM E92 Round 6A acceptance record — extraction tool 0.5.4 accepted; work groups B and C open (2026-12-17)
 - 57. GM E92 work group B acceptance record — extraction tool 0.6.1 accepted; work group C open (2026-12-18)
+- 58. GM E92 work group C1 acceptance record — extraction tool 0.7.0 accepted; work groups C2 to C4 open (2026-12-19)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -10516,4 +10517,107 @@ These are listed in ENGINEERING_BACKLOG.md under GM E92:
 - work group C.
 
 Section 56 and earlier sections are unchanged apart from the added index
+line.
+
+## 58. GM E92 work group C1 acceptance record — extraction tool 0.7.0 accepted; work groups C2 to C4 open (2026-12-19)
+
+The owner accepted `tools/gm_e92_extract.py` 0.7.0 on 2026-12-19. This is
+work group C1 of the Group C research. Both independent reviewers, Grok and
+Antigravity, returned ACCEPT with no blocking finding. Baseline: 0.6.1,
+`e7cf91e09b0b0f3d63a4f3fc73531e97ba6d3dbb`. GM E92 extraction stays active;
+work groups C2, C3 and C4 are open.
+
+### 58.1 What 0.7.0 changes from 0.6.1
+
+0.7.0 implements the Group C1 scope of `GM-E92-Group-C-Consolidated-Research`
+(documents 04 to 07), as corrected by SC-1 to SC-16 of the implementation
+package, with owner decisions D-C1 to D-C4:
+
+- **Axes.** The nine axes left untraced by work group B are traced in the
+  code. 6970, 6975, 12361, 12541, 17062, 33491 and 33740 become confirmed
+  without limitation (12541 after correction). 19532's x axis now comes from
+  the firmware; 19532 stays confirmed with SCALED and no unit (D-B1).
+- **Inheritance.** The four inheritance records of 19532 were made again by
+  `support()` from direct comparisons on their own files. The other 1,107 of
+  1,111 records are unchanged.
+- **Identities (D-C1, D-C2).** 2242 and 2245 are removed: their places hold
+  the speed limits now named 2140 and 2141 (km/h, compared with HP Tuners in
+  mph). 2139, the rollback idle speed, is added in rpm. All three are
+  identified by firmware code. 0x0A2468 is held by no setting.
+- **Display conversion (D-C4).** 2437, the DoD coolant hysteresis, is a
+  temperature difference in °C that HP Tuners shows with the absolute °F
+  conversion. One dedicated rule, `DISPLAY_AFFINE`, compares it that way. The
+  rule cannot establish an identity, give an unconditional confirmation, apply
+  to any other setting or unit, or let 2437 inherit a confirmation. The input
+  checks refuse every way of widening it. The new output field
+  `displayConversion` names the rule where it applied.
+- **Evidence texts (D-C3).** The `limit` texts of 190, 191, 5016 and 5017
+  are amended; their classifications are unchanged.
+- **Data files.** `definitions-r7.json`, `hpt-reference-r7.json` and
+  `research-record-r7.json` are new and private (`f4ee53dd…`, `ba73ef8f…`,
+  `8dec6e31…`). The 0.6.1 files are kept.
+
+### 58.2 Accepted results
+
+| Item | Result |
+|---|---|
+| Settings extracted per file | 1,071 |
+| Confirmed settings | 464 without limitation, 138 with limitations (602) |
+| HP Tuners IDs (1,143) | 610 confirmed (463 without limitation, 147 with limitations), 421 identified by firmware code, 16 agree but unproven, 93 missing, 3 operating system patches |
+| GM E92 tests | 139 passed, 0 failed |
+| Other suites | core 52/52, AiM adapter 56/56, AiM validation 16/16, MaxxECU 34/34, time series 148/148, MoTeC M1 phase E2 gate MET |
+| Code mutations | 285: 284 noticed, 1 equivalent (verified independently) |
+| Data mutations | 24: 17 noticed, 7 refused, 0 missed |
+| Output regression against 0.6.1 | 170 of 170 checks pass on all ten files |
+| Reproduction | the three r7 files reproduced byte for byte by both reviewers |
+
+### 58.3 Independent acceptance
+
+- **Grok:** ACCEPT, no blocking finding, six observations (N-1 to N-6).
+  Worked signed out of Drive; the package, 13 files and its SHA-256 list,
+  is kept in git-ignored `local/gm-e92/groupc1-reviews/grok-acceptance/`
+  (list `07c3aa7c…`, written with CRLF line endings; every file matches).
+- **Antigravity:** ACCEPT, no blocking finding, three observations
+  (AG-C1-01 to -03). The package, 11 files and its SHA-256 list, is in
+  Drive folder `1NeNNbQLZsTrbojOtSyPvFZZekKFeaba_` and copied unchanged to
+  `local/gm-e92/groupc1-reviews/antigravity-acceptance/` (list `c72a6ed3…`;
+  every file matches).
+- **Implementation package:** `reviews/GM-E92-Group-C1-Implementation-Review`
+  (39 files, list `376396f7…`).
+- Both reviewers checked tool `d01a6a99…` and tests `d5b1de98…`. The
+  committed files are those files.
+
+### 58.4 Observations, none blocking
+
+- **Evidence texts** of 190, 191, 5016 and 5017 in the definitions keep the
+  wording of earlier rounds (Grok N-2, Antigravity AG-C1-02).
+- **Schema:** `displayConversion` is added; every 0.6.1 column and key stays
+  in order (Grok N-3, Antigravity AG-C1-03).
+- **`settle()` called directly** does not refuse a non-finite value (Grok
+  N-4); the read path and `run()` do. Recorded as a defensive-programming
+  item in ENGINEERING_BACKLOG.md.
+- **Missing 2437 definition** is refused for operating system 12678648 or
+  when the reference names it (Grok N-5, SC-8).
+- **Drive sharing** of the original Antigravity Group C research review
+  (Grok N-1, Antigravity AG-C1-01): settled by the privacy revision of
+  2026-12-19 (GOVERNANCE.md A.6) and the owner's own Drive change; the
+  historical finding is not reopened.
+- **Grok signed out of Drive** (N-6): its package is kept locally.
+
+### 58.5 What is committed
+
+The tool, its tests and four documents (README.md, REPORT.md,
+ENGINEERING_BACKLOG.md, GOVERNANCE.md). Nothing from `local/gm-e92/`: the
+r7 files, flash files, `.hpt` files and the Ghidra project stay private.
+The work was integrated with `main` after the privacy governance revision
+`58e0937447cdef14bd04bfc1d65e8c279f6c711c`, which is kept unchanged.
+
+### 58.6 Retained limitations and open work
+
+Listed in ENGINEERING_BACKLOG.md under GM E92: the retained limitations of
+0.7.0 (19532's unit, the identities that rest on code alone, the untraced
+speed scale origin, the display rule of 2437), the observations above, and
+work groups C2 (C2-01 to C2-08), C3 (C3-01 to C3-03) and C4 (C4-01, C4-02).
+
+Section 57 and earlier sections are unchanged apart from the added index
 line.

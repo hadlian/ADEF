@@ -400,9 +400,11 @@ ECU engineering is the priority following AiM XRK closeout.
   Round 6A (work group A) is **accepted** (2026-12-17, owner, after ACCEPT from
   Grok and Antigravity; REPORT.md §56). Work group B is **accepted**
   (2026-12-18, owner, after ACCEPT from Grok and Antigravity; REPORT.md §57).
-  Work group C is open. `tools/gm_e92_extract.py` 0.6.1 writes 1,069
-  calibrations (the counts in the bullets below up to "Retained limits of the
-  tool" are those of 0.5.x; for 0.6.1 see the work group B bullet). 0.5.4 wrote 1,065 calibrations
+  Work group C1 is **accepted** (2026-12-19, owner, after ACCEPT from Grok and
+  Antigravity; REPORT.md §58). Work groups C2, C3 and C4 are open.
+  `tools/gm_e92_extract.py` 0.7.0 writes 1,071 calibrations (the counts in the
+  bullets below up to "Retained limits of the tool" are those of 0.5.x; for
+  0.6.1 and 0.7.0 see the work group B and C1 bullets). 0.5.4 wrote 1,065 calibrations
   from a full E92 flash file (operating system 12678648 only) as a report,
   CSV and JSON, with all 1,133 trouble codes and a list of all 1,143 HP Tuners
   parameters. 162 definitions are new from Antigravity's Round 5 package, whose
@@ -467,7 +469,10 @@ ECU engineering is the priority following AiM XRK closeout.
     of the 200 rpm value at 0x07AD6E. The other three files extract but were not
     compared with their `.hpt` files. The corrections and open questions for
     Round 6 are in `local/gm-e92/round5-corrections/`.
-  - **Firmware research, axes marked as untraced (not started):** the Round 3
+  - **Firmware research, axes marked as untraced (done in work group C1,
+    0.7.0):** the seven axes of 6970, 6975, 12361, 12541, 17062, 33491 and
+    33740 are traced and those settings are confirmed; 19532's axes are
+    traced, and it stays limited by SCALED. As recorded before: the Round 3
     definitions read eight stored axes from the file but mark their use by the
     code as not traced: 6970 y and 6975 x (both at 0x045330), 12361 y
     (0x093744), 12541 x (0x083228), 17062 y (0x08763C), 19532 y (0x068254),
@@ -512,8 +517,80 @@ ECU engineering is the priority following AiM XRK closeout.
     Tuners apart from the named scales, and every changed identity names an
     instruction. Owner decisions 3 (the unit of 19532) and 4 (the four coolant
     curves that lose their names) of the rebuttal are still open.
-  - **Round 6 work group C, unresolved research (not started; needs owner
-    authorization):** as left by work group B:
+  - **Round 6 work group C1: accepted** (2026-12-19, owner; extractor 0.7.0;
+    REPORT.md §58). Owner decisions D-C1 to D-C4; specification
+    `GM-E92-Group-C-Consolidated-Research` as corrected by SC-1 to SC-16.
+    - **Counts:** 1,071 settings; 464 confirmed without limitation and 138
+      with limitations. Of the 1,143 HP Tuners IDs: 610 confirmed (463
+      without limitation, 147 with limitations), 421 identified by firmware
+      code, 16 unproven, 93 missing, 3 operating system patches.
+    - **Retained limitations of 0.7.0:**
+      - **19532** stays confirmed with SCALED and no proven unit (D-B1); its
+        axes are now traced and its four inheritance records were made again.
+      - **Identified, not confirmed:** 2139, 2140, 2141 and 2437 rest on the
+        firmware code; their values do not identify them. 190 rests on
+        elimination and its Turbo B name is inferred; 191 follows from 190;
+        5016 and 5017 stay weak (pulses per revolution inferred, the driven
+        channel unresolved).
+      - **Speed scale:** the km/h unit of 2140 and 2141 rests on the
+        comparison with 19003; the sensor origin of the scale is not traced.
+      - **2437** is compared with HP Tuners through the dedicated display
+        rule (°C difference shown with the absolute °F conversion); it is
+        never confirmed by that rule.
+      - **0x0A2468** (where 2242 was) is held by no setting.
+      - Every limitation of 0.6.1 not named here stands.
+    - **Reviewer observations (none blocking):**
+      - **Definition evidence texts** of 190, 191, 5016 and 5017 keep the
+        wording of earlier rounds; only their `limit` texts were amended
+        (Grok N-2, Antigravity AG-C1-02, SC-12). A data-only cleanup needs
+        its own authorization.
+      - **Schema:** `displayConversion` is a new last column of
+        `calibrations.csv`, a new key of every calibration in
+        `extraction.json`, and a column after "Unit" on the report's
+        Calibrations tab. A consumer that rejects added columns or keys, or
+        reads report columns by position, must allow it (Grok N-3,
+        Antigravity AG-C1-03). E92-COMP-01 imports the module and was not
+        examined for this.
+      - **Missing 2437 definition** is refused only for operating system
+        12678648 or when the reference names the setting (Grok N-5, SC-8).
+      - **Drive sharing** of the original Antigravity Group C research review
+        (Grok N-1, Antigravity AG-C1-01) is settled by the privacy revision
+        of 2026-12-19 (GOVERNANCE.md A.6); not reopened.
+      - Grok worked signed out of Drive (N-6); its package is kept locally.
+    - **Defensive programming (not started; not blocking):** `settle()`
+      called directly does not refuse a non-finite extracted or shown value;
+      it reports a difference (Grok N-4). The read path and `run()` refuse
+      non-finite values, so no extraction is affected. Make `settle()` refuse
+      them itself.
+  - **Round 6 work group C2, C3 and C4 (not started; each needs owner
+    authorization):** the remaining items of the consolidated research
+    register (`GM-E92-Group-C-Consolidated-Research`, 08):
+    - **C2, firmware research (static, read-only):**
+      - C2-01: what 0x0A2468 is, compared with vehicle speed in
+        `FUN_00310fac`;
+      - C2-02: the real places of 2242 and 2245, near `FUN_00310bcc`;
+      - C2-03: the low range of 9015 (writers of r13+0x134,
+        `FUN_002882ac`);
+      - C2-04: 438, 0x0668B4 and 0x04808E (with C3-03);
+      - C2-05: the unit of 19532, through the callers of `FUN_001d5c1c`;
+      - C2-06: the four coolant curves at 0x074F6C, 0x074FBA, 0x075008 and
+        0x075056;
+      - C2-07: the 93 missing and 16 unproven IDs and the rejected Round 5
+        places;
+      - C2-08: which speed source is active (mode byte 0x04803C,
+        `FUN_0036938c`).
+    - **C3, controlled application experiments (modified copies opened in
+      HP Tuners; not authorized):**
+      - C3-01: whether 246 is at 0x066668 or 0x04B3D1;
+      - C3-02: 2480 and 2481 crosswise;
+      - C3-03: whether 438 is at 0x04808E or 0x0668B4.
+    - **C4, corpus expansion:**
+      - C4-01: a calibration of this operating system with a transfer case or
+        front drive, for 9015 and 438;
+      - C4-02: calibrations whose rollback idle, DoD hysteresis or turbo
+        actuator values differ, so that values can identify 2139, 2437, 190
+        and 191.
+  - **Round 6 work group C, as left by work group B (before C1):**
     - the 16 unproven names: 238, 310, 311, 438, 601, 2456, 2739, 5016, 5017,
       8056, 9653, 20217, 20219, 20221, 33200, 33910;
     - the eight axes whose use is not traced (D-B4; see "Firmware research, axes
