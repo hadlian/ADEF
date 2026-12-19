@@ -48,9 +48,60 @@ current without checking the live status in
    upgraded to a positive claim. Source: this discipline runs through
    every adapter's provenance handling (REPORT.md §25.1, §31).
 
-6. **Privacy discipline.** Any detected PII-shaped value (email, VIN,
-   etc.) is redacted in emitted output, not merely flagged. Source:
-   REPORT.md §32.
+6. **Privacy: protect people, not engineering information.** ADEF is a
+   private engineering project working from openly available source files
+   and technical information. The policy applies equally to every
+   engineer and agent (Claude, ChatGPT, Grok, Antigravity and any later
+   one). Source: owner decision of 2026-12-19, which replaced the stricter
+   practice of 2026-12-18 and earlier; REPORT.md §32 for tool output.
+   - **Protected.** These are never put in reports, packages, scripts,
+     logs or other evidence that leaves the git-ignored `local/` tree:
+     - VINs, and any other vehicle identifier that could identify a
+       person;
+     - personal names and personal identifiers found in source data;
+     - personal e-mail addresses and account information;
+     - passwords, credentials, API keys and access tokens;
+     - personal directory names and other computer paths that identify a
+       person;
+     - anything the owner designates confidential.
+
+     In emitted tool output, a detected PII-shaped value (e-mail, VIN and
+     the like) is redacted, not merely flagged.
+   - **Permitted.** These may appear without redaction in engineering
+     reports, research and review packages, scripts, logs and supporting
+     evidence:
+     - vehicle manufacturers, models and platforms;
+     - ECU manufacturers, models and firmware versions;
+     - calibration file names;
+     - calibration values, tables, curves and axes;
+     - firmware addresses and disassembly;
+     - units, scaling factors and conversion rules;
+     - file hashes and checksums;
+     - research methods, technical evidence, source code and findings;
+     - software installation paths that identify no one;
+     - openly available technical documentation.
+
+     Nothing is confidential merely because it is manufacturer-specific
+     or technically detailed. The licensing and redistribution rights of
+     each source still apply: a source file itself (a flash image, a
+     tune file, a vendor DLL) is shared only where its rights allow.
+   - **Review packages** may carry complete engineering evidence.
+     - Calibration readings, technical file names, platforms and firmware
+       hashes are not redacted.
+     - Separate original and redacted editions are made only when a
+       package holds protected information.
+     - Before a package leaves `local/`, run
+       `python -I tools/protected_info_check.py PACKAGE --vins <private list>
+       --words <private list>`. Its tests are
+       `tests/run_protected_info_tests.py`. It looks only for the protected
+       categories and never prints what it finds.
+     - Historical packages and their manifests are kept as they are. They
+       are not regenerated to reverse a past redaction.
+   - **Unchanged by this rule.** It does not relax extractor validation,
+     evidence requirements, independent acceptance (A.1, A.5), firmware
+     integrity, operational safety, or GPS location privacy (A.9).
+   - **Keep it small.** Privacy administration must not become an
+     engineering project of its own.
 
 7. **Proportional response.** Engineering changes should be scoped to
    what a finding or instruction actually requires — no speculative
@@ -80,7 +131,7 @@ current without checking the live status in
      locations.
    - Aggregates, distances, counts and hashes are permitted.
 
-   This complements A.6, which redacts PII-shaped values. Source: E3.4-A
+   This complements A.6, which protects personal information. Source: E3.4-A
    reviewer decisions 1 and 4 and clarification C05 (2026-12-09; REPORT.md
    §44).
 
@@ -235,6 +286,20 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   ACCEPT from Grok and Antigravity with no blocking finding, and committed
   and merged into `main` (REPORT.md §57). Work group C, Round 7, resuming
   E92-COMP-01 and a tag each need separate owner authorization.
+
+- **Privacy governance revision** (2026-12-19, owner): A.6 now protects
+  personal, confidential and security-sensitive information only, and
+  permits engineering information. This supersedes, from that date on, the
+  stricter package practice of the GM E92 rounds: the redaction of
+  calibration readings, calibration names, platform labels and flash
+  hashes, including the "fail-closed redaction of calibration readings"
+  named in the group B corrective entry above. That entry and the packages
+  built under it stay as historical record. Reviewer access to earlier
+  withheld packages is restored where they hold no protected information.
+  The suspended E92-COMP-01 plan decision D8 ("shared packages carry no
+  calibration values") is to be revisited under A.6 if that work resumes.
+  No extraction result, acceptance decision or completed research is
+  reopened by this revision.
 
 - **E3.3-A is ACCEPTED WITH DOCUMENTED LIMITATIONS** (2026-12-09):
   MaxxECU investigation, validation and adapter design (REPORT.md §38).

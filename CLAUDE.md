@@ -22,6 +22,10 @@ That's the minimum. Load more only when the task needs it:
   task is E2/Haltech-related.
 - **ANTIGRAVITY_RESEARCH_PROMPT.md**, **tools/experimental/README.md**
   — only when touching those specific, self-contained areas.
+- **GOVERNANCE.md A.6** — before anything leaves the git-ignored
+  `local/` tree (a report, a review package, a shared log). It says what
+  stays protected and what engineering information may be shared, for
+  every agent alike.
 
 Do not duplicate governing instructions here or anywhere else — if a
 rule is missing from GOVERNANCE.md, add it there, don't restate it in
