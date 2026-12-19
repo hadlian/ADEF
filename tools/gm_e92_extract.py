@@ -20,7 +20,8 @@ in RESCALED are compared with HP Tuners' scale and the difference is named. "com
 verified, and whether the evidence is direct or inherited from another file with the
 same data. Where HP Tuners shows other axis
 sites than the firmware uses, the output holds those of the firmware and names the
-others. Both files are private and stay under local/.
+others. The settings in DISPLAY_AFFINE are single values that HP Tuners displays with the conversion of another quantity:
+they are compared through that conversion, and the field displayConversion says so in every output. Both files are private and stay under local/.
 
 VINs are removed from everything written. The output files are replaced together or
 not at all. Nothing here writes a calibration or talks to an ECU.
@@ -43,7 +44,7 @@ import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "local" / "gm-e92"
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out the 16 empty bytes at 0x00FFF0
 IDENTITY = (0x010000, 0x040000)          # can hold the identity of the ECU: never read
 SEGMENTS = ((2, "System", 0x040000, 0x043000), (3, "Diagnostics", 0x043000, 0x048000), (4, "Fuel system", 0x048000, 0x04A000),
@@ -62,7 +63,8 @@ QUANTITY = {"°C": ("temperature", 1, 0), "°F": ("temperature", 1 / 1.8, -32 / 
             "lb·ft": ("torque", 1.3558179483, 0), "N·m/s": ("torque rate", 1, 0), "lb·ft/s": ("torque rate", 1.3558179483, 0),
             "g/s": ("mass flow", 1, 0), "lb/h": ("mass flow", 453.59237 / 3600, 0), "mg": ("mass", 1, 0), "mg/cyl": ("mass", 1, 0), "g": ("mass", 1000, 0),
             "km/h": ("speed", 1, 0), "mph": ("speed", 1.609344, 0), "L": ("volume", 1, 0), "gal": ("volume", 3.785411784, 0),
-            "rev/km": ("turns per distance", 1, 0), "mi⁻¹": ("turns per distance", 1 / 1.609344, 0), "°": ("angle", 1, 0), "° BTDC": ("angle", 1, 0)}
+            "rev/km": ("turns per distance", 1, 0), "mi⁻¹": ("turns per distance", 1 / 1.609344, 0), "°": ("angle", 1, 0), "° BTDC": ("angle", 1, 0),
+            "°C difference": ("temperature difference", 1, 0), "°F difference": ("temperature difference", 1 / 1.8, 0)}       # a step, not a temperature (D-C4)
 # ratios, enumerations and numbers of cylinders, for which HP Tuners shows no unit. Not "threshold", "EQ/step" or "counts" (owner, 2026-12-17)
 PLAIN = {"", "AFR", "EQ", "EQ ratio", "MAP/Baro ratio", "cylinders", "enum"}
 CONFIRMED, CORRECTED, LIMITED = "confirmed", "confirmed after correction", "confirmed with limitations"
@@ -90,6 +92,7 @@ CAPTION, PLAIN_UNIT = "HP Tuners shows a caption where the setting has no axis",
 LOCATED, TOLERANCE = "agrees, but the place was found through HP Tuners and its use by the firmware is not traced", "compared with a tolerance"
 UNTRACED = "agrees, read from the file, but the definitions mark its use by the firmware code as untraced"
 SCALED = "agrees with HP Tuners' scale, which is not the one the firmware uses"
+DISPLAY_CONVERSION = "HP Tuners displays it with another quantity's conversion"
 # The owner's decisions of 2026-12-18 (D-B1, D-B3, register row B-SC-12580), and no others: these settings are read with the scale of the firmware, and
 # HP Tuners shows them on another one. Setting -> (factor, unit): HP Tuners shows the value extracted here, which is already on the firmware's scale,
 # times the factor, in that unit; scale_words says this with all four quantities (AG-GB-01).
@@ -100,12 +103,19 @@ RESCALED = {"hpt_33471_supercharger_knock_max_airmass": (1 / 1024, "g"), "hpt_33
 # The owner's decision of 2026-12-18 (D-B5), and no other: HP Tuners shows these three rates as 0 kPa; the file holds at most 0.0625 kPa.
 OWNER_TOLERANCE = {"hpt_7022_low_flow_pressure_transition_rate": (0.07, "kPa"), "hpt_7023_cold_pressure_transition_rate": (0.07, "kPa"),
                    "hpt_7026_hot_fuel_pressure_transition_rate": (0.07, "kPa")}
+# The owner's decision of 2026-12-18 (D-C4), and no other: a single value that HP Tuners displays with the conversion of another quantity.
+# Setting -> (unit here, unit HP Tuners shows, factor, offset, what the displayed number is). HP Tuners shows the value extracted here times the factor
+# plus the offset. The reference file cannot add to this list, and the definitions of AFFINE_OS must hold every setting in it.
+DISPLAY_AFFINE = {"hpt_2437_dod_enable_ect_hyst": ("°C difference", "°F", 1.8, 32.0, "the conversion of an absolute temperature applied to a temperature difference")}
+AFFINE_OS = "12678648"
+AFFINE_KEYS = {"display_affine", "display_conversion", "displayConversion"}                        # a reference that names one is refused
 # What a name identified by the firmware code rests on (R6-GR-04), and how HP Tuners shows an axis it shows differently (AG-R6-27)
 EVIDENCE_KINDS = ("instruction read in this project", "cited from an earlier round")
 MARKS = ("swapped in HP Tuners", "other sites in HP Tuners")
 # The owner's policy of 2026-12-17, with the decision of the same day on axes whose use is marked as untraced. A confirmed setting with a part that QUALIFIES is confirmed with limitations; what only DESCRIBES a part changes
 # nothing. Any other finding leaves the setting unconfirmed, so a kind of finding no one has classified can not count as a confirmation.
-QUALIFIES, DESCRIBES = (UNSHOWN, COPIED, UNSTATED, LOCATED, UNTRACED, DISPLAY, UNNAMED, SCALED), (SAME, TOLERANCE, CAPTION, PLAIN_UNIT)
+# DISPLAY_CONVERSION (D-C4) qualifies: it can add a limitation to a confirmation, never take one away.
+QUALIFIES, DESCRIBES = (UNSHOWN, COPIED, UNSTATED, LOCATED, UNTRACED, DISPLAY, UNNAMED, SCALED, DISPLAY_CONVERSION), (SAME, TOLERANCE, CAPTION, PLAIN_UNIT)
 FIX_KEYS = {"name", "category", "units", "dimensions", "scaling_formula", "cpu_address", "scale", "offset", "data_type", "by_flag", "axes", "xname", "yname",
             "hpt", "hpt_name", "hpt_value", "hpt_unit", "hpt_text", "tolerance", "axis_tolerance", "value_tolerance", "rows", "display", "identity",
             "support", "limit", "correction", "history", "axis_mark"}
@@ -205,6 +215,15 @@ def scale_words(scale, offset, unit, factor, hpt_unit):
     shown = ("the stored numbers times %s" % exact(scale * factor)) if not offset else "(%s) times %s" % (stored, exact(factor))
     return ("the values extracted here are %s%s (the firmware's scale); HP Tuners displays the values extracted here times %s (its comparison factor)%s, "
             "which is %s" % (stored, unit_of(unit), exact(factor), unit_of(hpt_unit), shown))
+
+
+def affine_words(scale, entry):
+    """D-C4: what the five quantities of a setting in DISPLAY_AFFINE are: the stored number, the value extracted here (a temperature difference),
+    the number HP Tuners displays, and the difference HP Tuners does not show."""
+    here, shown, factor, plus, what = entry
+    return ("the value extracted here is the stored number times %s, a temperature difference in %s; HP Tuners displays the value extracted here times %s "
+            "plus %s, in %s, which is %s; as a difference in %s it would be the value extracted here times %s"
+            % (exact(scale), here.replace(" difference", ""), exact(factor), exact(plus), shown, what, shown, exact(factor)))
 
 
 def number_of(v):
@@ -609,20 +628,31 @@ def axis_origin(item, fix, parts):
 
 def settle(item, fix, captured):
     """The comparison of one setting with what HP Tuners showed: result, text and what is said of each part."""
-    parts, n = [], sum(len(r) for layer in item["values"] for r in layer)
+    parts, n, conversion = [], sum(len(r) for layer in item["values"] for r in layer), ""
     good = IDENTITIES[fix.get("identity")]
     good = CORRECTED if good == CONFIRMED and fix.get("correction") else good
     if "hpt_value" in fix:
         shown, unit, close = finite(captured, item["id"]), fix.get("hpt_unit", ""), finite(fix["tolerance"], item["id"])
         text, problems = "HP Tuners shows %s%s" % (fix.get("hpt_text", {}).get(str(shown)) or number(shown), " " + unit if unit else ""), []
+        affine = DISPLAY_AFFINE.get(item["id"])
         try:
-            may = APPROVED.get(item["id"], {}).get("values unit", ())
-            problems = [] if abs(item["values"][0][0][0] - shown if not unit and item["unit"] in may else convert(item["values"][0][0][0], item["unit"], unit) - shown) <= close else ["the value differs"]
-            if problems:
-                note(parts, "values", OTHER)
-            else:                                                        # the tolerance is named only where it was needed
-                note_agreement(parts, "values", close if not same(item["values"][0][0][0], shown, unit, item["unit"], 0, may) else 0, unit)
-            note_unit(parts, "values unit", unit, item["unit"], may)
+            if affine and (item["unit"], unit) == affine[:2]:                # D-C4: only the listed setting, in the listed units on both sides
+                expected = item["values"][0][0][0] * affine[2] + affine[3]
+                problems = [] if abs(expected - shown) <= close else ["the value differs"]
+                if problems:
+                    note(parts, "values", OTHER)
+                else:
+                    note_agreement(parts, "values", close if abs(expected - shown) > max(2e-6 * abs(shown), 2e-5) else 0, unit)
+                conversion = affine_words(item["scale"], affine)
+                note(parts, "values unit", DISPLAY_CONVERSION, conversion)  # in place of "HP Tuners shows °F, here °C difference"
+            else:
+                may = APPROVED.get(item["id"], {}).get("values unit", ())
+                problems = [] if abs(item["values"][0][0][0] - shown if not unit and item["unit"] in may else convert(item["values"][0][0][0], item["unit"], unit) - shown) <= close else ["the value differs"]
+                if problems:
+                    note(parts, "values", OTHER)
+                else:                                                        # the tolerance is named only where it was needed
+                    note_agreement(parts, "values", close if not same(item["values"][0][0][0], shown, unit, item["unit"], 0, may) else 0, unit)
+                note_unit(parts, "values unit", unit, item["unit"], may)
         except Refusal as e:
             problems = [GAPPED + str(e)]
         if item["size"] != "1" or item["axes"]:
@@ -654,11 +684,13 @@ def settle(item, fix, captured):
     result = verdict(problems, good)
     sure = result in (CONFIRMED, CORRECTED, SHARED)
     limits = [said(p) for p in parts if sure and p["result"] in QUALIFIES and (p["result"] != UNSHOWN or p["part"] in APPROVED.get(item["id"], {}))]
-    left = [said(p) for p in parts if p["result"] not in (*DESCRIBES, OTHER) and said(p) not in limits]
+    left = [said(p) for p in parts if p["result"] not in (*DESCRIBES, OTHER) and said(p) not in limits
+            and not (p["result"] == DISPLAY_CONVERSION and not sure)]           # compared through the listed conversion, so not unverified
     if sure and left:                                                    # a finding the policy does not know
         result, limits, left = INCOMPLETE, [], limits + left
     more = remarks(parts, limits + left, good if sure and limits else "") if not problems else ""
-    return {"result": LIMITED if limits else result, "as": good if sure and result != INCOMPLETE else "", "text": text + more, "more": more, "parts": parts, "limits": limits, "open": left}
+    return {"result": LIMITED if limits else result, "as": good if sure and result != INCOMPLETE else "", "text": text + more, "more": more, "parts": parts, "limits": limits,
+            "open": left, "conversion": conversion}
 
 
 def remarks(parts, unverified, good):
@@ -666,7 +698,8 @@ def remarks(parts, unverified, good):
     told = ["%s within %s" % (p["part"], p["detail"]) for p in parts if p["result"] == TOLERANCE]
     told += [good] if good in (CORRECTED, SHARED) else []
     told += ["not verified: " + "; ".join(unverified)] if unverified else []
-    told += ["for information: " + "; ".join(said(p) for p in parts if p["result"] in (CAPTION, PLAIN_UNIT))] if any(p["result"] in (CAPTION, PLAIN_UNIT) for p in parts) else []
+    shown = [said(p) for p in parts if p["result"] in (CAPTION, PLAIN_UNIT) or p["result"] == DISPLAY_CONVERSION and said(p) not in unverified]
+    told += ["for information: " + "; ".join(shown)] if shown else []
     return "".join("; " + t for t in told)
 
 
@@ -720,7 +753,7 @@ def against_hpt(item, supplied, fix, ref, seen, system):
             item["hpTuners"] = NOT_COMPARED
             item["compared"] = "no compared file holds this data, read in this way and with its evidence unchanged" if records else "the reference holds no HP Tuners data for it"
             return
-    item.update(hpTuners=judged["result"], compared=judged["text"], limitations=judged["limits"], notVerified=judged["open"])
+    item.update(hpTuners=judged["result"], compared=judged["text"], limitations=judged["limits"], notVerified=judged["open"], displayConversion=judged["conversion"])
     item["comparison"].update(parts=judged["parts"], confirmedAs=judged["as"])
     for r, a in item["axes"].items():
         a["verification"] = "; ".join("within " + p["detail"] if p["result"] == TOLERANCE else p["result"] for p in judged["parts"] if p["part"] == r + " sites") or NOT_COMPARED
@@ -755,6 +788,28 @@ def check_inputs(defs, ref):
     if ref and str(ref.get("target_os", defs["target_os"])) != str(defs["target_os"]):
         raise Refusal("the reference is for operating system %s, the definitions are for %s" % (ref["target_os"], defs["target_os"]))
     ours = {d["id"]: d for d in every}
+    named = AFFINE_KEYS & set(ref or {}) or {k for k, fix in (ref or {}).get("parameters", {}).items() if isinstance(fix, dict) and AFFINE_KEYS & set(fix)}
+    if named:
+        raise Refusal("the reference names a display conversion (%s); the list is the tool's" % ", ".join(sorted(named)))
+    for k, (here, shown, factor, plus, what) in DISPLAY_AFFINE.items():                   # D-C4, R8
+        fix = (ref or {}).get("parameters", {}).get(k)
+        if k not in ours:
+            if str(defs["target_os"]) == AFFINE_OS or fix is not None:
+                raise Refusal("%s: a display conversion for a setting that is not defined" % k)
+            continue
+        d = merged(ours[k], fix or {})
+        if not isinstance(d.get("dimensions"), list) or math.prod(d["dimensions"]) != 1 or d.get("axes"):
+            raise Refusal("%s: a display conversion is for a single value, not for a table or an axis" % k)
+        if d.get("units") != here:
+            raise Refusal("%s: a display conversion from %s, the definition says %s" % (k, here, d.get("units")))
+        if k in RESCALED or k in OWNER_TOLERANCE:
+            raise Refusal("%s: a display conversion and another rule for one setting" % k)
+        if ref and (fix is None or "hpt_value" not in fix or fix.get("hpt_unit") != shown):
+            raise Refusal("%s: a display conversion into %s needs one value of HP Tuners in %s" % (k, shown, shown))
+        if ref and fix.get("identity") != "firmware":
+            raise Refusal("%s: a display conversion only for a setting identified by firmware code" % k)
+        if ref and k in ref.get("digests", {}):
+            raise Refusal("%s: no inheritance record for a setting with a display conversion" % k)
     for c in (ref or {}).get("coverage", []):
         known(c, {*COVERED, "state"}, "the coverage")
     for k, fix in (ref or {}).get("parameters", {}).items():
@@ -807,7 +862,7 @@ def run(flash, defs, ref):
             item["codes"] = [{"code": c, "description": about.get(c, ""), "mode": MODES[b & 3], "serviceEngineSoon": bool(b >> 2 & 1), "stored": b}
                              for c, b in zip(item["axes"]["x"]["values"], item["stored"][0][0])]
         item.update(identifiedBy=fix.get("support", ""), compared="", limitations=[], notVerified=[],
-                    comparison={"evidence": "none", "calibration": "", "confirmedAs": "", "parts": []})
+                    comparison={"evidence": "none", "calibration": "", "confirmedAs": "", "parts": []}, displayConversion="")
         for a in item["axes"].values():
             a["verification"] = NOT_COMPARED
         if ref:
@@ -820,6 +875,8 @@ def run(flash, defs, ref):
         else:
             item.update(dict.fromkeys(("hptId", "hptName", "correction", "limit", "history", "suppliedResult", "suppliedName",
                                        "firstName", "hpTunersAxisMark"), ""), hpTuners="not compared")
+        if d["id"] in DISPLAY_AFFINE and not item["displayConversion"] and item["comparison"]["evidence"] != "direct":   # also where not compared (R7)
+            item["displayConversion"] = "where compared: " + affine_words(item["scale"], DISPLAY_AFFINE[d["id"]])
         flat = [v for p in item["values"] for r in p for v in r]
         item["shown"] = number(flat[0]) if len(flat) == 1 else number(min(flat)) if min(flat) == max(flat) else \
             "%s to %s" % (number(min(flat)), number(max(flat)))
@@ -901,6 +958,12 @@ def check_written(stage, items):
     expected = {"calibrations.csv": len(items), "tables.csv": size, "axes.csv": sum(len(i["axes"]) for i in items),
                 "trouble-codes.csv": sum(len(i.get("codes", [])) for i in items), "coverage.csv": len(doc["coverage"])}
     page = (stage / "report.html").read_text(encoding="utf-8")
+    with open(stage / "calibrations.csv", newline="", encoding="utf-8-sig") as f:
+        listed = list(csv.DictReader(f))
+    affine = {i["id"] for i in items if i["id"] in DISPLAY_AFFINE}
+    if any("displayConversion" not in r for r in listed) or {r["id"] for r in listed if r["displayConversion"]} != affine or \
+            {c["id"] for c in doc["calibrations"] if c.get("displayConversion")} != affine:
+        raise Refusal("the display conversions written are not those of the settings in DISPLAY_AFFINE")
     if len(doc["calibrations"]) != len(items) or {k: n for k, n in expected.items() if n or k in FILES[:3]} != rows or not page.rstrip().endswith("</html>"):
         raise Refusal("the files written do not hold everything that was extracted")
 
@@ -934,7 +997,7 @@ def render(out, flash, items, defs, ref):
     items = private(items)
     cols = ["id", "name", "category", "shown", "unit", "size", "address", "dataAddress", "fileOffset", "storedType", "scaling", "firmware",
             "hpTuners", "evidence", "limitations", "notVerified", "identifiedBy", "hptId", "hptName", "compared", "correction", "limit", "definedIn", "firstName", "suppliedName", "suppliedResult", "history", "firmwareEvidence",
-            "firmwareLimits", "evidenceKind", "hpTunersAxisMark"]
+            "firmwareLimits", "evidenceKind", "hpTunersAxisMark", "displayConversion"]
     flat = lambda i: {**i, "evidence": " ".join(filter(None, [i["comparison"]["evidence"], i["comparison"]["calibration"]])),
                       **{k: "; ".join(i[k]) for k in ("limitations", "notVerified")}}
     write_csv(out / "calibrations.csv", cols, ([f[c] for c in cols] for f in map(flat, items)))
@@ -998,10 +1061,10 @@ def render(out, flash, items, defs, ref):
                  "The column \"Limitations\" names it. \"Not verified\" does the same for settings that are not confirmed. The firmware evidence for each item is in calibrations.csv.")
                 if ref else "Not compared with HP Tuners.",
         "hide": "Hide items that hold only zeros",
-        "tabs": {"calibrations": ["Calibrations", ["name", "shown", "unit", "size", "hpTuners", "limitations", "notVerified", "evidence", "hptId", "hptName", "identifiedBy",
+        "tabs": {"calibrations": ["Calibrations", ["name", "shown", "unit", "displayConversion", "size", "hpTuners", "limitations", "notVerified", "evidence", "hptId", "hptName", "identifiedBy",
                                                    "firmware", "address",
                                                    "storedType", "scaling", "limit"],
-                                  ["Calibration", "Value or range", "Unit", "Size", "HP Tuners result", "Limitations", "Not verified", "Evidence", "HP Tuners ID", "HP Tuners name",
+                                  ["Calibration", "Value or range", "Unit", "HP Tuners display", "Size", "HP Tuners result", "Limitations", "Not verified", "Evidence", "HP Tuners ID", "HP Tuners name",
                                    "Identified by", "Firmware confidence", "Address", "Stored as", "Scaling", "What is open"]],
                  "tables": ["Tables"],
                  "codes": ["Trouble codes", ["code", "description", "mode", "lamp"], ["Code", "HP Tuners description", "Error mode", "Service engine soon"]],
@@ -1051,8 +1114,8 @@ def main(argv=None):
     ap = Arguments(description="Extract GM E92 calibrations into readable files.")
     ap.add_argument("flash")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r6b.json"))
-    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r6c.json"), help="HP Tuners tables and corrections (optional)")
+    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r7.json"))
+    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r7.json"), help="HP Tuners tables and corrections (optional)")
     a = ap.parse_args(argv)
     try:
         flash = Flash(pathlib.Path(a.flash).read_bytes())
