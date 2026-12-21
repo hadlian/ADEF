@@ -328,6 +328,27 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   approval. Its implementation review is deferred, not cancelled. The
   exception holds for 0.9.0 only. It changes neither A.1 nor the
   two-reviewer practice for later releases.
+  **GM E92 extractor 0.9.1, engineering reliability closeout, is
+  AUTHORIZED** (2026-12-21, owner) from the accepted 0.9.0 `02d5b85`:
+  R-12 (non-finite axis values), N-1 (validation order), the wording of the
+  setting at 0x04B3D1, and maintenance of the mutation harness. Coverage,
+  extracted values, addresses and scaling stay; C3-01 stays open and 246
+  is not relocated. Not authorized: commit, merge, push, tag or flashing an
+  ECU. The work stops at the independent implementation acceptance gate;
+  Grok reviews the candidate.
+  **GM E92 extractor 0.9.1 is ACCEPTED** (2026-12-21, owner; REPORT.md §61),
+  after Grok's implementation review ACCEPT with no blocking finding. R-12,
+  N-1, the DoD companion wording correction and the mutation-harness
+  maintenance are closed. The owner authorized commit, merge and push to
+  GitHub `main`. No tag. C3-01 stays open: 246 is not relocated. The planned
+  E92 extractor refinement phase is complete at 0.9.1; remaining research
+  stays in ENGINEERING_BACKLOG.md.
+  **Release-specific exception** (2026-12-21, owner): 0.9.1 is accepted on
+  one independent implementation review instead of two, because
+  Antigravity remains temporarily deferred with owner approval. Its
+  implementation review is deferred, not cancelled. The exception holds
+  for 0.9.1 only. It changes neither A.1 nor the two-reviewer practice
+  for later releases.
   C4, Round 7, resuming E92-COMP-01 and a tag each need separate owner
   authorization.
 

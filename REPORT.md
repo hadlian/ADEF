@@ -69,6 +69,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 58. GM E92 work group C1 acceptance record — extraction tool 0.7.0 accepted; work groups C2 to C4 open (2026-12-19)
 - 59. GM E92 work group C2 acceptance record — extraction tool 0.8.1 accepted; work groups C3 and C4 open (2026-12-21)
 - 60. GM E92 work group C3 acceptance record — extraction tool 0.9.0 accepted; C3-01 and work group C4 open (2026-12-21)
+- 61. GM E92 reliability closeout acceptance record — extraction tool 0.9.1 accepted; planned extractor refinement complete (2026-12-21)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -10846,4 +10847,119 @@ still open from C2; the deferred segment names and R-12; and work group
 C4 (C4-01, C4-02). E92-COMP-01 stays suspended and Round 7 is not started.
 
 Section 59 and earlier sections are unchanged apart from the added index
+line.
+
+## 61. GM E92 reliability closeout acceptance record — extraction tool 0.9.1 accepted; planned extractor refinement complete (2026-12-21)
+
+The owner accepted `tools/gm_e92_extract.py` 0.9.1 on 2026-12-21. This is
+the engineering reliability closeout of the accepted 0.9.0. Baseline:
+0.9.0, `02d5b85a68f3e1e143eed6b792042d03b6bd726e`. GM E92 extraction stays
+active. The planned E92 extractor refinement phase is complete at 0.9.1;
+remaining research stays in ENGINEERING_BACKLOG.md. C3-01 stays open.
+Work group C4 is not started.
+
+### 61.1 What 0.9.1 changes from 0.9.0
+
+0.9.1 implements the authorized reliability closeout:
+
+- **R-12.** `finite_item()` refuses NaN and infinity among the sites of
+  the x, y and z axes, whatever the comparison would find. Labels and
+  data HP Tuners does not show are treated as before. `extract()` and
+  `axis()` already refused non-finite flash reads in 0.9.0; the defect
+  was in the direct comparison callers.
+- **N-1.** Values and sites are looked at before the size in `compare()`,
+  before every branch of `settle()`, and in `against_hpt()` before it
+  returns for a setting without HP Tuners data.
+- **DoD companion wording.** `0x04B3D1` is named "DoD Diagnostic Enable"
+  (was "DoD Enable, Second Copy"). Address, type, scale, values and the
+  internal ID stay. Firmware evidence: only `FUN_001b1c14` and
+  `FUN_001b1d50` read that byte. C3-01 stays open: 246 stays at
+  `0x066668`.
+- **Mutation harness.** Version and default-file mutations take their
+  anchors from the tool. A mutation that is not tried, or one that
+  survives and is not listed as equivalent, fails the run. A direct
+  `axis()` test catches the older `label nan` mutation.
+- **Data files.** `definitions-r9b.json` (`e679d325…`) is new and
+  private. `definitions-r9.json`, `hpt-reference-r9.json` and all earlier
+  files are kept.
+
+The 1,074 extracted settings keep stored values, addresses, types, sizes,
+scales, offsets and coverage. The authorized differences are the tool
+version, the name and evidence of `0x04B3D1`, and the comparison guards.
+
+### 61.2 Accepted results
+
+| Item | Result |
+|---|---|
+| Settings extracted per file | 1,074 |
+| Extracted HP Tuners IDs | 1,050 |
+| HP Tuners IDs (1,143) | 610 confirmed, 425 identified by firmware code, 15 agree but unproven, 90 missing, 3 operating system patches |
+| GM E92 tests | 183 passed, 0 failed |
+| Other suites | core 52/52, AiM adapter 56/56, AiM validation 16/16, MaxxECU 34/34, time series 148/148, protected information 47/47, MoTeC M1 phase E2 gate MET |
+| Code mutations | 331: 330 noticed, 1 equivalent |
+| Data mutations | 47: 47 noticed |
+
+Confirmed is 247 confirmed, 216 same-data and 147 with limitations. The
+surviving code mutation adds an extra ordinary unit note after
+`DISPLAY_CONVERSION`. `note()` keeps one line per part, so the extra note
+is not appended. The mutation is equivalent.
+
+### 61.3 Implementation review
+
+- **Grok: ACCEPT.** No blocking finding. All ten verification requirements
+  completed. Findings F-1 to F-10 are confirmations. Non-blocking
+  observations: N-1, a size mismatch can report only the size and not
+  name an HP Tuners textual `nan` site; the result is a difference, not
+  agreement. N-2, README still described 0.9.0 at the review and is
+  updated at this closeout. N-3, the ordinary HP Tuners textual `nan`
+  path refuses the whole run from `keep_shown_sites()`; that is retained
+  0.9.0 behaviour and cannot confirm. Package
+  `GM-E92-v091-Final-Acceptance-Grok`, 42 files (list `36e44bb1…`). ZIP
+  SHA-256 `b85806a8…`. Local copy
+  `local/gm-e92/reviews-v091/` (every listed file matches). Drive copy
+  matches, apart from two Windows `desktop.ini` files added by the Drive
+  client.
+- **Antigravity: deferred.** It did not review the implementation of
+  0.9.1, because that review remains temporarily deferred with owner
+  approval.
+
+Grok checked tool `a4ac3510…` and tests `aec69c79…`; the committed files
+are those files. The four documents changed after the review only to
+record the acceptance, the findings, the open items and the release
+exception.
+
+### 61.4 Retained limitations
+
+A site that HP Tuners shows as the text `nan` is refused on the ordinary
+path, reported as not compared where some rows of its table are used,
+and reported as a difference where the axis here holds labels. A size
+mismatch can report only the size. None of these paths counts as
+agreement or confirmation. Earlier retained limitations of the tool and
+of 0.9.0 still stand, except R-12, N-1, the DoD companion wording and
+the mutation-harness maintenance, which this release closes.
+
+### 61.5 Owner exception for this release
+
+GM E92 implementations have been accepted on two independent reviews. For
+0.9.1 the owner accepted one, Grok's, because Antigravity remains
+temporarily deferred with owner approval. The exception holds for this
+release only and changes no standing rule (GOVERNANCE.md A.1 and the
+0.9.1 entry).
+
+### 61.6 What is committed
+
+The tool, its tests and four documents (README.md, REPORT.md,
+ENGINEERING_BACKLOG.md, GOVERNANCE.md). Nothing from `local/gm-e92/`: the
+data files, flash files, `.hpt` files, the Ghidra project and the review
+packages stay out of the repository. No tag.
+
+### 61.7 Open work
+
+Listed in ENGINEERING_BACKLOG.md under GM E92: C3-01 and ID 246; the
+deferred Antigravity reviews of 0.8.1, the C3 research, 0.9.0 and 0.9.1;
+the items still open from C2; the deferred segment names; and work group
+C4 (C4-01, C4-02). The planned extractor refinement phase is complete.
+E92-COMP-01 stays suspended and Round 7 is not started.
+
+Section 60 and earlier sections are unchanged apart from the added index
 line.

@@ -1429,14 +1429,14 @@ N2480, N2481 = "hpt_2480_dod_vss_hysteresis", "hpt_2481_dod_minimum_vss"
 COMPANION = "fw_dod_enable_companion_seg5"
 GROUP_C3 = {              # setting -> what group C3 changes in it, against the outputs of 0.8.1 (GM-E92-Group-C3-Research 05)
     **{k: {"scaling", "firmwareEvidence", "correction", "limit", "suppliedResult", "unit", "compared", "comparison", "limitations"} for k in DRIVER_DEMAND},   # RF-1
-    "hpt_246_dod_enable": {"limit"}, COMPANION: {"firmwareEvidence", "limit"},                                                  # C3-01, texts only
+    "hpt_246_dod_enable": {"limit"}, COMPANION: {"name", "firmwareEvidence", "limit"},                                          # C3-01, texts only; the name: 0.9.1
     N2480: "(new)", N2481: "(new)"}                                                                                            # C3-02
 
 
 class Private:
     def __init__(self, defs=None, ref=None):
         read = lambda name: json.loads((LOCAL / name).read_text(encoding="utf-8"))
-        self.defs, self.ref = defs or read("definitions-r9.json"), ref or read("hpt-reference-r9.json")       # group C3 (0.9.0)
+        self.defs, self.ref = defs or read("definitions-r9b.json"), ref or read("hpt-reference-r9.json")       # 0.9.1; the reference is that of group C3 (0.9.0)
         self.flashes = [g.Flash(pathlib.Path(p).read_bytes()) for p in sorted(glob.glob(str(LOCAL / "source" / "bin" / "*.bin")))]
         self.defined = {d["id"]: d for d in self.defs["parameters"] + self.ref["extra"]}
         self.items = {f.sha: {i["id"]: i for i in g.run(f, self.defs, self.ref)} for f in self.flashes}
@@ -2157,14 +2157,14 @@ def outputs_carry_kind_and_mark():
 
 
 def the_rejections_and_the_copies_of_246_stay(p):
-    """Register rows B-NC (AG-R6-09, R6-GR-10, AG-R6-12, R6-GR-07): no change. The 10 Round 5 rejections left (2480 is found elsewhere, group C3) have no setting; 246 at 0x066668 and its copy at
-    0x04B3D1 both stay in every output, and their stored bytes are equal in all ten files, so a difference between them would be reported here."""
+    """Register rows B-NC (AG-R6-09, R6-GR-10, AG-R6-12, R6-GR-07): no change. The 10 Round 5 rejections left (2480 is found elsewhere, group C3) have no setting; 246 at 0x066668 and the diagnostic
+    enable at 0x04B3D1 both stay in every output, and their stored bytes are equal in all ten files, so a difference between them would be reported here."""
     rows = [c for c in p.ref["coverage"] if c["state"] == "the code contradicts the Round 5 place"]
     assert len(rows) == 10 and not any(c["extractedAs"] for c in rows) and {c["id"] for c in rows} == set(REJECTED)
     for sha, items in p.items.items():
         a, b = items["hpt_246_dod_enable"], items["fw_dod_enable_companion_seg5"]
         assert (a["address"], b["address"], a["hptId"]) == ("0x066668", "0x04B3D1", "246"), sha[:8]
-        assert a["stored"] == b["stored"], "246 and its copy at 0x04B3D1 differ in a file"
+        assert a["stored"] == b["stored"], "246 and the byte at 0x04B3D1 differ in a file"
 
 
 # --- corrective work (0.6.1): AG-GB-01 / R-GB-03 and R-GB-02 of the reviews of 0.6.0 ---
@@ -2435,7 +2435,7 @@ def display_conversion_is_written():
     all_hold(("written", code in (0, None)), ("last column", rows[0][-1] == "displayConversion"), ("csv", by[AF][-1] == R4 and by["t2"][-1] == ""),
              ("json", {c["id"]: c["displayConversion"] for c in doc["calibrations"]} == {AF: R4, "t2": ""}),
              ("report column", "HP Tuners display" in page), ("report text", R4 in page or json.dumps(R4)[1:-1] in page),
-             ("read back", checked), ("a lost field is noticed", lost), ("version", doc["snapshot"]["toolVersion"] == "0.9.0"),
+             ("read back", checked), ("a lost field is noticed", lost), ("version", doc["snapshot"]["toolVersion"] == "0.9.1"),
              ("report: the column after Unit, under its heading", tab[0].index("displayConversion") == tab[0].index("unit") + 1 and len(tab[0]) == len(tab[1])
               and tab[1][tab[0].index("displayConversion")] == "HP Tuners display"),
              ("report: the field for 2437 alone", {c["id"]: c["displayConversion"] for c in shown_data["calibrations"]} == {AF: R4, "t2": ""}))
@@ -2684,7 +2684,7 @@ def c2_table(v, k="t"):
 
 
 def c2_nonfinite_scalar():
-    """S-1 to S-5 and S-11 (T-9, T-10): a non-finite extracted value is refused in settle()'s scalar branch, naming the setting; finite ones as 0.7.0."""
+    """S-1 to S-5 and S-11 (T-9, T-10): a non-finite extracted value is refused in settle(), naming the setting; finite ones as 0.7.0."""
     inf = float("inf")
     all_hold(("S-1 agrees", c2_scalar(1.5)["result"] == g.CONFIRMED), ("S-2 differs", c2_scalar(-1.5)["result"] == g.DIFFERS),
              *(("S-%d %s refused" % (n, v), refused_for("t: %s is not a finite number" % v, lambda v=v: c2_scalar(v)))
@@ -3122,7 +3122,7 @@ def c3_written_outputs(p):
         doc = json.loads(files["extraction.json"])
         page = json.loads(re.search(r'<script type="application/json" id="d">(.*?)</script>', files["report.html"], re.S).group(1))
         j, h, c = ({i["id"]: i for i in x} for x in (doc["calibrations"], page["calibrations"], rows["calibrations.csv"]))
-        assert doc["snapshot"]["toolVersion"] == "0.9.0" and j.keys() == h.keys() == c.keys() and len(j) == 1074
+        assert doc["snapshot"]["toolVersion"] == "0.9.1" and j.keys() == h.keys() == c.keys() and len(j) == 1074
         cover = {r["id"]: r for r in rows["coverage.csv"]}
         for k in GROUP_C3:
             for f in ("name", "address", "unit", "storedType", "scaling", "firmwareEvidence", "limit", "correction", "identifiedBy", "hpTuners", "hptId", "hptName", "compared", "suppliedResult"):
@@ -3148,16 +3148,187 @@ def c3_register(p):
 C3_PRIVATE = [c3_units_follow_the_flag, c3_tables_keep_their_data, c3_metadata_agree, c3_records_are_fresh, c3_246_stays_open, c3_2480_2481, c3_2480_2481_exchanged,
               c3_counts, baseline_081_is_kept, c3_segments_keep_their_names, c3_written_outputs, c3_register]
 
+# --- reliability closeout (0.9.1): R-12, N-1 and the name of 0x04B3D1 -----------------------------------------------------------------------------------
+
+NOT_NUMBERS = [float("nan"), float("inf"), float("-inf")]
+X3, Y2, CELLS = [10.0, 20.0, 30.0], [1.0, 2.0], [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+
+
+def v091_axis(values, unit="rpm", **more):
+    return {"name": "A", "unit": unit, "source": "firmware", "basis": g.READ, "address": "0x060100", "scale": 1.0, "offset": 0.0, "values": list(values), **more}
+
+
+def v091_item(layers=None, **more):
+    """A made-up setting as extract() gives it, but with numbers extract() would refuse: the comparison has to refuse them by itself."""
+    return {"id": "t", "name": "T", "values": layers or [CELLS], "stored": [], "size": "2 x 3", "unit": "", "scale": 1.0, "offset": 0.0, "address": "0x060000",
+            "storedType": "float32", "scaling": "", "axes": {"x": v091_axis(X3), "y": v091_axis(Y2)}, "comparison": {}, **more}
+
+
+def v091_table(rows=CELLS, x=X3, y=Y2, xu="rpm", yu="rpm"):
+    return shown([list(r) for r in rows], x, y, xu=xu, yu=yu)
+
+
+def v091_outer(item, seen=None, **fix):
+    g.against_hpt(item, None, {"hpt": "1", **fix}, {"tables": {"1": {"name": "T"}}, "files": {}, "digests": {}}, seen or {"tables": {}, "values": {}, "calibration": ""}, "1")
+    return item
+
+
+def v091_refused(what, call):
+    """Refused, and the message says where the number is and which one it is, not what else was found."""
+    return [("%s, %s" % (what, v), refused_for("%s: %s is not a finite number" % (what.split(":")[0], v), lambda v=v: call(v))) for v in NOT_NUMBERS]
+
+
+TURNED = [[1, 2], [3, 4], [5, 6]]
+
+
+def r12_axis_sites_are_finite():
+    """R-12: compare() refuses NaN and infinity on the x, y and z axis, first and last site, whatever else it would find: agreement, another number or
+    count of sites, sites or a unit HP Tuners does not show, a tolerance, or the approved exception for a z axis, which passed them without a word."""
+    two, cases = [CELLS, CELLS], []
+    for n in (0, -1):
+        def one(role, values, v, n=n):
+            values = list(values); values[n] = v
+            axes = {"x": v091_axis(X3), "y": v091_axis(Y2), **({"z": v091_axis([0, 1])} if role == "z" else {})}
+            return v091_item(two if role == "z" else None, axes={**axes, role: v091_axis(values)})
+        for role, good in (("x", X3), ("y", Y2), ("z", [0, 1])):
+            where = "t, %s axis" % role
+            cases += v091_refused(where + ": HP Tuners shows numbers", lambda v: g.compare(one(role, good, v), v091_table()))
+            cases += v091_refused(where + ": blank in HP Tuners", lambda v: g.compare(one(role, good, v), v091_table(x=[""] * 3, y=[""] * 2)))
+            cases += v091_refused(where + ": not there in HP Tuners", lambda v: g.compare(one(role, good, v), v091_table(x=[], y=[], xu="", yu="")))
+            cases += v091_refused(where + ": other counts of sites", lambda v: g.compare(one(role, good, v), v091_table(x=X3[:2], y=[1])))
+            cases += v091_refused(where + ": other units", lambda v: g.compare(one(role, good, v), v091_table(xu="kPa", yu="kPa")))
+            cases += v091_refused(where + ": the widest tolerance", lambda v: g.compare(one(role, good, v), v091_table(), 0, {r: {"tolerance": 1e308, "unit": "rpm"} for r in "xy"}))
+            cases += v091_refused(where + ": the values differ too", lambda v: g.compare(one(role, good, v), v091_table([[9, 9, 9]] * 2)))
+        cases += v091_refused("airflow_vve_coeff0_primary, z axis: approved exception", lambda v: g.compare(dict(one("z", [0, 1], v), id="airflow_vve_coeff0_primary"), v091_table()))
+    all_hold(*cases)
+
+
+def r12_axes_compare_never_sees():
+    """R-12: settle() refuses them where compare() is not called or is given other axes: a single value with an axis, trouble codes, and an axis for which
+    HP Tuners shows another one, which was "confirmed with limitations" with a NaN among its own sites."""
+    codes = [{"code": "P0005", "serviceEngineSoon": True, "mode": "m"}]
+    other = {"display": {"axes": {"x": v091_axis(X3, source="HP Tuners")}}}
+    replaced = lambda v: v091_item(axes={"x": v091_axis([10.0, v, 30.0], hpTunersAxis="B"), "y": v091_axis(Y2)})
+    all_hold(*v091_refused("t, x axis: single value", lambda v: g.settle(v091_item([[[1.5]]], size="1", axes={"x": v091_axis([v])}), {"hpt_value": 1.5, "tolerance": 0.05}, 1.5)),
+             *v091_refused("t, x axis: trouble codes", lambda v: g.settle(v091_item([[[5]]], codes=codes, axes={"x": v091_axis([v])}), {}, {"P0005": [True, "m"]})),
+             *v091_refused("t, x axis: another axis shown", lambda v: g.settle(replaced(v), other, [v091_table()])),
+             ("another axis shown, good sites", g.settle(replaced(20.0), other, [v091_table()])["result"] == LIMITED))
+
+
+def n1_size_hides_no_value():
+    """N-1: the values are looked at before the size: a table of another shape, more layers than tables, a size of HP Tuners that does not hold the values and
+    a table compared as one value all hid NaN and infinity in compare() or settle(). For good numbers each still says what it said."""
+    bad = lambda v: [[1.0, 2.0, 3.0], [4.0, 5.0, v]]
+    wrong = {"display": {"size": [4, 2], "axes": {}}}
+    one = {"hpt_value": 1.5, "tolerance": 0.05}
+    pair = lambda v: v091_item([[[1.5, v]]], size="2", axes={})
+    all_hold(*v091_refused("t: turned table", lambda v: g.compare(v091_item([bad(v)]), v091_table(TURNED))),
+             *v091_refused("t: a row short", lambda v: g.compare(v091_item([bad(v)]), v091_table(CELLS[:1]))),
+             *v091_refused("t: same size", lambda v: g.compare(v091_item([bad(v)]), v091_table())),
+             *v091_refused("t: cell HP Tuners does not show", lambda v: g.compare(v091_item([bad(v)]), v091_table([[1, 2, 3], [4, 5, None]]))),
+             *v091_refused("t, x axis: turned table", lambda v: g.compare(v091_item(axes={"x": v091_axis([v, 20, 30])}), v091_table(TURNED))),
+             *v091_refused("t: layer without a table", lambda v: g.settle(v091_item([CELLS, bad(v)]), {}, [v091_table()])),
+             *v091_refused("t: layer without a table of this size", lambda v: g.settle(v091_item([CELLS, bad(v)]), {}, [v091_table(TURNED)])),
+             *v091_refused("t: size shown does not hold the values", lambda v: g.settle(v091_item([bad(v)]), wrong, [v091_table()])),
+             *v091_refused("t: second of two values", lambda v: g.settle(pair(v), one, 1.5)),
+             ("turned table, good numbers", g.compare(v091_item(), v091_table(TURNED)) == ["size 2 x 3, HP Tuners 3 x 2"]),
+             ("size shown, good numbers", refused_for("t: HP Tuners size 4 x 2 does not hold the 6 values", lambda: g.settle(v091_item(), wrong, [v091_table()]))),
+             ("one value of two, good numbers", g.settle(pair(2.0), one, 1.5)["text"] == "HP Tuners shows 1.5; not compared: one value for a table or an axis"))
+
+
+def n1_nothing_to_compare_with_hides_no_number():
+    """R-12, N-1: against_hpt() returns early for a setting HP Tuners does not have, one without data in this file and one that is not proven. A number that
+    is none is refused there too, on the axes as among the values."""
+    cell, site = lambda v: v091_item([[[1.0, v, 3.0], CELLS[1]]]), lambda v: v091_item(axes={"x": v091_axis(X3), "y": v091_axis([v, 2.0])})
+    cases = []
+    for name, fix, good in (("no ID", {"hpt": None}, g.ABSENT), ("no data", {}, g.NOT_COMPARED), ("not proven", {"identity": "weak"}, g.UNPROVEN), ("by code", {"identity": "firmware"}, g.BY_CODE_UNREAD)):
+        cases += v091_refused("t: " + name, lambda v: v091_outer(cell(v), **fix)) + v091_refused("t, y axis: " + name, lambda v: v091_outer(site(v), **fix))
+        cases += [(name + ", good numbers", v091_outer(v091_item(), **fix)["hpTuners"] == good)]
+    all_hold(*cases)
+
+
+def r12_labels_and_missing_data_stay():
+    """R-12: labels are no numbers and pass as before, "nan" as a text is refused as in axis(), and what HP Tuners does not show is still a gap, not a refusal."""
+    labels = lambda *v: v091_item(axes={"x": v091_axis(X3), "y": v091_axis(v, "")})
+    seen = lambda *v: v091_table(y=v, yu="")
+    gap = lambda **k: g.compare(v091_item(), v091_table(**k))
+    whole = ["Park", "1", "P0005", "", "-", "nano", "infinite", "N/A", "1.5 bar", "NaN%"]
+    all_hold(*(("label %r" % v, g.compare(labels("first", v), seen("first", v)) == []) for v in whole),
+             ("another label", g.compare(labels("P", "R"), seen("P", "N")) == ["y axis differs"]),
+             ("a label HP Tuners does not name", g.compare(labels("P", "R"), seen("P", "??")) == [g.GAPPED + "y axis, a site named here and not by HP Tuners"]),
+             *(("the text %s" % v, refused_for("t, y axis: %s is not a finite number" % float(v), lambda v=v: g.compare(labels("P", v), seen("P", v)))) for v in ("nan", "NaN", "inf", "-Infinity", "1e999")),
+             *(("the text %s, axis() by itself" % v, refuses(lambda v=v: g.axis(flash(), sites("P", v)))) for v in ("nan", "inf", "1e999")),      # without a reference there is no other guard
+             ("a label, axis() by itself", g.axis(flash(), sites("P", "nano"))["values"] == ["P", "nano"]),
+             ("agrees", gap() == []), ("a site differs", gap(x=[10, 20, 31]) == ["x axis differs"]),
+             ("blank sites", gap(x=[""] * 3) == [g.GAPPED + "x axis, not shown by HP Tuners"]),
+             ("no unit", gap(xu="") == [g.GAPPED + "x axis, no conversion from no unit to rpm"]),
+             ("empty cell", gap(rows=[[1, None, 3], [4, 5, 6]]) == [g.GAPPED + "1 of 6 values HP Tuners does not show"]),
+             ("within the tolerance", g.compare(v091_item(), v091_table(x=[10, 20, 31]), 0, {"x": {"tolerance": 1, "unit": "rpm"}}) == []))
+
+
+V091_SYNTHETIC = [r12_axis_sites_are_finite, r12_axes_compare_never_sees, n1_size_hides_no_value, n1_nothing_to_compare_with_hides_no_number, r12_labels_and_missing_data_stay]
+SYNTHETIC += V091_SYNTHETIC
+
+BASELINE_090 = LOCAL / "extracted-r9"                                                   # what the accepted 0.9.0 (commit 02d5b85) wrote for the ten files
+DIAGNOSTIC = "DoD Diagnostic Enable"
+
+
+def v091_baseline_090_is_kept(p):
+    """Every field of every setting of the accepted 0.9.0 in all ten files, in its order: only the name and the evidence of the byte at 0x04B3D1 change."""
+    for sha, before in saved(BASELINE_090, "0.9.0", 1074).items():
+        now = p.items[sha]
+        assert [i["id"] for i in before] == list(now)
+        got = {i["id"]: changed(i, now[i["id"]]) for i in before}
+        assert {k: set(v) for k, v in got.items() if v} == {COMPANION: {"name", "firmwareEvidence"}}, sha[:8]
+
+
+def v091_diagnostic_enable(p):
+    """The byte at 0x04B3D1 is named by what the code does with it. Address, type, scale and values stay, it has no HP Tuners ID, nothing calls it a copy of
+    246, and C3-01 stays open: 246 is at 0x066668, and which byte HP Tuners reads is not known."""
+    d, fix = p.defined[COMPANION], p.ref["parameters"][COMPANION]
+    assert (d["name"], d["cpu_address"], d["data_cpu_address"], d["data_type"], d["scale"], d["offset"], d["units"], d["scaling_formula"], d["dimensions"], d["axes"]) == \
+        (DIAGNOSTIC, "0x04B3D1", "0x04B3D1", "uint8", 1, 0, "", "raw", [], {})
+    assert [x["id"] for x in p.defined.values() if x["name"] == DIAGNOSTIC] == [COMPANION] and fix["hpt"] is None and p.defined["hpt_246_dod_enable"]["cpu_address"] == "0x066668"
+    assert all(w in d["evidence"] for w in ("0x1B1C20 (FUN_001b1c14)", "0x1B1D54 (FUN_001b1d50)", "allow or block a DoD diagnostic", "equal values do not show that it is a copy of 246"))
+    for x in [*p.defined.values(), *p.ref["parameters"].values(), *p.ref["coverage"]]:
+        text = json.dumps(x, ensure_ascii=False).replace("equal values do not show that it is a copy of 246", "")
+        assert not re.search(r"[Ss]econd [Cc]opy|(copy|duplicate) of (246|DoD Enable)", text), text[:80]
+    assert "C3-01 stays open" in fix["limit"] and "C3-01 stays open" in p.ref["parameters"]["hpt_246_dod_enable"]["limit"]
+
+
+def v091_written_outputs(p):
+    """In the files as written, read by default: JSON, calibrations.csv, tables.csv and the report give 0x04B3D1 the same new name; the old one is in none."""
+    source = next(s for s in glob.glob(str(LOCAL / "source" / "bin" / "*.bin")) if g.Flash(pathlib.Path(s).read_bytes()).sha.startswith("db1cc236"))
+    with tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()):
+        assert g.main([source, "--out", str(pathlib.Path(out) / "o")]) == 0
+        files = {n: (pathlib.Path(out) / "o" / n).read_text(encoding="utf-8-sig") for n in g.FILES}
+    doc, page = json.loads(files["extraction.json"]), json.loads(re.search(r'<script type="application/json" id="d">(.*?)</script>', files["report.html"], re.S).group(1))
+    rows = [next(i for i in x if i["id"] == COMPANION) for x in (doc["calibrations"], page["calibrations"], *(csv.DictReader(io.StringIO(files[n])) for n in ("calibrations.csv", "tables.csv")))]
+    assert [r["name"] for r in rows] == [DIAGNOSTIC] * 4 and (rows[0]["values"], rows[3]["value"]) == ([[[0]]], "0") and doc["snapshot"]["toolVersion"] == "0.9.1"
+    assert len({r["firmwareEvidence"] for r in rows[:3]}) == 1 and not [n for n, t in files.items() if "Second Copy" in t]
+
+
+def v091_register(p):
+    """The backlog says that R-12, N-1 and the name are done in 0.9.1, that C3-01 stays open, and where the work stops."""
+    text = re.sub(r"\s+", " ", (ROOT / "ENGINEERING_BACKLOG.md").read_text(encoding="utf-8"))
+    part = text[text.index("**Reliability closeout (0.9.1"):]
+    part = part[:part.index("**Round 6 work group C4")]
+    assert all(w in part for w in ("R-12", "N-1", DIAGNOSTIC, "C3-01 stays open", "246 stays at 0x066668", "Mutation harness", "acceptance gate"))
+
+
+V091_PRIVATE = [v091_baseline_090_is_kept, v091_diagnostic_enable, v091_written_outputs, v091_register]
+
+
 PRIVATE = [all_files_extract, captures_agree, uncaptured_files_claim_no_proof, confidence_identity_and_result_stay_apart,
            trouble_codes_agree,            coverage_is_complete, coverage_states_are_the_results, confirmations_are_counted_apart,
            every_setting_has_the_class_the_policy_gives, the_groups_behind_the_limits, inherited_text_keeps_tolerances_and_limits, inferred_axes_are_marked, axes_of_the_firmware, firmware_scales_are_kept, values_are_plausible,
-           baseline_040_is_kept,            baseline_050_is_kept, baseline_051_is_kept, baseline_052_is_kept, the_untraced_axes_are_the_eight, baseline_053_is_kept, *GROUP_B_PRIVATE, *C1_PRIVATE, *C2_PRIVATE, *F1_PRIVATE, *C3_PRIVATE]
+           baseline_040_is_kept,            baseline_050_is_kept, baseline_051_is_kept, baseline_052_is_kept, the_untraced_axes_are_the_eight, baseline_053_is_kept, *GROUP_B_PRIVATE, *C1_PRIVATE, *C2_PRIVATE, *F1_PRIVATE, *C3_PRIVATE, *V091_PRIVATE]
 
 
 def main():
     failed = 0
     jobs = [(t, ()) for t in SYNTHETIC]
-    if (LOCAL / "definitions-r9.json").is_file():
+    if (LOCAL / "definitions-r9b.json").is_file():
         try:
             p = Private()
             jobs += [(t, (p,)) for t in PRIVATE]

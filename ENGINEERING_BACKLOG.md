@@ -403,7 +403,10 @@ ECU engineering is the priority following AiM XRK closeout.
   Work group C1 is **accepted** (2026-12-19, owner, after ACCEPT from Grok and
   Antigravity; REPORT.md §58). Work group C2 is **accepted** (2026-12-21, owner,
   on Grok's review alone; REPORT.md §59). Work group C3 is **accepted**
-  (2026-12-21, owner, on Grok's review alone; REPORT.md §60). C4 is not started.
+  (2026-12-21, owner, on Grok's review alone; REPORT.md §60). Reliability
+  closeout 0.9.1 is **accepted** (2026-12-21, owner, on Grok's review alone;
+  REPORT.md §61). The planned E92 extractor refinement phase is complete at
+  0.9.1; remaining research stays in this backlog. C4 is not started.
   `tools/gm_e92_extract.py` 0.7.0 writes 1,071 calibrations (the counts in the
   bullets below up to "Retained limits of the tool" are those of 0.5.x; for
   0.6.1 and 0.7.0 see the work group B and C1 bullets). 0.5.4 wrote 1,065 calibrations
@@ -562,7 +565,7 @@ ECU engineering is the priority following AiM XRK closeout.
     - **Defensive programming:** `settle()` called directly did not refuse a
       non-finite extracted value (Grok N-4). Done in 0.8.0 (work group C2):
       one guard in the scalar branch and one in `compare()`, each with its
-      own mutation test. Axis values are not guarded (R-12, open).
+      own mutation test. Axis values are guarded since 0.9.1 (R-12, below).
   - **Round 6 work group C2: accepted** (2026-12-21, owner; extractor 0.8.1;
     REPORT.md §59). Research `GM-E92-Group-C2-Consolidated-Research`,
     accepted by Grok and Antigravity; owner decisions D-1 to D-7. The
@@ -592,8 +595,10 @@ ECU engineering is the priority following AiM XRK closeout.
       - **R-11:** the actuator behind r14+0x35F8; until it is known, 8056
         stays not proven.
       - **R-12:** non-finite axis values are not guarded in `compare()`.
+        Done in 0.9.1 (below).
       - **N-1 (Grok, 0.8.0):** when HP Tuners' table has another shape,
         `compare()` reports the size before it looks for a non-finite value.
+        Done in 0.9.1 (below).
       - **2241** stays not located (0x0A3720 is a latch threshold, not a
         deadband).
       - **Coolant curves of D-B2** (C2-06 below): places and consumers are
@@ -603,7 +608,7 @@ ECU engineering is the priority following AiM XRK closeout.
         state is inferred.
       - **Mutation harness:** the version and default-file mutations name a
         version, so they must be re-anchored before the 285 earlier code
-        mutations are run on 0.8.1 or later.
+        mutations are run on 0.8.1 or later. Done in 0.9.1 (below).
   - **Work group C3 (0.9.0, accepted 2026-12-21, owner, on Grok's review
     alone; REPORT.md §60):** research package `GM-E92-Group-C3-Research`,
     accepted by the owner and by Grok. The work stopped at the independent
@@ -641,8 +646,53 @@ ECU engineering is the priority following AiM XRK closeout.
       - **Antigravity's reviews** of the C3 research and of 0.9.0 are
         deferred. Any finding they bring is handled as new work.
       - **C3-01** and ID 246, as above.
-      - **"DoD Enable, Second Copy"** wording correction, as above.
-      - Segment names and R-12, deferred.
+      - **"DoD Enable, Second Copy"** wording correction, as above. Done in
+        0.9.1 (below).
+      - Segment names, deferred. R-12: done in 0.9.1 (below).
+  - **Reliability closeout (0.9.1, accepted 2026-12-21, owner, on Grok's
+    review alone; REPORT.md §61):** the work stopped at the independent
+    implementation acceptance gate. Implementation review
+    `GM-E92-v091-Final-Acceptance-Grok`, ACCEPT, no blocking finding;
+    manifest `36e44bb1…`, 42 of 42 files.
+    - **R-12, done:** `finite_item()` refuses NaN and infinity among the
+      sites of the x, y and z axes, whatever the comparison would find.
+      Labels and data HP Tuners does not show are treated as before. In
+      0.9.0 such a site passed without a word on a z axis with an approved
+      exception, and was confirmed with limitations on an axis for which HP
+      Tuners shows another one. No flash file could cause this: `extract()`
+      refuses such numbers where they are read.
+    - **N-1, done:** values and sites are looked at before the size in
+      `compare()`, before every branch of `settle()`, and in
+      `against_hpt()` before it returns for a setting without HP Tuners
+      data.
+    - **0x04B3D1** is named "DoD Diagnostic Enable" (was "DoD Enable,
+      Second Copy"). Address, type, scale, values and the setting's internal
+      ID stay. C3-01 stays open: 246 stays at 0x066668.
+    - **Mutation harness, done:** version and default-file mutations take
+      their anchors from the tool; a mutation that is not tried, or one that
+      survives and is not listed as equivalent, fails the run. 331 code
+      mutations: 330 noticed, 1 equivalent. 47 data mutations: 47 noticed.
+    - Counts: 610 confirmed, 425 identified by firmware code, 15 not proven,
+      90 missing, 3 patches; 1,050 IDs extracted by 1,074 definitions.
+      Extracted values, addresses and scaling are those of 0.9.0.
+    - The planned E92 extractor refinement phase is complete at 0.9.1.
+      Remaining research stays in this backlog.
+    - Grok's implementation findings F-1 to F-10 are confirmations, not
+      defects. Non-blocking observations: N-1, a size mismatch can report
+      only the size and not name an HP Tuners textual `nan` site; the result
+      is a difference, not agreement. N-2, README described 0.9.0 at the
+      review and is updated at this closeout. N-3, the ordinary HP Tuners
+      textual `nan` path refuses the whole run from `keep_shown_sites()`.
+      That is retained 0.9.0 behaviour and cannot confirm.
+    - **Observed, not changed:** a site that HP Tuners shows as the text
+      "nan" is refused, but only reported as not compared where some rows of
+      its table are used, and as a difference where the axis here holds
+      labels. It never counts as agreement.
+    - **Open from 0.9.1** (none started; each needs owner authorization):
+      - **Antigravity's implementation review** of 0.9.1 is deferred. Any
+        finding it brings is handled as new work.
+      - **C3-01** and ID 246, as above.
+      - Segment names, deferred. Remaining C2 and C4 research, as listed.
   - **Round 6 work group C4 (not started; needs owner authorization), with
     the rest of the consolidated research register**
     (`GM-E92-Group-C-Consolidated-Research`, 08):

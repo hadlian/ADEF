@@ -44,7 +44,7 @@ import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "local" / "gm-e92"
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out the 16 empty bytes at 0x00FFF0
 IDENTITY = (0x010000, 0x040000)          # can hold the identity of the ECU: never read
 SEGMENTS = ((2, "System", 0x040000, 0x043000), (3, "Diagnostics", 0x043000, 0x048000), (4, "Fuel system", 0x048000, 0x04A000),
@@ -171,6 +171,20 @@ def finite(v, what):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         raise Refusal("%s: %s is not a finite number" % (what, v))
     return v
+
+
+def finite_item(item):
+    """R-12, N-1: every value and every site of every axis of a setting, before anything is compared, so that no other finding can hide a number that is
+    none. A label stays a label; only the text of such a number, "nan", is refused, as in axis()."""
+    for v in (v for layer in item["values"] for r in layer for v in r):
+        finite(v, item["id"])
+    for role, a in item["axes"].items():
+        for v in a["values"]:
+            try:
+                v = float(v) if isinstance(v, str) else v
+            except ValueError:
+                continue
+            finite(v, "%s, %s axis" % (item["id"], role))
 
 
 def known(d, keys, what):
@@ -482,6 +496,7 @@ def note_agreement(parts, part, close, unit):
 
 def compare(item, table, z=0, slack=None, value_slack=None, parts=None):
     """What differs between one extracted layer and one HP Tuners table, and what could not be compared. "parts" collects what is said of each part."""
+    finite_item(item)                                                  # before the size and every other finding (N-1)
     ours, axes, found, slack = item["values"][z], item["axes"], [], slack or {}
     may, table = APPROVED.get(item["id"], {}), as_row(table, ours)
     cells = table["cells"]
@@ -493,9 +508,6 @@ def compare(item, table, z=0, slack=None, value_slack=None, parts=None):
     if [len(r) for r in ours] != [len(r) for r in cells]:
         problem("values", "size %s, HP Tuners %s" % (shape(ours), shape(cells)))
         return found
-    for r in ours:                                                     # group C2: NaN and infinity are no data on the extracted side either
-        for a in r:
-            finite(a, item["id"])
     total, shown, close = len(ours) * len(ours[0]), sum(b is not None for r in cells for b in r), allowed(value_slack, item["unit"], item["id"])
     rescaled = RESCALED.get(item["id"])
     try:
@@ -631,12 +643,13 @@ def axis_origin(item, fix, parts):
 
 def settle(item, fix, captured):
     """The comparison of one setting with what HP Tuners showed: result, text and what is said of each part."""
+    finite_item(item)                                                  # here too: compare() sees neither single values nor the axes HP Tuners shows others for
     parts, n, conversion = [], sum(len(r) for layer in item["values"] for r in layer), ""
     good = IDENTITIES[fix.get("identity")]
     good = CORRECTED if good == CONFIRMED and fix.get("correction") else good
     if "hpt_value" in fix:
         shown, unit, close = finite(captured, item["id"]), fix.get("hpt_unit", ""), finite(fix["tolerance"], item["id"])
-        extracted = finite(item["values"][0][0][0], item["id"])          # group C2: NaN and infinity are no data on the extracted side either
+        extracted = item["values"][0][0][0]
         text, problems = "HP Tuners shows %s%s" % (fix.get("hpt_text", {}).get(str(shown)) or number(shown), " " + unit if unit else ""), []
         affine = DISPLAY_AFFINE.get(item["id"])
         try:
@@ -713,6 +726,7 @@ def said(p):
 
 def against_hpt(item, supplied, fix, ref, seen, system):
     """Compare with what HP Tuners showed for this very file ("seen"); without that, look for a compared file with the same data."""
+    finite_item(item)                                                  # also where there is nothing to compare it with
     ids = hpt_ids(fix)
     names = [fix.get("hpt_name") or ref["tables"][i]["name"] for i in ids]
     item.update(hptId=", ".join(ids), hptName="; ".join(names), correction=fix.get("correction", ""), limit=fix.get("limit", ""),
@@ -1118,7 +1132,7 @@ def main(argv=None):
     ap = Arguments(description="Extract GM E92 calibrations into readable files.")
     ap.add_argument("flash")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r9.json"))
+    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r9b.json"))
     ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r9.json"), help="HP Tuners tables and corrections (optional)")
     a = ap.parse_args(argv)
     try:
