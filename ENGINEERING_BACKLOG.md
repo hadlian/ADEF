@@ -401,7 +401,9 @@ ECU engineering is the priority following AiM XRK closeout.
   Grok and Antigravity; REPORT.md §56). Work group B is **accepted**
   (2026-12-18, owner, after ACCEPT from Grok and Antigravity; REPORT.md §57).
   Work group C1 is **accepted** (2026-12-19, owner, after ACCEPT from Grok and
-  Antigravity; REPORT.md §58). Work groups C2, C3 and C4 are open.
+  Antigravity; REPORT.md §58). Work group C2 is **accepted** (2026-12-21, owner,
+  on Grok's review alone; REPORT.md §59). Work group C3 is **accepted**
+  (2026-12-21, owner, on Grok's review alone; REPORT.md §60). C4 is not started.
   `tools/gm_e92_extract.py` 0.7.0 writes 1,071 calibrations (the counts in the
   bullets below up to "Retained limits of the tool" are those of 0.5.x; for
   0.6.1 and 0.7.0 see the work group B and C1 bullets). 0.5.4 wrote 1,065 calibrations
@@ -585,9 +587,8 @@ ECU engineering is the priority following AiM XRK closeout.
     - **Open from C2** (none started; each needs owner authorization):
       - **Antigravity's implementation review** of 0.8.1 is deferred (usage
         limits). Any finding it brings is handled as new work.
-      - **RF-1:** whether 33050 to 33053 are kW in the manual files
-        (recorded only, D-6). It needs HP Tuners' display unit for a manual
-        file.
+      - **RF-1:** settled in C3 and implemented in 0.9.0: 33050 to 33053
+        are kW where 0x066B48 is 0. HP Tuners shows no unit.
       - **R-11:** the actuator behind r14+0x35F8; until it is known, 8056
         stays not proven.
       - **R-12:** non-finite axis values are not guarded in `compare()`.
@@ -603,9 +604,48 @@ ECU engineering is the priority following AiM XRK closeout.
       - **Mutation harness:** the version and default-file mutations name a
         version, so they must be re-anchored before the 285 earlier code
         mutations are run on 0.8.1 or later.
-  - **Round 6 work group C3 and C4 (not started; each needs owner
-    authorization):** the remaining items of the consolidated research
-    register (`GM-E92-Group-C-Consolidated-Research`, 08):
+  - **Work group C3 (0.9.0, accepted 2026-12-21, owner, on Grok's review
+    alone; REPORT.md §60):** research package `GM-E92-Group-C3-Research`,
+    accepted by the owner and by Grok. The work stopped at the independent
+    implementation acceptance gate. Implementation review
+    `GM-E92-Group-C3-v090-Final-Acceptance-Grok`, ACCEPT, no blocking
+    finding; manifest `b3d91168…`, 47 of 47 files.
+    - RF-1, done: 33050 to 33053 are in kW where 0x066B48 is 0 (the four
+      manual files) and in N·m at the axle where it is 1. Stored numbers,
+      values, addresses and scaling are unchanged; the 16 inheritance
+      records are regenerated. The tables stay confirmed with limitations,
+      because HP Tuners shows no unit for them.
+    - C3-02, done: 2480 at 0x0AE54C (the hysteresis, 2 km/h) and 2481 at
+      0x0AE550 (the minimum speed, 8 km/h). HP Tuners' two names stand
+      crosswise to the code. Both are "agrees, not proven".
+    - C3-01 stays open: whether HP Tuners' 246 is the byte at 0x066668 or at
+      0x04B3D1. 246 stays at 0x066668. It needs an experiment with a
+      licensed VCM Editor: change 246 alone, save, compare the two bytes.
+      This installation cannot save or import segments.
+    - Counts: 610 confirmed, 425 identified by firmware code, 15 not proven,
+      90 missing in all (60 not located), 3 patches; 1,050 IDs extracted by
+      1,074 definitions.
+    - Grok's implementation findings F-1 to F-10 are confirmations, not
+      defects. Non-blocking observations: N-1, the kept name "DoD Enable,
+      Second Copy" overstates the diagnostic-only evidence and is a future
+      evidence-wording correction; the accepted implementation is not
+      changed for that name. N-2, README described 0.8.1 at the review and
+      is updated at this closeout. N-3, Drive was signed out; the review
+      package is kept at `local/gm-e92/reviews-c3/grok-v090-acceptance/`.
+      N-4, one raw MoTeC J-03 envelope size differed by 1 byte; the E2
+      gate is MET.
+    - Deferred by the owner: the segment names (HP Tuners' Segment Swapper
+      names 3 Fuel system, 4 Speedometer, 5 Engine diagnostic, 6 Engine
+      operation; the tool's names stay for now), R-12 (above) and C4.
+    - **Open from C3** (none started; each needs owner authorization):
+      - **Antigravity's reviews** of the C3 research and of 0.9.0 are
+        deferred. Any finding they bring is handled as new work.
+      - **C3-01** and ID 246, as above.
+      - **"DoD Enable, Second Copy"** wording correction, as above.
+      - Segment names and R-12, deferred.
+  - **Round 6 work group C4 (not started; needs owner authorization), with
+    the rest of the consolidated research register**
+    (`GM-E92-Group-C-Consolidated-Research`, 08):
     - **C2, firmware research (static, read-only; done, see above):**
       - C2-01: what 0x0A2468 is, compared with vehicle speed in
         `FUN_00310fac`;
@@ -621,10 +661,9 @@ ECU engineering is the priority following AiM XRK closeout.
         places;
       - C2-08: which speed source is active (mode byte 0x04803C,
         `FUN_0036938c`).
-    - **C3, controlled application experiments (modified copies opened in
-      HP Tuners; not authorized):**
-      - C3-01: whether 246 is at 0x066668 or 0x04B3D1;
-      - C3-02: 2480 and 2481 crosswise;
+    - **C3, controlled application experiments (accepted as 0.9.0, see above):**
+      - C3-01: whether 246 is at 0x066668 or 0x04B3D1 (open, see above);
+      - C3-02: 2480 and 2481 crosswise (done, see above);
       - C3-03: whether 438 is at 0x04808E or 0x0668B4: closed as a required
         experiment by the C2 firmware trace (D-5); optional corroboration
         only.

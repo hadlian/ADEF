@@ -304,8 +304,32 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   was unavailable due to usage limits. Its implementation review is
   deferred, not cancelled. The exception holds for 0.8.1 only. It
   changes neither A.1 nor the two-reviewer practice for later releases.
-  Work groups C3 and C4, Round 7, resuming E92-COMP-01 and a tag each need
-  separate owner authorization.
+  **The research of GM E92 work group C3 is ACCEPTED** (2026-12-21, owner),
+  after ACCEPT from Grok with no blocking finding, and its implementation is
+  AUTHORIZED (2026-12-21, owner) as extractor 0.9.0 on branch
+  `gm-e92/group-c3` from `91fa833`: RF-1 (33050 to 33053 in kW where
+  0x066B48 is 0, the driver demand exception extended to kW for these four
+  settings only, their inheritance records regenerated) and C3-02 (2480 and
+  2481, agrees, not proven). C3-01 stays open: 246 is not relocated.
+  Deferred: the segment names, R-12 and unrelated changes.
+  **Round-specific exception** (2026-12-21, owner): for this round, the C3
+  research and the implementation of 0.9.0, Antigravity's reviews are
+  temporarily deferred and Grok reviews alone. The exception holds for this
+  round only. It changes neither A.1 nor the two-reviewer practice.
+  **GM E92 work group C3 is ACCEPTED** (2026-12-21, owner) as extractor
+  0.9.0 (REPORT.md §60), after Grok's implementation review ACCEPT with no
+  blocking finding. The owner authorized commit, merge and push to GitHub
+  `main`. No tag. C3-01 stays open: 246 is not relocated. The kept name
+  "DoD Enable, Second Copy" is recorded as a future evidence-wording
+  correction; the accepted implementation is not changed for that name.
+  **Release-specific exception** (2026-12-21, owner): 0.9.0 is accepted on
+  one independent implementation review instead of two, because
+  Antigravity's reviews of this round were temporarily deferred with owner
+  approval. Its implementation review is deferred, not cancelled. The
+  exception holds for 0.9.0 only. It changes neither A.1 nor the
+  two-reviewer practice for later releases.
+  C4, Round 7, resuming E92-COMP-01 and a tag each need separate owner
+  authorization.
 
 - **Privacy governance revision** (2026-12-19, owner): A.6 now protects
   personal, confidential and security-sensitive information only, and

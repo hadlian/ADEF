@@ -68,6 +68,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 57. GM E92 work group B acceptance record — extraction tool 0.6.1 accepted; work group C open (2026-12-18)
 - 58. GM E92 work group C1 acceptance record — extraction tool 0.7.0 accepted; work groups C2 to C4 open (2026-12-19)
 - 59. GM E92 work group C2 acceptance record — extraction tool 0.8.1 accepted; work groups C3 and C4 open (2026-12-21)
+- 60. GM E92 work group C3 acceptance record — extraction tool 0.9.0 accepted; C3-01 and work group C4 open (2026-12-21)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -10742,4 +10743,107 @@ earlier versions that still stand, and work groups C3 (C3-01, C3-02) and C4
 stays suspended and Round 7 is not started.
 
 Section 58 and earlier sections are unchanged apart from the added index
+line.
+
+## 60. GM E92 work group C3 acceptance record — extraction tool 0.9.0 accepted; C3-01 and work group C4 open (2026-12-21)
+
+The owner accepted `tools/gm_e92_extract.py` 0.9.0 on 2026-12-21. This is
+work group C3 of the Group C research. Baseline: 0.8.1,
+`91fa833087090cb0b82ccc2ff6def402a0bfc9ff`. GM E92 extraction stays active;
+C3-01 stays open; work group C4 is open.
+
+### 60.1 What 0.9.0 changes from 0.8.1
+
+0.9.0 implements the accepted C3 research (`GM-E92-Group-C3-Research`):
+
+- **RF-1.** 33050 to 33053 are kW where `0x066B48` is 0 and N·m at the
+  axle where it is 1. Stored numbers, addresses, scale and axes are
+  unchanged. `DEMAND` is used only by these four settings. The tables stay
+  confirmed with limitations, because HP Tuners shows no unit. The 16
+  inheritance records of the four tables were regenerated; only the data
+  digest changed. The other 1,095 records are unchanged.
+- **C3-02.** 2480 is at `0x0AE54C` (DoD Vehicle Speed Hysteresis, 2 km/h)
+  and 2481 is at `0x0AE550` (DoD Minimum Vehicle Speed, 8 km/h). HP Tuners'
+  names stand crosswise. Both are "agrees, not proven".
+- **C3-01 stays open.** 246 stays at `0x066668`. Unsupported editor-write
+  claims were removed. The licensed experiment remains necessary. The kept
+  name "DoD Enable, Second Copy" is recorded as a future evidence-wording
+  correction. The accepted implementation is not changed for that name.
+- **Data files.** `definitions-r9.json` (`e61bcae7…`) and
+  `hpt-reference-r9.json` (`9b4a9b76…`) are new and private. All earlier
+  files are kept. `research-record-r9.json` does not exist.
+
+The 1,072 shared settings keep stored values, addresses, types, sizes,
+scales and offsets. The eight authorized settings differ: the four demand
+tables, 246, the companion, 2480 and 2481.
+
+### 60.2 Accepted results
+
+| Item | Result |
+|---|---|
+| Settings extracted per file | 1,074 |
+| Extracted HP Tuners IDs | 1,050 |
+| HP Tuners IDs (1,143) | 610 confirmed, 425 identified by firmware code, 15 agree but unproven, 90 missing (60 of them not located), 3 operating system patches |
+| GM E92 tests | 174 passed, 0 failed |
+| Other suites | core 52/52, AiM adapter 56/56, AiM validation 16/16, MaxxECU 34/34, time series 148/148, protected information 47/47, MoTeC M1 phase E2 gate MET |
+| Code mutations | 310: 309 noticed, 1 equivalent |
+| Data mutations | 39: 39 noticed |
+
+The surviving code mutation adds an extra ordinary unit note after
+`DISPLAY_CONVERSION`. `note()` keeps one line per part, so the extra note
+is not appended. The mutation is equivalent.
+
+### 60.3 Research acceptance
+
+Grok accepted the C3 research with no blocking finding (F-1 to F-6, N-1
+to N-4). Local copy `local/gm-e92/reviews-c3/grok-research/` (list
+`e4612ba8…`). Antigravity's research review is deferred.
+
+### 60.4 Implementation review
+
+- **Grok: ACCEPT.** No blocking finding. All ten verification requirements
+  completed. Findings F-1 to F-10 are confirmations. Non-blocking
+  observations: N-1, the kept name "DoD Enable, Second Copy" overstates
+  the diagnostic-only evidence; N-2, README still described 0.8.1 at the
+  review and is updated at this closeout; N-3, Drive was signed out; N-4,
+  one raw MoTeC J-03 envelope size differed by 1 byte, and the E2 gate is
+  MET. Package `GM-E92-Group-C3-v090-Final-Acceptance-Grok`, 47 files
+  (list `b3d91168…`). Local copy
+  `local/gm-e92/reviews-c3/grok-v090-acceptance/` (every listed file
+  matches; protected-information check 0 items). Drive was signed out at
+  this closeout, so the package was not uploaded. It remains in the local
+  archive and in the temporary review directory.
+- **Antigravity: deferred.** It did not review the C3 research or the
+  implementation of 0.9.0, because those reviews were temporarily deferred
+  with owner approval.
+
+Grok checked tool `d90d9283…` and tests `326c1102…`; the committed files
+are those files. The four documents changed after the review only to
+record the acceptance, the findings, the open items and the release
+exception.
+
+### 60.5 Owner exception for this release
+
+GM E92 implementations have been accepted on two independent reviews. For
+0.9.0 the owner accepted one, Grok's, because Antigravity's reviews of
+this round were temporarily deferred with owner approval. The exception
+holds for this release only and changes no standing rule (GOVERNANCE.md
+A.1 and the group C3 entry).
+
+### 60.6 What is committed
+
+The tool, its tests and four documents (README.md, REPORT.md,
+ENGINEERING_BACKLOG.md, GOVERNANCE.md). Nothing from `local/gm-e92/`: the
+data files, flash files, `.hpt` files, the Ghidra project and the review
+packages stay out of the repository. No tag.
+
+### 60.7 Open work
+
+Listed in ENGINEERING_BACKLOG.md under GM E92: C3-01 and ID 246; the
+future evidence-wording correction of "DoD Enable, Second Copy"; the
+deferred Antigravity reviews of the C3 research and of 0.9.0; the items
+still open from C2; the deferred segment names and R-12; and work group
+C4 (C4-01, C4-02). E92-COMP-01 stays suspended and Round 7 is not started.
+
+Section 59 and earlier sections are unchanged apart from the added index
 line.

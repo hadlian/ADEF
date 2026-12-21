@@ -44,7 +44,7 @@ import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "local" / "gm-e92"
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out the 16 empty bytes at 0x00FFF0
 IDENTITY = (0x010000, 0x040000)          # can hold the identity of the ECU: never read
 SEGMENTS = ((2, "System", 0x040000, 0x043000), (3, "Diagnostics", 0x043000, 0x048000), (4, "Fuel system", 0x048000, 0x04A000),
@@ -78,8 +78,8 @@ ELSEWHERE = {"weak": "this data agrees with HP Tuners on another file, but is no
 IDENTITIES = {None: CONFIRMED, "shared": SHARED, "weak": AGREES, "firmware": BY_CODE}
 CONFIDENCE = ("high", "medium-high", "medium", "low", "not examined")
 # The owner's exceptions of 2026-12-17, and no others: setting -> part that HP Tuners may leave out -> units it may have.
-# The reference file cannot add to this list.
-DEMAND = {"values unit": ("N·m", "N·m at the axle"), "x unit": ("km/h", "rpm")}
+# The reference file cannot add to this list. The driver demand tables: kW instead of N·m since 2026-12-21 (group C3, RF-1).
+DEMAND = {"values unit": ("kW", "N·m at the axle"), "x unit": ("km/h", "rpm")}
 APPROVED = {"airflow_vve_coeff0_primary": {"z sites": ()}, "knock_percyl_sensitivity_thresh": {"z sites": (), "y sites": (), "x sites": (), "values unit": ("threshold",)},
             "fuel_pe_ramp_out_rate": {"values unit": ("EQ/step",)}, "hpt_14100_iat_sensor_curve": {"x unit": ("counts",)},
             "sensor_iat_thermistor": {"x unit": ("Ohm",)}, "driver_demand_torque_mode_a": DEMAND, "driver_demand_torque_mode_b": DEMAND,
@@ -1118,8 +1118,8 @@ def main(argv=None):
     ap = Arguments(description="Extract GM E92 calibrations into readable files.")
     ap.add_argument("flash")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r8b.json"))
-    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r8b.json"), help="HP Tuners tables and corrections (optional)")
+    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r9.json"))
+    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r9.json"), help="HP Tuners tables and corrections (optional)")
     a = ap.parse_args(argv)
     try:
         flash = Flash(pathlib.Path(a.flash).read_bytes())

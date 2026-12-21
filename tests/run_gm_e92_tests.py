@@ -700,14 +700,18 @@ def exception_for_units():
     table = lambda u="", xu="", x=(1, 2, 3): [shown([[1, 2, 3]], x, [""], unit=u, xu=xu)]
     got = lambda *a, fix=None, **t: result(d(*a), fix, table(**t), fill=fill)
     iat, demand = ran(d(IAT, "degC", "Ohm"), tables=table("°C"), fill=fill), ran(d(DEMAND, "N·m at the axle", "km/h"), tables=table(), fill=fill)
+    power = ran(d(DEMAND, "kW", "rpm"), tables=table(), fill=fill)                                   # group C3, RF-1
     all_hold(("sensor curve", iat["hpTuners"] == LIMITED and iat.get("limitations") == ["x unit: not shown by HP Tuners (here in Ohm)"]),
              ("demand table", demand["hpTuners"] == LIMITED and len(demand.get("limitations", [])) == 2 and "km/h" in demand["compared"] and "N·m at the axle" in demand["compared"]),
+             ("demand table in kW", power["hpTuners"] == LIMITED and power["limitations"] == ["values unit: not shown by HP Tuners (here in kW)", "x unit: not shown by HP Tuners (here in rpm)"]),
+             ("demand table in N·m, no longer allowed", got(DEMAND, "Nm", "km/h") == g.INCOMPLETE), ("kW for another setting", got("t", "kW", "Ohm") == got(IAT, "kW", "Ohm") == g.INCOMPLETE),
+             ("kW for the axis", got(DEMAND, "kW", "kW") == g.INCOMPLETE), ("HP Tuners shows another quantity for kW", got(DEMAND, "kW", "km/h", u="N·m") == g.INCOMPLETE),
              ("another unit", got(IAT, "degC", "kPa", u="°C") == g.INCOMPLETE), ("another part", got(IAT, "Ohm", "Ohm") == g.INCOMPLETE), ("another setting", got("t", "degC", "Ohm", u="°C") == g.INCOMPLETE),
              ("HP Tuners shows another quantity", got(IAT, "degC", "Ohm", u="°C", xu="rpm") == g.INCOMPLETE),
              ("HP Tuners shows the unit, so nothing is left open", got(IAT, "degC", "Ohm", u="°C", xu="Ohm") == g.CONFIRMED),
              ("wrong sites", got(IAT, "degC", "Ohm", u="°C", x=(1, 2, 4)) == g.DIFFERS),
              ("the reference cannot grant it", got("t", "degC", "Ohm", u="°C", fix={"hpt_unit_not_stated": ["Ohm"]}) == "refused"),
-             ("the unit of the axis for the values", got(DEMAND, "km/h", "km/h") == g.INCOMPLETE), ("the unit of the values for the axis", got(DEMAND, "Nm", "N·m") == g.INCOMPLETE))
+             ("the unit of the axis for the values", got(DEMAND, "km/h", "km/h") == g.INCOMPLETE), ("the unit of the values for the axis", got(DEMAND, "N·m at the axle", "N·m at the axle") == g.INCOMPLETE))
 
 
 def limitations_reach_every_output():
@@ -1185,7 +1189,7 @@ def the_knock_table_names_all_its_limits():
              ("the unit", "threshold" in " ".join(i["limitations"])), ("nothing left open", i["hpTuners"] == LIMITED and not i["notVerified"]),
              ("the list", g.APPROVED == {VVE: {"z sites": ()}, KNOCK: {"z sites": (), "y sites": (), "x sites": (), "values unit": ("threshold",)}, "fuel_pe_ramp_out_rate": {"values unit": ("EQ/step",)},
                                           "hpt_14100_iat_sensor_curve": {"x unit": ("counts",)}, IAT: {"x unit": ("Ohm",)},
-                                          **{"driver_demand_torque_mode_" + c: {"values unit": ("N·m", "N·m at the axle"), "x unit": ("km/h", "rpm")} for c in "abcd"}}))
+                                          **{"driver_demand_torque_mode_" + c: {"values unit": ("kW", "N·m at the axle"), "x unit": ("km/h", "rpm")} for c in "abcd"}}))
 
 
 def a_caption_is_a_description():
@@ -1305,7 +1309,7 @@ def outputs_are_open_like_any_file():
 
 BASELINE_040, BASELINE_050, BASELINE_051 = (LOCAL / n for n in ("extracted-r4", "extracted-r5", "extracted-r6a"))
 BASELINE_052 = LOCAL / "extracted-r6ac"                                                  # what these tools wrote for the ten files
-REJECTED = (213, 221, 226, 2480, 3131, 6974, 7040, 8052, 8053, 20211, 26461)            # the code contradicts the name Round 5 gives
+REJECTED = (213, 221, 226, 3131, 6974, 7040, 8052, 8053, 20211, 26461)            # the code contradicts the name Round 5 gives; 2480 found elsewhere (group C3)
 OTHER_AXES = {"6801", "12063", "12429", "12440", "12587", "12620", "12622", "12624", "12625", "12628", "12662", "12668", "12718", "12741", "12744", "14019",
               "17091", "17093", "26410", "26411", "26412", "26419", "26463", "32950", "32951", "33207", "33906"}
 
@@ -1419,25 +1423,44 @@ GROUP_C2 = {              # setting -> what group C2 changes in it, against the 
                                                   "scaling"}}                                                                  # §1.7; scaling: F-1 (0.8.1)
 
 
+BASELINE_081 = LOCAL / "extracted-r8b"                                                  # what the accepted 0.8.1 (commit 91fa833) wrote for the ten files
+DRIVER_DEMAND = {"driver_demand_torque_mode_" + c: h for c, h in zip("abcd", ("33050", "33051", "33052", "33053"))}
+N2480, N2481 = "hpt_2480_dod_vss_hysteresis", "hpt_2481_dod_minimum_vss"
+COMPANION = "fw_dod_enable_companion_seg5"
+GROUP_C3 = {              # setting -> what group C3 changes in it, against the outputs of 0.8.1 (GM-E92-Group-C3-Research 05)
+    **{k: {"scaling", "firmwareEvidence", "correction", "limit", "suppliedResult", "unit", "compared", "comparison", "limitations"} for k in DRIVER_DEMAND},   # RF-1
+    "hpt_246_dod_enable": {"limit"}, COMPANION: {"firmwareEvidence", "limit"},                                                  # C3-01, texts only
+    N2480: "(new)", N2481: "(new)"}                                                                                            # C3-02
+
+
 class Private:
-    def __init__(self):
+    def __init__(self, defs=None, ref=None):
         read = lambda name: json.loads((LOCAL / name).read_text(encoding="utf-8"))
-        self.defs, self.ref = read("definitions-r8b.json"), read("hpt-reference-r8b.json")                 # group C2, corrected (0.8.1)
+        self.defs, self.ref = defs or read("definitions-r9.json"), ref or read("hpt-reference-r9.json")       # group C3 (0.9.0)
         self.flashes = [g.Flash(pathlib.Path(p).read_bytes()) for p in sorted(glob.glob(str(LOCAL / "source" / "bin" / "*.bin")))]
         self.defined = {d["id"]: d for d in self.defs["parameters"] + self.ref["extra"]}
         self.items = {f.sha: {i["id"]: i for i in g.run(f, self.defs, self.ref)} for f in self.flashes}
+        self.was081 = {sha: {i["id"]: i for i in was} for sha, was in saved(BASELINE_081, "0.8.1", 1072).items()}
+        self.as081 = as_081(self)
         self.as070 = as_070(self)
         self.as061 = as_061(self)
-        r7 = read("definitions-r7.json"), read("hpt-reference-r7.json")
-        self.v070 = types.SimpleNamespace(defs=r7[0], ref=r7[1], defined={d["id"]: d for d in r7[0]["parameters"] + r7[1]["extra"]}, flashes=self.flashes,
-                                          items=self.as070, as061=self.as061)
+        r7, r8 = (read("definitions-r7.json"), read("hpt-reference-r7.json")), (read("definitions-r8b.json"), read("hpt-reference-r8b.json"))
+        view = lambda r, items: types.SimpleNamespace(defs=r[0], ref=r[1], defined={d["id"]: d for d in r[0]["parameters"] + r[1]["extra"]}, flashes=self.flashes,
+                                                      items=items, as070=self.as070, as061=self.as061)
+        self.v070, self.v081 = view(r7, self.as070), view(r8, self.as081)
         self.chain = Chain(self)
+
+
+def as_081(p):
+    """The settings as the accepted 0.8.1 gave them, for the tests of earlier baselines: what group C3 changes is taken from the outputs of 0.8.1, and
+    everything else from this run. That the rest of this run is 0.8.1 field by field is held by baseline_081_is_kept."""
+    return {sha: {k: (i if k in GROUP_C3 else p.items[sha][k]) for k, i in was.items()} for sha, was in p.was081.items()}
 
 
 def as_070(p):
     """The settings as the accepted 0.7.0 gave them, for the tests of earlier baselines: what group C2 changes is taken from the outputs of 0.7.0, and
     everything else from this run. That the rest of this run is 0.7.0 field by field is held by baseline_070_is_kept."""
-    return {sha: {i["id"]: (i if i["id"] in GROUP_C2 else p.items[sha][i["id"]]) for i in was} for sha, was in saved(BASELINE_070, "0.7.0", 1071).items()}
+    return {sha: {i["id"]: (i if i["id"] in GROUP_C2 else p.as081[sha][i["id"]]) for i in was} for sha, was in saved(BASELINE_070, "0.7.0", 1071).items()}
 
 
 def as_061(p):
@@ -1458,7 +1481,7 @@ class Chain:
 
 
 def all_files_extract(p):
-    assert len(p.flashes) == 10 and {len(i) for i in p.items.values()} == {1072}                   # group C2: 1,071 + 2 added - 1 removed; group C1: 1,069 + 4 - 2; group B: 1,065 + 11 - 7
+    assert len(p.flashes) == 10 and {len(i) for i in p.items.values()} == {1074}                   # group C3: 1,072 + 2; group C2: 1,071 + 2 added - 1 removed; group C1: 1,069 + 4 - 2; group B: 1,065 + 11 - 7
 
 
 def captures_agree(p):
@@ -1466,13 +1489,13 @@ def captures_agree(p):
     for sha in p.ref["files"]:
         count = collections.Counter(i["hpTuners"] for i in p.items[sha].values())
         assert not [k for k, i in p.items[sha].items() if i["hpTuners"] in (g.DIFFERS, g.INCOMPLETE, g.NOT_COMPARED)]
-        assert (count[g.CONFIRMED] + count[g.CORRECTED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES], count[g.ABSENT]) == (248, 216, 138, 425, 13, 32)
+        assert (count[g.CONFIRMED] + count[g.CORRECTED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES], count[g.ABSENT]) == (248, 216, 138, 425, 15, 32)   # group C3: 2480, 2481
         # group C2 (0.7.0: 421, 16): 2242 and 2245 added, 438, 5016, 5017 and 2456 raised (D-2), 8149 lowered, 8143 withdrawn (D-1)
         # group C1 (0.6.1: 241, 216, 145, 419): seven axes traced, so seven settings lose their only limitation; 2139, 2140, 2141, 2437 added, 2242, 2245 removed
         # group B (0.5.4: 244, 216, 142, 372, 59, 32): 33471, 33482 and 17567 confirmed with limitations (D-B3); 36 names raised and 11 found by the firmware code;
         # 7 names given up (D-B2)
         before = collections.Counter(i["comparison"]["confirmedAs"] for i in p.items[sha].values())     # what they were before the limitations
-        assert (before[g.CONFIRMED] + before[g.CORRECTED], before[g.SHARED], before[""]) == (377, 225, 470)  # group C2: 469 + 2 - 1; group C1: 467 + 4 - 2; 0.5.4: 463
+        assert (before[g.CONFIRMED] + before[g.CORRECTED], before[g.SHARED], before[""]) == (377, 225, 472)  # group C3: 470 + 2; group C2: 469 + 2 - 1; group C1: 467 + 4 - 2; 0.5.4: 463
 
 
 def uncaptured_files_claim_no_proof(p):
@@ -1507,7 +1530,7 @@ def trouble_codes_agree(p):
 
 def coverage_is_complete(p):
     rows = p.ref["coverage"]
-    assert len(rows) == 1143 and sum(not r["extractedAs"] for r in rows) == 95                  # group C2: 96 - 2 added + 1 withdrawn; group C1: 98 - 4 + 2; group B: 102 - 11 + 7
+    assert len(rows) == 1143 and sum(not r["extractedAs"] for r in rows) == 93                  # group C3: 95 - 2; group C2: 96 - 2 added + 1 withdrawn; group C1: 98 - 4 + 2; group B: 102 - 11 + 7
     assert sum(r["state"].startswith("HP Tuners operating system patch") for r in rows) == 3
     assert {r["id"] for r in rows if r["state"] == "the code contradicts the Round 5 place"} == set(REJECTED)
     listed = {str(r["id"]) for r in rows if r["extractedAs"]}
@@ -1521,7 +1544,7 @@ def coverage_is_complete(p):
 def coverage_states_are_the_results(p):
     """The state in the compared files is what the seven comparisons gave, and the accounting of the 1,143 IDs stays: 610 confirmed, 151 of them with limitations."""
     count = collections.Counter(r["state"] for r in p.ref["coverage"])
-    assert (count[g.CONFIRMED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES]) == (247, 216, 147, 425, 13) and 247 + 216 + 147 == 610   # group C2 (0.7.0: 421, 16); group C1 (0.6.1: 240, 216, 154, 419); 0.5.4: 243, 216, 151, 372, 59
+    assert (count[g.CONFIRMED], count[g.SHARED], count[g.LIMITED], count[g.BY_CODE], count[g.AGREES]) == (247, 216, 147, 425, 15) and 247 + 216 + 147 == 610   # group C3 (0.8.1: 13); group C2 (0.7.0: 421, 16); group C1 (0.6.1: 240, 216, 154, 419); 0.5.4: 243, 216, 151, 372, 59
     for sha in p.ref["files"]:
         for r in p.ref["coverage"]:
             for k in filter(None, r["extractedAs"].split(", ")):
@@ -2040,7 +2063,7 @@ def group_b_places_agree(p):
     assert len(rows) == 2 and {e for e, _ in rows} == {True, False}, "33380 has other rows (rail pressure sites) for LT1 and LT4"
     gone = set(GIVEN_UP.values())
     assert not gone & set(p.defined) and all(not c["extractedAs"] for c in p.ref["coverage"] if str(c["id"]) in GIVEN_UP)
-    assert sum(c["state"] == "the code contradicts the Round 5 place" for c in p.ref["coverage"]) == 11
+    assert sum(c["state"] == "the code contradicts the Round 5 place" for c in p.ref["coverage"]) == 10      # group C3: 2480 found elsewhere
     record = json.loads((LOCAL / "research-record-r6c.json").read_text(encoding="utf-8"))
     assert {e["setting"] for e in record["entries"]} == gone | {"hpt_12447_open_loop_air_gain"} and all(e["definition"]["cpu_address"] for e in record["entries"])
     assert {e["hptId"] for e in record["entries"] if e.get("ownerDecision") == "D-B2"} == {"12429", "12587", "12662", "12741"}
@@ -2069,7 +2092,7 @@ def group_b_axes_scales_marks_texts(p):
         assert all(v == round(v) for v in flat("hpt_12580_multi_pulse_spark_extra_pulses")) and items["hpt_12580_multi_pulse_spark_extra_pulses"]["unit"] == "pulses"
         assert min(flat("hpt_17567_minimum_desired_fuel_pressure")) == min(flat("fuel_railp_desired_base"))
         marks = collections.Counter(i.get("hpTunersAxisMark", "") for i in items.values())
-        assert marks == {"": 1072 - 22, g.MARKS[0]: 6, g.MARKS[1]: 16}, marks             # group C2: 1,072 settings
+        assert marks == {"": 1074 - 22, g.MARKS[0]: 6, g.MARKS[1]: 16}, marks             # group C3: 1,074 settings
         assert items["hpt_33906_injector_soi_ect_offset_mult"]["size"] == "9 x 5" and "9 rows of 5" in items["hpt_33906_injector_soi_ect_offset_mult"]["correction"]
         assert "reverse" not in items["vehicle_speed_limiter_reverse"]["firmwareEvidence"].lower()
         assert not any("probable" in items[k]["name"] for k in ("fw_temp_threshold_a_fun1bea40", "fw_temp_threshold_b_fun1bea40"))
@@ -2134,10 +2157,10 @@ def outputs_carry_kind_and_mark():
 
 
 def the_rejections_and_the_copies_of_246_stay(p):
-    """Register rows B-NC (AG-R6-09, R6-GR-10, AG-R6-12, R6-GR-07): no change. The 11 Round 5 rejections have no setting; 246 at 0x066668 and its copy at
+    """Register rows B-NC (AG-R6-09, R6-GR-10, AG-R6-12, R6-GR-07): no change. The 10 Round 5 rejections left (2480 is found elsewhere, group C3) have no setting; 246 at 0x066668 and its copy at
     0x04B3D1 both stay in every output, and their stored bytes are equal in all ten files, so a difference between them would be reported here."""
     rows = [c for c in p.ref["coverage"] if c["state"] == "the code contradicts the Round 5 place"]
-    assert len(rows) == 11 and not any(c["extractedAs"] for c in rows) and {c["id"] for c in rows} == set(REJECTED)
+    assert len(rows) == 10 and not any(c["extractedAs"] for c in rows) and {c["id"] for c in rows} == set(REJECTED)
     for sha, items in p.items.items():
         a, b = items["hpt_246_dod_enable"], items["fw_dod_enable_companion_seg5"]
         assert (a["address"], b["address"], a["hptId"]) == ("0x066668", "0x04B3D1", "246"), sha[:8]
@@ -2412,7 +2435,7 @@ def display_conversion_is_written():
     all_hold(("written", code in (0, None)), ("last column", rows[0][-1] == "displayConversion"), ("csv", by[AF][-1] == R4 and by["t2"][-1] == ""),
              ("json", {c["id"]: c["displayConversion"] for c in doc["calibrations"]} == {AF: R4, "t2": ""}),
              ("report column", "HP Tuners display" in page), ("report text", R4 in page or json.dumps(R4)[1:-1] in page),
-             ("read back", checked), ("a lost field is noticed", lost), ("version", doc["snapshot"]["toolVersion"] == "0.8.1"),
+             ("read back", checked), ("a lost field is noticed", lost), ("version", doc["snapshot"]["toolVersion"] == "0.9.0"),
              ("report: the column after Unit, under its heading", tab[0].index("displayConversion") == tab[0].index("unit") + 1 and len(tab[0]) == len(tab[1])
               and tab[1][tab[0].index("displayConversion")] == "HP Tuners display"),
              ("report: the field for 2437 alone", {c["id"]: c["displayConversion"] for c in shown_data["calibrations"]} == {AF: R4, "t2": ""}))
@@ -2603,7 +2626,28 @@ def on_070(test):
     """Group C2: the tests of group C1's data read group C1's own files (r7), which 0.8.0 keeps unchanged, and the settings as 0.7.0 gave them (as_070);
     group C2's are read by the tests of group C2."""
     def run(p):
-        return test(p.v070)
+        with demand_081():
+            return test(p.v070)
+    run.__name__ = test.__name__
+    return run
+
+
+@contextlib.contextmanager
+def demand_081():
+    """The files before group C3 give the driver demand tables in N·m where the flag is 0; their tests run with the exception as it was then."""
+    now = g.DEMAND["values unit"]
+    g.DEMAND["values unit"] = ("N·m", "N·m at the axle")
+    try:
+        yield
+    finally:
+        g.DEMAND["values unit"] = now
+
+
+def on_081(test):
+    """Group C3: the tests of group C2's data and of 0.8.1 read their own files (r8b), which 0.9.0 keeps unchanged, and the settings as 0.8.1 gave them."""
+    def run(p):
+        with demand_081():
+            return test(p.v081)
     run.__name__ = test.__name__
     return run
 
@@ -2905,24 +2949,215 @@ def f1_written_outputs(p):
         assert not [n for n, t in files.items() if "unit not proven" in t or "the unit is not proven" in t]
 
 
-F1_PRIVATE = [f1_19532_metadata, f1_no_unit_is_doubted_and_given, f1_records_are_fresh, baseline_080_is_kept, f1_written_outputs]
+F1_PRIVATE = [on_081(t) for t in (f1_19532_metadata, f1_records_are_fresh, baseline_080_is_kept)] + [f1_no_unit_is_doubted_and_given, f1_written_outputs]
 SYNTHETIC += [f1_doubt_words_are_found]
 
 C2_SYNTHETIC = [c2_nonfinite_scalar, c2_nonfinite_table]
-C2_PRIVATE = [baseline_070_is_kept, c2_idle_deadbands, c2_front_wheel_drive, c2_8143_withdrawn, c2_8149, c2_19532_unit, c2_19532_inheritance,
-              c2_types_and_texts, c2_counts, c2_identity_area, c2_register, c2_2456, c2_8056, c2_9015_9653, c2_2241]
+C2_PRIVATE = [on_081(t) for t in (baseline_070_is_kept, c2_idle_deadbands, c2_front_wheel_drive, c2_8143_withdrawn, c2_8149, c2_19532_unit, c2_19532_inheritance,
+              c2_types_and_texts, c2_counts, c2_identity_area, c2_register, c2_2456, c2_8056, c2_9015_9653, c2_2241)]
 SYNTHETIC += C2_SYNTHETIC
+
+
+# --- group C3 (0.9.0): GM-E92-Group-C3-Research 05 and 07 -----------------------------------------------------------------------------------------
+
+MANUAL = {"8a2164ce": 363.0, "db1cc236": 363.0, "b9c84801": 363.0, "53cb9daf": 528.0}                                          # 0x066B48 is 0; largest value of 33050
+AXLE = {"46b84f3e": 10081.1, "f38ee864": 10081.1, "60193a56": 10081.1, "589c98e9": 13455.5, "1896370a": 13455.5, "880e50fa": 13455.5}
+C3_FORMULA = "value = float32 (kW; N·m at the axle if 0x066B48=1)"
+
+
+def c3_units_follow_the_flag(p):
+    """T-C3-01, T-C3-03: 33050 to 33053 are in kW in the four manual files, where 0x066B48 is 0, and in N·m at the axle in the six automatic ones; the
+    class stays confirmed with limitations, because HP Tuners shows no unit; the largest values are those of the research."""
+    assert {f.sha[:8] for f in p.flashes} == MANUAL.keys() | AXLE.keys()
+    for f in p.flashes:
+        s, flag = f.sha[:8], f.read(0x066B48, "B")[0]
+        unit, x = ("N·m at the axle" if s in AXLE else "kW"), ("rpm" if s == "53cb9daf" else "km/h")
+        assert flag == (s in AXLE), s
+        for k, h in DRIVER_DEMAND.items():
+            i = p.items[f.sha][k]
+            assert (i["hptId"], i["unit"], i["axes"]["x"]["unit"], i["scaling"]) == (h, unit, x, C3_FORMULA), (s, k)
+            limits = ["values unit: not shown by HP Tuners (here in %s)" % unit, "x unit: not shown by HP Tuners (here in %s)" % x]
+            assert i["limitations"] == limits and all(w in i["compared"] for w in limits) and not i["notVerified"], (s, k)
+            assert (i["hpTuners"], i["comparison"]["evidence"]) == ((LIMITED, "direct") if f.sha in p.ref["files"] else (IDENTICAL_LIMITED, "inherited")), (s, k)
+        assert round(max(v for r in p.items[f.sha]["driver_demand_torque_mode_a"]["values"][0] for v in r), 1) == {**MANUAL, **AXLE}[s]
+
+
+def c3_tables_keep_their_data(p):
+    """T-C3-02: stored numbers, values, address, type, scale, offset, size and axes of the four tables are those of 0.8.1 in all ten files, and the values
+    are the stored numbers: the unit is another name for them, not another scale."""
+    for sha, was in p.was081.items():
+        for k in DRIVER_DEMAND:
+            a, b = was[k], p.items[sha][k]
+            assert all(a[f] == b[f] for f in ("name", "address", "dataAddress", "fileOffset", "storedType", "scale", "offset", "size", "stored", "values", "axes", "firmware")), k
+            assert b["storedType"] == "float32" and (b["scale"], b["offset"]) == (1.0, 0.0)
+
+
+def c3_metadata_agree(p):
+    """RF-1, P1 and P4: definition, reference and coverage of 33050 to 33053 say the same: kW when the flag is 0, N·m at the axle when it is 1, no unit
+    shown by HP Tuners. None calls the values newton metres without the axle, except for the engine torque the code makes of them."""
+    for k, h in DRIVER_DEMAND.items():
+        d, fix = p.defined[k], p.ref["parameters"][k]
+        assert (d["units"], d["scaling_formula"]) == ("kW (N·m at the axle if 0x066B48=1)", C3_FORMULA)
+        assert fix["by_flag"] == {"cpu_address": "0x066B48", "when": {"0": {"units": "kW"}, "1": {"units": "N·m at the axle"}}} and "units" not in fix
+        text = " ".join([d["units"], d["scaling_formula"], d["evidence"], fix["correction"], fix["limit"]])
+        assert not re.search(r"\bNm\b|[Nn]ewton|torque unit", text), k
+        assert all(w in d["evidence"] for w in ("363.0 kW", "528.0 kW", "10081.1 N·m at the axle", "13455.5 N·m at the axle", "0x1D1556", "30000/(π·rpm)", "FUN_0034bdcc")), k
+        assert "shows no unit for the values" in fix["limit"] and "kW when" in fix["limit"] and "N·m at the axle when" in fix["limit"]
+        assert "N·m" not in re.sub(r"engine torque in N·m only if|N·m at the axle", "", text), k
+        row = next(c for c in p.ref["coverage"] if str(c["id"]) == h)
+        assert (row["extractedAs"], row["state"], row["unit"], row["identifiedBy"]) == (k, LIMITED, "", fix["support"])
+
+
+def c3_records_are_fresh(p):
+    """T-C3-06 to T-C3-08: each of the 16 records is what support() gives now, on its own file, after a direct comparison with no record of the four at hand;
+    only its data digest is new; the other 1,095 records are those of 0.8.1, in their order; with a record of 0.8.1 no other file inherits."""
+    old, now = p.v081.ref["digests"], p.ref["digests"]
+    rest = lambda x: [(k, v) for k, v in x.items() if k not in DRIVER_DEMAND]
+    assert list(old) == list(now) and rest(old) == rest(now) and sum(len(v) for _, v in rest(now)) == 1095
+    bare = dict(p.ref, digests=dict(rest(now)))
+    for f in p.flashes:
+        items = {i["id"]: i for i in g.run(f, p.defs, bare)}
+        stale = {i["id"]: i for i in g.run(f, p.defs, dict(p.ref, digests=old))} if f.sha not in p.ref["files"] else {}
+        for k in DRIVER_DEMAND:
+            assert [r["file"] for r in old[k]] == [r["file"] for r in now[k]] and len(now[k]) == 4
+            assert all(a["data"] != b["data"] and {**a, "data": ""} == {**b, "data": ""} for a, b in zip(old[k], now[k])), k
+            if stale:
+                assert stale[k]["hpTuners"] == items[k]["hpTuners"] == g.NOT_COMPARED and p.items[f.sha][k]["hpTuners"] == IDENTICAL_LIMITED, k
+            for r in (r for r in now[k] if r["file"] == f.sha):
+                assert (items[k]["hpTuners"], items[k]["comparison"]["evidence"]) == (LIMITED, "direct")
+                assert g.support(g.extract(f, g.merged(p.defined[k], p.ref["parameters"][k])), p.ref["parameters"][k], p.ref["files"][f.sha], f.sha, f.os) == r
+
+
+def c3_246_stays_open(p):
+    """T-C3-09, C3-01: 246 stays at 0x066668 and the byte at 0x04B3D1 stays a setting of its own without an HP Tuners ID; both bytes are equal in all ten
+    files. No text says which byte HP Tuners reads or writes; both say that an experiment with a licensed editor remains necessary."""
+    k = "hpt_246_dod_enable"
+    assert (p.defined[k]["cpu_address"], p.defined[COMPANION]["cpu_address"], p.ref["parameters"][COMPANION]["hpt"]) == ("0x066668", "0x04B3D1", None)
+    row = next(c for c in p.ref["coverage"] if c["id"] == 246)
+    assert (row["extractedAs"], row["state"]) == (k, g.BY_CODE)
+    for f in p.flashes:
+        want = 0 if f.sha[:8] in ("db1cc236", "589c98e9") else 1
+        assert (f.read(0x066668, "B")[0], f.read(0x04B3D1, "B")[0]) == (want, want) and all(p.items[f.sha][x]["values"] == [[[want]]] for x in (k, COMPANION))
+        for i in (p.items[f.sha][x] for x in (k, COMPANION)):
+            text = i["limit"] + " " + i["firmwareEvidence"] + " " + i["correction"]
+            assert "Which byte HP Tuners reads or writes is not known." in text and "an experiment with a licensed VCM Editor remains necessary" in text, i["id"]
+            assert not re.search(r"by HP Tuners|HP Tuners (appears to )?(writes?|reads?|changes?|toggles?)\b|writes? both|reads? both", text.replace("Which byte HP Tuners reads or writes is not known.", "")), i["id"]
+
+
+def c3_2480_2481(p):
+    """T-C3-10, T-C3-11, T-C3-13: 2480 at 0x0AE54C is 2 km/h and 2481 at 0x0AE550 is 8 km/h in all ten files; named by what the code does with them, both agree by
+    value and are not proven; the texts say that HP Tuners' two names stand crosswise. 0x0AE458, the width of an oil temperature limit, is read as nothing."""
+    want = {N2480: ("2480", "DoD Vehicle Speed Hysteresis", "0x0AE54C", 2.0, "DoD Minimum VSS", 1), N2481: ("2481", "DoD Minimum Vehicle Speed", "0x0AE550", 8.0, "DoD Minimum VSS Hyst", 5)}
+    for k, (h, name, at, value, theirs, mph) in want.items():
+        d, fix = p.defined[k], p.ref["parameters"][k]
+        assert (d["name"], d["cpu_address"], d["data_type"], d["units"], d["defined_in"], d["confidence"]) == (name, at, "float32", "km/h", "Group C3", "medium")
+        assert (fix["hpt"], fix["hpt_name"], fix["hpt_value"], fix["hpt_unit"], fix["identity"]) == (h, theirs, mph, "mph", "weak") and k not in p.ref["digests"]
+        assert "agreement by value, not proven identity" in fix["limit"] and "crosswise to the code" in fix["limit"] and theirs in fix["limit"] and "FUN_00355180" in d["evidence"]
+        assert fix["support"] == "values; the firmware code gives the other role"
+        row = next(c for c in p.ref["coverage"] if str(c["id"]) == h)
+        assert (row["extractedAs"], row["state"], row["identifiedBy"], row["name"]) == (k, g.AGREES, fix["support"], theirs)
+        for f in p.flashes:
+            i = p.items[f.sha][k]
+            assert i["values"] == [[[value]]] and (i["unit"], i["hptName"], i["address"]) == ("km/h", theirs, at)
+            assert i["hpTuners"] == (g.AGREES if f.sha in p.ref["files"] else g.UNPROVEN) and i["comparison"]["confirmedAs"] == "" and i["limit"] == fix["limit"]
+    assert "hysteresis added to the minimum speed" in p.defined[N2480]["evidence"] and "is the minimum speed" in p.defined[N2481]["evidence"]
+    assert not [d["id"] for d in p.defined.values() if "0x0AE458" in (d["cpu_address"], d.get("data_cpu_address"))]
+
+
+def c3_2480_2481_exchanged(p):
+    """T-C3-12: with the two addresses exchanged, both differ from what HP Tuners shows in every captured file, so the seven files tell the two apart."""
+    swap = {N2480: "0x0AE550", N2481: "0x0AE54C"}
+    defs = dict(p.defs, parameters=[dict(d, cpu_address=swap[d["id"]], data_cpu_address=swap[d["id"]]) for d in p.defs["parameters"] if d["id"] in swap])
+    ref = dict(p.ref, parameters={k: v for k, v in p.ref["parameters"].items() if k in swap}, extra=[], coverage=[], digests={},
+               files={s: dict(f, values={k: v for k, v in f["values"].items() if k in swap}) for s, f in p.ref["files"].items()})
+    for f in p.flashes:
+        if f.sha in p.ref["files"]:
+            for k, d in ((d["id"], d) for d in defs["parameters"]):
+                i = g.extract(f, g.merged(d, ref["parameters"][k]))
+                assert g.settle(i, ref["parameters"][k], ref["files"][f.sha]["values"][k])["result"] == g.DIFFERS, k
+
+
+def c3_counts(p):
+    """T-C3-14: 610 confirmed, 425 identified by firmware code, 15 not proven, 90 missing (60 of them not located), 3 patches, 1,143 IDs; 1,050 IDs extracted
+    by 1,074 active definitions. Against 0.8.1 the state of 2480 and of 2481 changes, and of no other ID."""
+    kind = lambda s: ("confirmed" if s in (g.CONFIRMED, g.SHARED, g.LIMITED) else "code" if s == g.BY_CODE else "weak" if s == g.AGREES
+                      else "patch" if s.startswith("HP Tuners operating system patch") else "missing")
+    rows = p.ref["coverage"]
+    got = collections.Counter(kind(c["state"]) for c in rows)
+    assert got == {"confirmed": 610, "code": 425, "weak": 15, "missing": 90, "patch": 3} and len(rows) == len({c["id"] for c in rows}) == 1143, got
+    assert sum(c["state"] == "not located" for c in rows) == 60 and sum(1 for c in rows if c["extractedAs"]) == 1050 and len(p.defined) == 1074
+    assert {a["id"]: a["state"] for a, b in zip(p.v081.ref["coverage"], rows) if a != b} == {2480: "the code contradicts the Round 5 place", 2481: "not located"}
+
+
+def baseline_081_is_kept(p):
+    """T-C3-15: every field of every setting of the accepted 0.8.1 in all ten files. Only the settings in GROUP_C3 change, each in exactly the fields listed:
+    the unit follows only where the flag is 0, and the result of the first definition is kept only where HP Tuners was read. Two are added, before the five extra ones."""
+    follows = {"unit", "compared", "comparison", "limitations"}
+    for sha, before in p.was081.items():
+        now = p.items[sha]
+        assert list(before) == [k for k in now if GROUP_C3.get(k) != "(new)"] and list(now)[-7:-5] == [N2480, N2481]
+        got = {k: {f.split(".")[0] for f in changed(i, now[k])} for k, i in before.items()}
+        want = {k: v for k, v in GROUP_C3.items() if v != "(new)"}
+        for k in DRIVER_DEMAND:
+            want[k] = want[k] - (follows if sha[:8] in AXLE else set()) - (set() if sha in p.ref["files"] else {"suppliedResult"})
+        assert {k: v for k, v in got.items() if v} == want, sha[:8]
+
+
+def c3_segments_keep_their_names(p):
+    """Deferred by the owner: the names of the segments, their limits, part numbers and checksums are those of 0.8.1."""
+    assert [s[1] for s in g.SEGMENTS] == ["System", "Diagnostics", "Fuel system", "Engine operation", "Engine calibration"]
+    old = {r["snapshot"]["sourceSha256"]: r["segments"] for r in (json.loads(x.read_text(encoding="utf-8")) for x in BASELINE_081.glob("*/extraction.json"))}
+    assert len(old) == 10 and all(json.loads(json.dumps(f.segments)) == old[f.sha] for f in p.flashes)
+
+
+def c3_written_outputs(p):
+    """In the files as written, read by default, for a manual and an automatic captured file and a manual one that inherits: JSON, CSV and report give the seven
+    settings group C3 touches the same fields; tables.csv the unit; coverage.csv the row. A report never says N·m for the values of a manual file."""
+    sources = {g.Flash(pathlib.Path(s).read_bytes()).sha: s for s in glob.glob(str(LOCAL / "source" / "bin" / "*.bin"))}
+    for sha in (s for s in sources if s[:8] in ("53cb9daf", "f38ee864", "b9c84801")):
+        with tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()):
+            assert g.main([sources[sha], "--out", str(pathlib.Path(out) / "o")]) in (0, None)
+            files = {n: (pathlib.Path(out) / "o" / n).read_text(encoding="utf-8-sig") for n in g.FILES}
+        rows = {n: list(csv.DictReader(io.StringIO(files[n]))) for n in ("calibrations.csv", "tables.csv", "coverage.csv")}
+        doc = json.loads(files["extraction.json"])
+        page = json.loads(re.search(r'<script type="application/json" id="d">(.*?)</script>', files["report.html"], re.S).group(1))
+        j, h, c = ({i["id"]: i for i in x} for x in (doc["calibrations"], page["calibrations"], rows["calibrations.csv"]))
+        assert doc["snapshot"]["toolVersion"] == "0.9.0" and j.keys() == h.keys() == c.keys() and len(j) == 1074
+        cover = {r["id"]: r for r in rows["coverage.csv"]}
+        for k in GROUP_C3:
+            for f in ("name", "address", "unit", "storedType", "scaling", "firmwareEvidence", "limit", "correction", "identifiedBy", "hpTuners", "hptId", "hptName", "compared", "suppliedResult"):
+                assert j[k][f] == h[k][f] == c[k][f] == p.items[sha][k][f], (k, f)
+            assert "; ".join(j[k]["limitations"]) == c[k]["limitations"] and "; ".join(j[k]["limitations"]) == h[k]["limitations"], k
+            if j[k]["hptId"]:
+                r = cover[j[k]["hptId"]]
+                assert (r["extractedAs"], r["identifiedBy"]) == (k, j[k]["identifiedBy"]), k
+        for k in DRIVER_DEMAND:
+            cells = [r for r in rows["tables.csv"] if r["id"] == k]
+            assert len(cells) == 289 and {r["unit"] for r in cells} == {j[k]["unit"]} == {"N·m at the axle" if sha[:8] in AXLE else "kW"}
+        assert not [n for n, t in files.items() if "Newton metres comes from" in t or "HP Tuners appears to write both" in t or "(here in N·m)" in t]
+
+
+def c3_register(p):
+    """The backlog says what is done (RF-1, C3-02), what stays open (C3-01, with a licensed editor) and what is deferred (segment names, R-12, C4)."""
+    text = re.sub(r"\s+", " ", (ROOT / "ENGINEERING_BACKLOG.md").read_text(encoding="utf-8"))
+    part = text[text.index("**Work group C3 (0.9.0"):]
+    part = part[:part.index("**Round 6 work group C4")]
+    assert all(w in part for w in ("RF-1", "C3-02", "C3-01 stays open", "licensed VCM Editor", "agrees, not proven", "segment names", "R-12", "acceptance gate"))
+
+
+C3_PRIVATE = [c3_units_follow_the_flag, c3_tables_keep_their_data, c3_metadata_agree, c3_records_are_fresh, c3_246_stays_open, c3_2480_2481, c3_2480_2481_exchanged,
+              c3_counts, baseline_081_is_kept, c3_segments_keep_their_names, c3_written_outputs, c3_register]
 
 PRIVATE = [all_files_extract, captures_agree, uncaptured_files_claim_no_proof, confidence_identity_and_result_stay_apart,
            trouble_codes_agree,            coverage_is_complete, coverage_states_are_the_results, confirmations_are_counted_apart,
            every_setting_has_the_class_the_policy_gives, the_groups_behind_the_limits, inherited_text_keeps_tolerances_and_limits, inferred_axes_are_marked, axes_of_the_firmware, firmware_scales_are_kept, values_are_plausible,
-           baseline_040_is_kept,            baseline_050_is_kept, baseline_051_is_kept, baseline_052_is_kept, the_untraced_axes_are_the_eight, baseline_053_is_kept, *GROUP_B_PRIVATE, *C1_PRIVATE, *C2_PRIVATE, *F1_PRIVATE]
+           baseline_040_is_kept,            baseline_050_is_kept, baseline_051_is_kept, baseline_052_is_kept, the_untraced_axes_are_the_eight, baseline_053_is_kept, *GROUP_B_PRIVATE, *C1_PRIVATE, *C2_PRIVATE, *F1_PRIVATE, *C3_PRIVATE]
 
 
 def main():
     failed = 0
     jobs = [(t, ()) for t in SYNTHETIC]
-    if (LOCAL / "definitions-r8b.json").is_file():
+    if (LOCAL / "definitions-r9.json").is_file():
         try:
             p = Private()
             jobs += [(t, (p,)) for t in PRIVATE]
