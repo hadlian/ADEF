@@ -83,14 +83,16 @@ table levels, which were checked only on controlled test copies
 documented limitations** (2026-12-16, owner; `tools/maxxecu_extract.py`
 0.2.0). It was compared with MTune on two files from one Porsche 914
 (ENGINEERING_BACKLOG.md). **GM E92 calibration extraction is active**
-(started 2026-12-16; `tools/gm_e92_extract.py` 0.7.0; Round 6A accepted
+(started 2026-12-16; `tools/gm_e92_extract.py` 0.8.1; Round 6A accepted
 2026-12-17, REPORT.md §56; work group B accepted 2026-12-18, REPORT.md §57;
-work group C1 accepted 2026-12-19, REPORT.md §58; each after independent
-review). It writes 1,071 calibrations and was compared with HP Tuners on seven
-Corvette LT1 and LT4 files; 610 of the 1,143 HP Tuners parameters are
-confirmed (463 without limitation), 421 are identified by firmware code and 96
-are not extracted (93 missing, 3 operating system patches). Work groups C2, C3
-and C4 are open (ENGINEERING_BACKLOG.md).
+work group C1 accepted 2026-12-19, REPORT.md §58; work group C2 accepted
+2026-12-21, REPORT.md §59; each after independent review, C2 by one reviewer
+under an owner exception for that release). It writes 1,072 calibrations and
+was compared with HP Tuners on seven Corvette LT1 and LT4 files; 610 of the
+1,143 HP Tuners parameters are confirmed (463 without limitation), 425 are
+identified by firmware code, 13 agree but are not proven and 95 are not
+extracted (92 missing, 3 operating system patches). Work groups C3 and C4 are
+open (ENGINEERING_BACKLOG.md).
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For

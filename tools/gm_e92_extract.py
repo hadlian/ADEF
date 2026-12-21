@@ -44,7 +44,7 @@ import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "local" / "gm-e92"
-VERSION = "0.7.0"
+VERSION = "0.8.1"
 GAP, FULL = 0x3FFFF0, 0x400000           # a raw readout leaves out the 16 empty bytes at 0x00FFF0
 IDENTITY = (0x010000, 0x040000)          # can hold the identity of the ECU: never read
 SEGMENTS = ((2, "System", 0x040000, 0x043000), (3, "Diagnostics", 0x043000, 0x048000), (4, "Fuel system", 0x048000, 0x04A000),
@@ -493,6 +493,9 @@ def compare(item, table, z=0, slack=None, value_slack=None, parts=None):
     if [len(r) for r in ours] != [len(r) for r in cells]:
         problem("values", "size %s, HP Tuners %s" % (shape(ours), shape(cells)))
         return found
+    for r in ours:                                                     # group C2: NaN and infinity are no data on the extracted side either
+        for a in r:
+            finite(a, item["id"])
     total, shown, close = len(ours) * len(ours[0]), sum(b is not None for r in cells for b in r), allowed(value_slack, item["unit"], item["id"])
     rescaled = RESCALED.get(item["id"])
     try:
@@ -633,11 +636,12 @@ def settle(item, fix, captured):
     good = CORRECTED if good == CONFIRMED and fix.get("correction") else good
     if "hpt_value" in fix:
         shown, unit, close = finite(captured, item["id"]), fix.get("hpt_unit", ""), finite(fix["tolerance"], item["id"])
+        extracted = finite(item["values"][0][0][0], item["id"])          # group C2: NaN and infinity are no data on the extracted side either
         text, problems = "HP Tuners shows %s%s" % (fix.get("hpt_text", {}).get(str(shown)) or number(shown), " " + unit if unit else ""), []
         affine = DISPLAY_AFFINE.get(item["id"])
         try:
             if affine and (item["unit"], unit) == affine[:2]:                # D-C4: only the listed setting, in the listed units on both sides
-                expected = item["values"][0][0][0] * affine[2] + affine[3]
+                expected = extracted * affine[2] + affine[3]
                 problems = [] if abs(expected - shown) <= close else ["the value differs"]
                 if problems:
                     note(parts, "values", OTHER)
@@ -647,11 +651,11 @@ def settle(item, fix, captured):
                 note(parts, "values unit", DISPLAY_CONVERSION, conversion)  # in place of "HP Tuners shows °F, here °C difference"
             else:
                 may = APPROVED.get(item["id"], {}).get("values unit", ())
-                problems = [] if abs(item["values"][0][0][0] - shown if not unit and item["unit"] in may else convert(item["values"][0][0][0], item["unit"], unit) - shown) <= close else ["the value differs"]
+                problems = [] if abs(extracted - shown if not unit and item["unit"] in may else convert(extracted, item["unit"], unit) - shown) <= close else ["the value differs"]
                 if problems:
                     note(parts, "values", OTHER)
                 else:                                                        # the tolerance is named only where it was needed
-                    note_agreement(parts, "values", close if not same(item["values"][0][0][0], shown, unit, item["unit"], 0, may) else 0, unit)
+                    note_agreement(parts, "values", close if not same(extracted, shown, unit, item["unit"], 0, may) else 0, unit)
                 note_unit(parts, "values unit", unit, item["unit"], may)
         except Refusal as e:
             problems = [GAPPED + str(e)]
@@ -1114,8 +1118,8 @@ def main(argv=None):
     ap = Arguments(description="Extract GM E92 calibrations into readable files.")
     ap.add_argument("flash")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r7.json"))
-    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r7.json"), help="HP Tuners tables and corrections (optional)")
+    ap.add_argument("--definitions", default=str(LOCAL / "definitions-r8b.json"))
+    ap.add_argument("--reference", default=str(LOCAL / "hpt-reference-r8b.json"), help="HP Tuners tables and corrections (optional)")
     a = ap.parse_args(argv)
     try:
         flash = Flash(pathlib.Path(a.flash).read_bytes())

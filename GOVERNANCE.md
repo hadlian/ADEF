@@ -294,6 +294,18 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   SC-1 to SC-16. Work groups C2 (firmware research), C3 (controlled
   application experiments) and C4 (corpus expansion), Round 7, resuming
   E92-COMP-01 and a tag each need separate owner authorization.
+  **GM E92 work group C2 is ACCEPTED** (2026-12-21, owner) as extractor
+  0.8.1 (REPORT.md §59), implemented on branch `gm-e92/group-c2` from
+  `93eafc2` with owner decisions D-1 to D-7. Grok and Antigravity both
+  accepted the research. Grok reviewed the implementation: 0.8.0, amend
+  before acceptance (F-1), then 0.8.1, ACCEPT with no blocking finding.
+  **Release-specific exception** (2026-12-21, owner): 0.8.1 is accepted on
+  one independent implementation review instead of two, because Antigravity
+  was unavailable due to usage limits. Its implementation review is
+  deferred, not cancelled. The exception holds for 0.8.1 only. It
+  changes neither A.1 nor the two-reviewer practice for later releases.
+  Work groups C3 and C4, Round 7, resuming E92-COMP-01 and a tag each need
+  separate owner authorization.
 
 - **Privacy governance revision** (2026-12-19, owner): A.6 now protects
   personal, confidential and security-sensitive information only, and

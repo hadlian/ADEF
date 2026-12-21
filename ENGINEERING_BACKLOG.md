@@ -557,15 +557,56 @@ ECU engineering is the priority following AiM XRK closeout.
         (Grok N-1, Antigravity AG-C1-01) is settled by the privacy revision
         of 2026-12-19 (GOVERNANCE.md A.6); not reopened.
       - Grok worked signed out of Drive (N-6); its package is kept locally.
-    - **Defensive programming (not started; not blocking):** `settle()`
-      called directly does not refuse a non-finite extracted or shown value;
-      it reports a difference (Grok N-4). The read path and `run()` refuse
-      non-finite values, so no extraction is affected. Make `settle()` refuse
-      them itself.
-  - **Round 6 work group C2, C3 and C4 (not started; each needs owner
+    - **Defensive programming:** `settle()` called directly did not refuse a
+      non-finite extracted value (Grok N-4). Done in 0.8.0 (work group C2):
+      one guard in the scalar branch and one in `compare()`, each with its
+      own mutation test. Axis values are not guarded (R-12, open).
+  - **Round 6 work group C2: accepted** (2026-12-21, owner; extractor 0.8.1;
+    REPORT.md §59). Research `GM-E92-Group-C2-Consolidated-Research`,
+    accepted by Grok and Antigravity; owner decisions D-1 to D-7. The
+    implementation was accepted by Grok alone, under an owner exception for
+    this release (GOVERNANCE.md).
+    - 2242 (0x0A2E0C) and 2245 (0x06E1F4) added; 438 moved to 0x0668B4;
+      8143 withdrawn (the code uses 0x044F9C as a filter coefficient; label
+      "the code contradicts the name", D-1); 5016, 5017, 438 and 2456 (D-2)
+      identified by firmware code; 8149 lowered to not proven; 189 and 190
+      int16 (D-3); 19532 in N·m of engine torque, SCALED kept (D-B1), its
+      four inheritance records regenerated; texts of 190, 191, 9015, 9653
+      and 8056 (8056 stays not proven, D-4).
+    - Counts: 610 confirmed (463 without limitation, 147 with limitations),
+      425 identified by firmware code, 13 not proven, 61 not located, 92
+      missing in all, 3 patches; 1,048 IDs extracted by 1,072 definitions
+      (464 settings confirmed without limitation, 138 with limitations).
+    - Corrected in 0.8.1 (Grok's review of 0.8.0, F-1): the scaling formula
+      and the evidence of 19532 still said that its unit is not proven; the
+      formula is now "raw * 0.25 N·m", the coverage row carries the label of
+      the setting, and the four records are regenerated. No value, class or
+      count changes.
+    - **Open from C2** (none started; each needs owner authorization):
+      - **Antigravity's implementation review** of 0.8.1 is deferred (usage
+        limits). Any finding it brings is handled as new work.
+      - **RF-1:** whether 33050 to 33053 are kW in the manual files
+        (recorded only, D-6). It needs HP Tuners' display unit for a manual
+        file.
+      - **R-11:** the actuator behind r14+0x35F8; until it is known, 8056
+        stays not proven.
+      - **R-12:** non-finite axis values are not guarded in `compare()`.
+      - **N-1 (Grok, 0.8.0):** when HP Tuners' table has another shape,
+        `compare()` reports the size before it looks for a non-finite value.
+      - **2241** stays not located (0x0A3720 is a latch threshold, not a
+        deadband).
+      - **Coolant curves of D-B2** (C2-06 below): places and consumers are
+        known, the identities are not.
+      - **2456:** `FUN_0035549c` also writes r15+0x1F74 (Grok N-R4); add it
+        to the evidence once reproduced. That r15+0x1F74 is the DoD fuel-cut
+        state is inferred.
+      - **Mutation harness:** the version and default-file mutations name a
+        version, so they must be re-anchored before the 285 earlier code
+        mutations are run on 0.8.1 or later.
+  - **Round 6 work group C3 and C4 (not started; each needs owner
     authorization):** the remaining items of the consolidated research
     register (`GM-E92-Group-C-Consolidated-Research`, 08):
-    - **C2, firmware research (static, read-only):**
+    - **C2, firmware research (static, read-only; done, see above):**
       - C2-01: what 0x0A2468 is, compared with vehicle speed in
         `FUN_00310fac`;
       - C2-02: the real places of 2242 and 2245, near `FUN_00310bcc`;
@@ -573,8 +614,9 @@ ECU engineering is the priority following AiM XRK closeout.
         `FUN_002882ac`);
       - C2-04: 438, 0x0668B4 and 0x04808E (with C3-03);
       - C2-05: the unit of 19532, through the callers of `FUN_001d5c1c`;
-      - C2-06: the four coolant curves at 0x074F6C, 0x074FBA, 0x075008 and
-        0x075056;
+      - C2-06: the four coolant curves of D-B2, at 0x0818A0, 0x0AA24E,
+        0x0AA262 and 0x08EDF6 (consumers FUN_0025dc74, FUN_0031e5ec and
+        FUN_002a8244); their identity is unresolved;
       - C2-07: the 93 missing and 16 unproven IDs and the rejected Round 5
         places;
       - C2-08: which speed source is active (mode byte 0x04803C,
@@ -583,7 +625,9 @@ ECU engineering is the priority following AiM XRK closeout.
       HP Tuners; not authorized):**
       - C3-01: whether 246 is at 0x066668 or 0x04B3D1;
       - C3-02: 2480 and 2481 crosswise;
-      - C3-03: whether 438 is at 0x04808E or 0x0668B4.
+      - C3-03: whether 438 is at 0x04808E or 0x0668B4: closed as a required
+        experiment by the C2 firmware trace (D-5); optional corroboration
+        only.
     - **C4, corpus expansion:**
       - C4-01: a calibration of this operating system with a transfer case or
         front drive, for 9015 and 438;

@@ -67,6 +67,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 56. GM E92 Round 6A acceptance record — extraction tool 0.5.4 accepted; work groups B and C open (2026-12-17)
 - 57. GM E92 work group B acceptance record — extraction tool 0.6.1 accepted; work group C open (2026-12-18)
 - 58. GM E92 work group C1 acceptance record — extraction tool 0.7.0 accepted; work groups C2 to C4 open (2026-12-19)
+- 59. GM E92 work group C2 acceptance record — extraction tool 0.8.1 accepted; work groups C3 and C4 open (2026-12-21)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -10620,4 +10621,125 @@ speed scale origin, the display rule of 2437), the observations above, and
 work groups C2 (C2-01 to C2-08), C3 (C3-01 to C3-03) and C4 (C4-01, C4-02).
 
 Section 57 and earlier sections are unchanged apart from the added index
+line.
+
+## 59. GM E92 work group C2 acceptance record — extraction tool 0.8.1 accepted; work groups C3 and C4 open (2026-12-21)
+
+The owner accepted `tools/gm_e92_extract.py` 0.8.1 on 2026-12-21. This is
+work group C2 of the Group C research. Baseline: 0.7.0,
+`93eafc22f5efd3ad349a7f86a0ae601bf8ea1049`. Version 0.8.0 was a candidate
+only; it was never accepted or committed. GM E92 extraction stays active;
+work groups C3 and C4 are open.
+
+### 59.1 What 0.8.1 changes from 0.7.0
+
+0.8.1 implements `GM-E92-Group-C2-Consolidated-Research` (documents 03 to
+07) with owner decisions D-1 to D-7:
+
+- **Added.** 2242 (0x0A2E0C, 10 rpm) and 2245 (0x06E1F4, 3 rpm), the idle
+  deadbands, identified by firmware code.
+- **Moved.** 438, Front Wheel Drive, from 0x04808E to 0x0668B4, identified
+  by firmware code.
+- **Withdrawn (D-1).** 8143: the code uses 0x044F9C as a filter coefficient.
+  Its coverage state is "the code contradicts the name".
+- **Classes.** 5016, 5017 and 2456 (D-2) are identified by firmware code;
+  8149 is lowered to not proven; 8056 stays not proven (D-4).
+- **Types (D-3).** 189 and 190 are int16; 191 already was.
+- **Unit.** 19532 is N·m of engine torque in both transmission
+  configurations. Its scale, its HP Tuners comparison factor (D-B1) and its
+  class, confirmed with limitations, are unchanged. Its four inheritance
+  records were made again by `support()` from direct comparisons; the other
+  1,107 of 1,111 records are unchanged.
+- **Non-finite values.** `settle()` and `compare()` refuse a NaN or an
+  infinity on the extracted side.
+- **Data files.** `definitions-r8b.json` (`0538d422…`),
+  `hpt-reference-r8b.json` (`4e34f1a4…`) and `research-record-r8.json`
+  (`b9910bb6…`) are new and private. All earlier files are kept.
+
+No extracted value changed in the ten files. Against 0.7.0, 15 settings
+change in the listed fields only.
+
+### 59.2 Accepted results
+
+| Item | Result |
+|---|---|
+| Settings extracted per file | 1,072 |
+| Confirmed settings | 464 without limitation, 138 with limitations (602) |
+| HP Tuners IDs (1,143) | 610 confirmed (463 without limitation, 147 with limitations), 425 identified by firmware code, 13 agree but unproven, 92 missing (61 of them not located), 3 operating system patches |
+| GM E92 tests | 162 passed, 0 failed |
+| Other suites | core 52/52, AiM adapter 56/56, AiM validation 16/16, MaxxECU 34/34, time series 148/148, protected information 47/47, MoTeC M1 phase E2 gate MET |
+| Code mutations | on 0.8.0, 285 earlier ones: 284 noticed, 1 equivalent; on 0.8.1, the 10 of group C2: all noticed |
+| Data mutations | 23: 22 noticed, 1 refused, 0 missed |
+
+The 285 earlier code mutations were not run again on 0.8.1, whose code
+differs from 0.8.0 only in the version and two default file names. Grok
+examined and accepted that.
+
+### 59.3 Research acceptance
+
+Both reviewers accepted the consolidated research with no blocking finding
+and supported D-1 to D-7:
+
+- **Antigravity:** ACCEPT, one editorial observation (AG-C2F-01). Drive
+  folder `reviews/GM-E92-Group-C2-Final-Research-Review-Antigravity`, copied
+  to `local/gm-e92/reviews-c2-consolidated/antigravity/` (list `d6694568…`;
+  every listed file matches). The 0.8.0 implementation package said that
+  this review had not been supplied. It was found on Drive and verified at
+  this closeout.
+- **Grok:** ACCEPT, six observations (N-R1 to N-R6). Drive folder
+  `reviews/GM-E92-Group-C2-Consolidated-Research-Review-Grok`, local copy
+  `local/gm-e92/reviews-c2-consolidated/grok/` (list `0c17014f…`; every file
+  matches).
+
+### 59.4 Implementation reviews
+
+- **0.8.0, Grok: AMEND BEFORE ACCEPTANCE.** One blocking finding, F-1: 19532
+  was published in N·m while its scaling formula and part of its evidence
+  still said that the unit is not proven. The implementer had left the text
+  so that approved data digests would stay the same; the review rejected
+  that reason. Everything else was reproduced. Package
+  `reviews/GM-E92-v080-C2-Implementation-Acceptance-Review-Grok`, 70 files
+  (list `449ca4c5…`).
+- **0.8.1, the correction.** The formula is `raw * 0.25 N·m`, the clause is
+  removed and the four records are made again. The implementer also found
+  and corrected the coverage row of 19532, whose label had not followed its
+  setting. Six tests were added. Package
+  `reviews/GM-E92-Group-C2-v081-Corrective-Review`, 38 files (list
+  `942b8774…`).
+- **0.8.1, Grok: ACCEPT.** F-1 closed, no blocking finding, one
+  informational observation (Drive was signed out). Package
+  `reviews/GM-E92-Group-C2-v081-Final-Acceptance-Grok`, 53 files (list
+  `03551094…`).
+- **Antigravity: deferred.** It did not review the implementation of 0.8.0
+  or 0.8.1, because of usage limits.
+
+Local copies of the Grok implementation reviews are in
+`local/gm-e92/reviews-c2-implementation/`. Grok checked tool `c2f10e76…` and
+tests `4ec76ee2…`; the committed files are those files. The backlog changed
+after the review only to record the acceptance and the open items.
+
+### 59.5 Owner exception for this release
+
+GM E92 implementations have been accepted on two independent reviews. For
+0.8.1 the owner accepted one, Grok's, because Antigravity was unavailable.
+The exception holds for this release only and changes no standing rule
+(GOVERNANCE.md A.1 and the group C2 entry).
+
+### 59.6 What is committed
+
+The tool, its tests and four documents (README.md, REPORT.md,
+ENGINEERING_BACKLOG.md, GOVERNANCE.md). Nothing from `local/gm-e92/`: the
+data files, flash files, `.hpt` files, the Ghidra project and the review
+packages stay out of the repository. No tag.
+
+### 59.7 Open work
+
+Listed in ENGINEERING_BACKLOG.md under GM E92: the items open from C2 (the
+deferred Antigravity review, RF-1, R-11, R-12, N-1, 2241, the four coolant
+curves, 2456's extra writer and the mutation anchors), the limitations of
+earlier versions that still stand, and work groups C3 (C3-01, C3-02) and C4
+(C4-01, C4-02). C3-03 is closed as a required experiment (D-5). E92-COMP-01
+stays suspended and Round 7 is not started.
+
+Section 58 and earlier sections are unchanged apart from the added index
 line.
