@@ -14,6 +14,10 @@ adef.consumer, which reads only the envelope. A later run on the same source
 replaces the earlier result. Source files are only read; a file that changes
 during the run is refused.
 
+How the adapter got the data, and what it did without, is the `method` of its
+registration. It is shown by --list and with each result, and stored in the
+run metadata, not in the content.
+
 A source's name or path can hold personal information, so neither is ever
 printed or stored: files are numbered in the order given. The text of an
 exception can repeat a path, so only its type is told, unless the adapter
@@ -68,8 +72,10 @@ def extract_file(path) -> dict:
     identity = _guarded("identity-failed", manifest.identity, str(path)) if manifest.identity else source
     if sha256_hex(_guarded("read-failed", path.read_bytes)) != source:
         raise ExtractionError("source-changed", "the file changed while it was read")
-    return _guarded("extraction-failed", lambda: build_envelope(manifest.adapter_id, manifest.adapter_version, identity, items, levels,
-                                                                warnings, verification=verification))
+    envelope = _guarded("extraction-failed", lambda: build_envelope(manifest.adapter_id, manifest.adapter_version, identity, items, levels,
+                                                                    warnings, verification=verification))
+    envelope["runMetadata"]["method"] = manifest.method
+    return envelope
 
 
 def formats() -> list:
@@ -101,7 +107,7 @@ def main(argv=None) -> int:
         sys.stdout.reconfigure(errors="backslashreplace")          # a letter the console cannot show must not stop the run
     if a.list:
         for f in formats():
-            print("%-32s %-8s %s" % (f["adapter"], f["version"], " ".join(f["formats"])))
+            print("%-32s %-8s %s\n    %s" % (f["adapter"], f["version"], " ".join(f["formats"]), f["method"]))
         return 0
     if not a.files or not a.out:
         ap.error("give at least one FILE and --out FOLDER, or --list")
@@ -116,7 +122,7 @@ def main(argv=None) -> int:
             print("  not extracted (%s): %s" % (e.status, e))
             continue
         print(consumer.describe(envelope))
-        print("  content hash: %s\n  result: %s" % (envelope["runMetadata"]["contentHash"], path))
+        print("  method: %s\n  content hash: %s\n  result: %s" % (envelope["runMetadata"]["method"], envelope["runMetadata"]["contentHash"], path))
     return 1 if failed else 0
 
 

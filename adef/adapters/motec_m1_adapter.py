@@ -1,7 +1,9 @@
 """MoTeC M1 package adapter, ``motec-m1-pkg`` (M1-B production implementation).
 
-NOT REGISTERED. This module never calls adef.core.registry.register(); M1-B's
-authorization excludes adapter registration (GOVERNANCE.md section B).
+REGISTERED since Product Integration 02 (GOVERNANCE.md section B), through
+``detect`` and ``extract`` as they are; see the end of this module. The
+registry passes a path only, so a registered extraction never has references:
+enrichment stays with ``extract``, ``run`` and tools/motec_m1_extract.py.
 
 Two strictly separated layers (plan r4 section 2):
   * mandatory binary extraction from the package alone: stored calibration
@@ -18,7 +20,8 @@ with a specific code (``M1Refusal``):
   4 stores (GUID, chunks, SecurityGroups, committed marker)  5 selection (D-5)
   6 values  7 canonical items, coverage and provenance.
 
-Only adef.core.envelope is used from the core; the core is unchanged (D-9:
+Only adef.core.envelope, and adef.core.registry to register, are used from
+the core; the core is unchanged (D-9:
 non-finite values are handled here, and the envelope is checked with
 ``json.dumps(..., allow_nan=False)``).
 
@@ -46,6 +49,7 @@ from __future__ import annotations
 import json
 
 from adef.core.envelope import CanonicalItem, build_envelope, canonical_bytes
+from adef.core.registry import AdapterManifest, register
 from adef.adapters import motec_m1_container as C
 from adef.adapters import motec_m1_dictionary as D
 from adef.adapters import motec_m1_store as S
@@ -423,3 +427,25 @@ def run(path, references=None, limits=C.LIMITS):
     env = build_envelope(ADAPTER_ID, ADAPTER_VERSION, sha, items, counts, warnings, verification)
     json.dumps(env["content"], allow_nan=False)        # R-24: strict JSON or fail closed
     return env
+
+
+# ------------------------------------------------------------- registration
+
+def _registered_extract(path):
+    """``extract`` without references, with the two things a caller of the
+    registry would otherwise lose: the refusal code (a refusal's text never
+    holds a path, a name or package text) and the strict JSON check of
+    ``run`` (R-24)."""
+    try:
+        result = extract(path)
+    except M1Refusal as e:
+        e.public_message = str(e)
+        raise
+    json.dumps([vars(i) for i in result[0]], allow_nan=False)
+    return result
+
+
+register(AdapterManifest(
+    adapter_id=ADAPTER_ID, adapter_version=ADAPTER_VERSION, formats=FORMATS,
+    method="native-parser; no manufacturer reference files supplied: values in stored units, I/O pins not named",
+    read_only=True, detect=detect, extract=_registered_extract))

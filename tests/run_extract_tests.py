@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Tests for the common extraction command (adef/extract.py) and the GM E92 adapter.
+"""Tests for the common extraction command (adef/extract.py), the GM E92 adapter and the registration of the MoTeC M1 adapter.
 
     python tests/run_extract_tests.py
 
 The first group runs on made-up files. The second runs on the private files
-under local/gm-e92 and on the Garage snapshot, and is reported as NOT RUN when
-they are absent. Its reference is what the accepted standalone extractor 0.9.1
+under local/gm-e92 and local/motec-m1 and on the Garage snapshot, and is
+reported as NOT RUN when they are absent. Its reference is what the accepted standalone extractor 0.9.1
 wrote for the ten flash files (local/gm-e92/extracted-r9b).
 """
 import collections
@@ -29,12 +29,16 @@ from concurrent.futures import ProcessPoolExecutor
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
 from adef import extract as x                                                           # noqa: E402
 from adef import run_slice                                                              # noqa: E402
 from adef.adapters import gm_e92_adapter as e92                                         # noqa: E402
+from adef.adapters import motec_m1_adapter as m1a                                       # noqa: E402
+from adef.adapters import motec_m1_container as m1c                                     # noqa: E402
 from adef.core import registry                                                          # noqa: E402
 from adef.core.envelope import CanonicalItem, canonical_bytes                           # noqa: E402
 import gm_e92_extract as g                                                              # noqa: E402  (the standalone tool, loaded apart from the adapter's)
+import m1_synth as m1                                                                   # noqa: E402  (the made-up packages of the M1 suite)
 
 LOCAL = ROOT / "local" / "gm-e92"
 ACCEPTED = LOCAL / "extracted-r9b"
@@ -439,10 +443,221 @@ def no_manufacturer_in_the_common_parts():
 
 
 def registered_adapters():
-    """The closed MoTeC M1, MaxxECU log and AiM adapters stay unregistered."""
-    assert [m.adapter_id for m in registry.adapters()] == [
+    """The MaxxECU log and AiM adapters stay unregistered: they publish time series. Asked of a new process too: a test that
+    imports an adapter module registers it, whether or not the package does."""
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from adef import extract; print(*[f['adapter'] for f in extract.formats()])"
+    alone = subprocess.run([sys.executable, "-c", code, str(ROOT)], capture_output=True, text=True).stdout.split()
+    assert alone == [m.adapter_id for m in registry.adapters()] == [
         "gm-e92-bin", "haltech-nsp-axis-copy-shim", "haltech-nsp-definition-shim", "haltech-nsp-listbox-shim", "haltech-nsp-scalar-page-shim",
-        "hp-tuners-htt-shim", "maxxecu-save-shim", "motec-e35-shim", "motec-pdm-shim", "synthetic-widget-shim"]
+        "hp-tuners-htt-shim", "maxxecu-save-shim", "motec-e35-shim", "motec-m1-pkg", "motec-pdm-shim", "synthetic-widget-shim"]
+
+
+# --- MoTeC M1 packages (PI-02) ------------------------------------------------------
+
+M1_ID = "motec-m1-pkg"
+M1_LOCATOR = ROOT / "local" / "motec-m1"
+M1_VALUES = {"parameters", "enums", "io-resources", "tables"}
+# source -> content hash of what the accepted adapter 0.3.1 gave before it was registered (baseline 9b22715, its own run())
+M1_ACCEPTED = {
+    "54a15c8f7c08d3956779ad228a60c7e2004814fe807f4d583cded24fbdf658a2":
+        "b784a9e7f845209516721c08c8951f199e0c4fafec8964ed9ac5dfa1a8b3a8c9",
+    "d281c45daa00b4396f49f5d3056b4533892953b0f0d63030d3299280182bb98d":
+        "7f16205ab8296b1b0dc862625aeb9be712d2e7652276c3ba0e620e44300a8b6c",
+    "c1897212d2fd4957e507c7310ff953ca4fbc98ad54d74adc2cddf6195d056b6a":
+        "b6c3256355d3f5a90c2bb2c66cd3383239187bd25a6afe05462958fb1ce55a36",
+    "5bb427bea9811440a41e2a1144f23d6c564f9249461c86bb327f0877f74066a5":
+        "50df621946b8cc0bbff60828e3a7631dd7d79851d42e548a968b35dc302ff79e",
+    "981d44e95a6d7bd649131eaa978b0791295e947b82e8468b2f71b3acae1e4b16":
+        "575359a860487e02516910219765d3d6c8a0e43b10f07bc35db4c350da0623fe",
+    "52d48569de606e5c8e58171862ddf32ac5d15a91cfe89e2bc27633f4460e8f18":
+        "a603b719150c90ca80d9b3e899dd5507869b1cf2772881c8e1228e44841baae4",
+    "a0ecd8bfee4a92742e766725365167cbea8d2bb6afd682803cec36132c8e32ca":
+        "89a44a1fdc815451e91cde6494d66d87ab466faff1ea67b3b79dd8cb9e8b716c",
+    "29cafb0582d9838354398939080bb6eecc9a5ac4f5b8e3ef89588a8be34b0167":
+        "7a530917b72de967004247419edda4ecb741871eb9ce938840c4eaa9cca44646",
+    "c617b6516e500c6b62a88bc2714e800d8d6b739b40e2fcaae8f883428111d9f7":
+        "448dac0faa2ea4442f62b85680b94f07b91f0ecc7ed1a958371079aa897dbe47",
+    "f4a572674975198be8dca2a94e63d824e54c87551dba69ecca6303487472b50f":
+        "5f159da0237e6bfb7981873c202af85a366871954d3b5e949c1b4a966ccb429a",
+    "183ec63f882bea56f11585ff4216e05ff4b0906ab0b9523d7f7a078f0e1d943c":
+        "aeefe33735c4868b896d1163e84fb5c4ebbd20757228a71ddc6dae7e4ac792df",
+    "1a47f285f84a7ab5361e863ec3e825b1caef18752505c8b74f906ff43c700b73":
+        "0f302f4ec4fd9f46d65525610462f1f62cd7588b906d83ea731dbd2ed2678540",
+    "d3e6c00c9fe3cb97fa6fdf1d62a43f54c354d0f48c7170c663791b17263aea46":
+        "dd23d074d601c2e55fe6e079676526dd72f8ce4155f60cbb5681192e9ac93548",
+}
+
+
+@contextlib.contextmanager
+def package(data, name=None):
+    """A made-up M1 package in a folder of its own. Its file name holds a made-up VIN."""
+    with tempfile.TemporaryDirectory() as folder:
+        source = pathlib.Path(folder) / (name or FAKE_VIN + ".m1pkg")
+        source.write_bytes(data)
+        yield source
+
+
+def m1_spec(**more):
+    """Every kind of value the made-up generator knows, two stores that differ, a library selection and a value the image does not hold."""
+    other = m1.make_image({**m1.DEFAULT_WORDS(), 0x00: m1.f32(1.0)}, 0x180)
+    spec = m1.two_store_spec(items=m1.DEFAULT_ITEMS() + [m1.P("Eng.Gone", "f32", 0x4000, "deg"), {"k": "CalibrationSchema", "path": "Lib.Sensor.Calibration.Schema"}],
+                             extra_props=[m1.calibrations([("Lib.Sensor.Calibration.Proxy", "Maker 123")])], private=True, **more)
+    spec["stores"][0]["image"] = other
+    return spec
+
+
+def m1_equals_its_own_run():
+    """Both extensions, in any case: found by this adapter alone, and the stored content is byte for byte that of the accepted run()."""
+    for name, data in (("a.m1pkg", m1.build(m1_spec())), ("b.M1PKG", m1.build(m1.spec())), ("c.m1pkg-archive", m1.build(m1_spec(archive=True))),
+                       ("d.M1Pkg-Archive", m1.build(m1.spec(archive=True)))):
+        with package(data, name) as source:
+            assert [m.adapter_id for m in registry.adapters() if m.detect(str(source))] == [M1_ID], name
+            code, said = command(source, "--out", source.parent / "results")
+            (stored,) = (source.parent / "results").rglob("*.*")
+            env, sha = json.loads(stored.read_bytes()), hashlib.sha256(data).hexdigest()
+            assert code == 0 and stored.parent.name == M1_ID and stored.name == sha[:16] + ".json" and env["content"]["sourceSha256"] == sha, name
+            own = m1a.run(str(source))
+            assert canonical_bytes(env["content"]) == canonical_bytes(own["content"]) and env["runMetadata"]["contentHash"] == own["runMetadata"]["contentHash"], name
+            assert set(env["runMetadata"]) == set(own["runMetadata"]) | {"method"} and source.read_bytes() == data, name
+            assert source.stem not in said.replace(M1_ID, "") or len(source.stem) == 1, name
+
+
+def m1_loses_no_field():
+    """Every field of every item, count and warning that extract() gives is in the stored content, and what it says is what the package holds."""
+    with package(m1.build(m1_spec())) as source:
+        given, counts, warnings, verification = m1a.extract(str(source))
+        content = json.loads(canonical_bytes(x.extract_file(source)))["content"]
+    plain = lambda v: json.loads(json.dumps(v, default=list, allow_nan=False))
+    assert {i["id"]: i for i in content["items"]} == {i.id: plain(vars(i)) for i in given} and len(content["items"]) == len(given)
+    assert {k: {f: v[f] for f in counts[k]} for k, v in content["coverage"].items()} == counts and content["warnings"] == sorted(warnings) and verification is None
+    items = {i["id"]: i for i in content["items"]}
+    assert items["Eng.Trim"]["unit"] == "deg" and items["Eng.Count"]["value"] == -5 and items["Eng.Mode"]["meta"]["enumName"]
+    assert items["Eng.Advance"]["value"] == struct.unpack(">f", m1.f32(-12.8))[0] and items["Eng.Advance"]["meta"]["otherCopy"]["value"] == 1.0
+    assert items["Tab.One"]["value"]["body"][:3] == [10.0, 20.0, 30.0] and items["Tab.One"]["value"]["axes"]["x"]
+    assert items["Io.In.Resource"]["value"] == {"words": [0x6101, 0, 0x6201, 0, 0], "assigned": True}
+    assert items["Lib.Sensor.Calibration.Proxy"]["value"] == "Maker 123" and items["Tab.Remote"]["level"] == "not-in-package"
+    assert items["snapshot"]["meta"]["selectionBasis"] == "committed_store" and any(w.startswith("copies_differ_committed_selected: 1 ") for w in content["warnings"])
+    assert not any(t in json.dumps(content) for t in m1.PRIVATE_TOKENS + (FAKE_VIN,))
+
+
+def m1_identity_is_not_verification():
+    """The five principles: a name comes from the firmware's own dictionary and says nothing of the value; nothing is called verified or confirmed."""
+    with package(m1.build(m1_spec())) as source:
+        content = json.loads(canonical_bytes(x.extract_file(source)))["content"]
+    gone = next(i for i in content["items"] if i["id"] == "Eng.Gone")                      # not readable: its identity stays, its value is not made up
+    assert (gone["level"], gone["provenance"], gone["value"], gone["unit"], gone["meta"]["status"]) == ("parameters", "unknown", None, "deg", "offset_out_of_image")
+    assert content["coverage"]["parameters"]["unknown"] == 1 and content["extractionStatus"] == "partial"
+    assert any(l.startswith("parameters: 1 item(s) of ") for l in content["limitations"])
+    assert content["verification"]["scope"] == "none-supplied" and "confirmed" not in json.dumps(content).lower()
+    status = {i["id"]: (i["provenance"], i["meta"].get("status")) for i in content["items"]}
+    assert status["Eng.Ceiling"] == ("named", "outside_validator_nonzero") and status["Eng.Spare"] == ("named", "nonfinite")      # named, and still told
+
+
+def m1_enrichment_is_told():
+    """The common command supplies no reference files and says so, before and after; the adapter's own interface still takes them."""
+    units, system = m1.UNITS_XML, m1.m1sys(m1.hardware_xml())
+    with package(m1.build(m1_spec())) as source:
+        for name, data in (("units.xml", units), ("09.09.09.0009.m1sys", system)):         # beside the package, where a silent search would find them
+            (source.parent / name).write_bytes(data)
+        code, said = command(source, "--out", source.parent / "results")
+        (stored,) = (source.parent / "results").rglob("*.json")
+        env = json.loads(stored.read_bytes())
+        enriched = {i.id: i for i in m1a.extract(str(source), references={"units": str(source.parent / "units.xml"),
+                                                                          "system": str(source.parent / "09.09.09.0009.m1sys")})[0]}
+        plain = {i.id: i for i in m1a.extract(str(source))[0]}
+    (listed,) = [f for f in x.formats() if f["adapter"] == M1_ID]
+    assert code == 0 and "no manufacturer reference files supplied" in listed["method"] and listed["formats"] == [".m1pkg", ".m1pkg-archive"]
+    assert "  method: " + listed["method"] in said and env["runMetadata"]["method"] == listed["method"] and listed["method"] in command("--list")[1]
+    assert not any("enrichment" in i["level"] for i in env["content"]["items"]) and not any("reference_" in w for w in env["content"]["warnings"])
+    more = {k for k in enriched if k not in plain}
+    assert more and all(enriched[k].level.startswith("enrichment-") for k in more) and all(enriched[k] == plain[k] for k in plain)
+
+
+def m1_refusals_are_kept():
+    """What the adapter refuses, the common command refuses with the same code, without a result and without the file's name."""
+    good, packed = m1.build(m1.spec()), m1.build(m1.spec(archive=True))
+    three = m1.two_store_spec()
+    three["stores"] = three["stores"] + [dict(three["stores"][1])]
+    uncommitted = m1.two_store_spec()
+    uncommitted["stores"][1]["committed"] = m1.u32prop_raw(bytes(5))
+    uncommitted["stores"][0]["image"] = m1.make_image({**m1.DEFAULT_WORDS(), 0x00: m1.f32(1.0)}, 0x180)
+    bad = {"cut": good[:-40], "tail": good + b"\x01\x02\x03\x04", "head only": b"Mo", "not a package": m1.cont(0x04, [m1.string("x")]),
+           "no dictionary": m1.build(m1.spec(no_tuneconfig=True)), "broken dictionary": m1.build(m1.spec(tuneconfig=b"<TuneConfig>")),
+           "other firmware": m1.build(m1.spec(fw_guid=bytes(16))), "no firmware id": m1.build(m1.spec(fw_guid=None)), "three stores": m1.build(three),
+           "no store": m1.build(m1.spec(stores=[])), "unknown store state": m1.build(uncommitted)}
+    archives = {"cut archive": packed[:-10], "archive tail": packed + b"x", "damaged archive": packed[:20] + bytes(len(packed) - 20)}
+    codes = {}
+
+    def look(what, name, data):
+        with package(data, FAKE_VIN + name) as source:
+            try:
+                m1a.run(str(source))
+                raise AssertionError(what + " is not refused")
+            except m1a.M1Refusal as e:
+                codes[what] = str(e)
+            code, said = command(source, "--out", source.parent / "results")
+            assert code == 1 and "not extracted (extraction-failed): %s\n" % codes[what] in said and FAKE_VIN not in said, (what, said)
+            assert fails(source) == ("extraction-failed", codes[what]) and not list((source.parent / "results").rglob("*.*")), what
+    for what, data in bad.items():
+        look(what, ".m1pkg", data)
+    for what, data in archives.items():
+        look(what, ".m1pkg-archive", data)
+    look("too large", ".m1pkg", good + bytes(m1c.LIMITS["input_bytes"]))
+    lock = m1c.load_holdout_lock
+    m1c.load_holdout_lock = lambda *_: lock() | {hashlib.sha256(good).hexdigest()}
+    try:
+        look("locked", ".m1pkg", good)
+    finally:
+        m1c.load_holdout_lock = lock
+    assert codes["locked"] == "lock:holdout_locked" and codes["too large"] == "container:input_limit_exceeded" and codes["cut archive"] == "container:archive_truncated"
+    assert len(set(codes.values())) >= 9 and all(re.fullmatch(r"[a-z]+:[a-z_]+", c) for c in codes.values()), codes
+    for name, data in ((".m1pkg", b"PK" + good[2:]), (".m1pkg", b""), (".m1pkg-archive", b"\xff\xff\x00\x00XX" + packed[6:]), (".zip", good)):
+        with package(data, FAKE_VIN + name) as source:                                    # not the format at all: detect() as accepted
+            assert not m1a.detect(str(source)) and fails(source)[0] == "no-adapter-detected"
+
+
+def m1_strict_numbers():
+    """R-24: a number JSON has no form for is refused by run(), and so by the common command, although the core would store it."""
+    real = m1a.extract
+    with package(m1.build(m1.spec())) as source:
+        for broken in (float("nan"), float("inf")):
+            m1a.extract = lambda *a, **k: ([CanonicalItem("a", "l", "k", "named", {"body": [broken]})], {}, [], None)
+            try:
+                assert fails(source) == ("extraction-failed", "ValueError")
+            finally:
+                m1a.extract = real
+        assert fails(source) is None
+
+
+def m1_is_registered_not_copied():
+    """The registry holds the accepted detect() and calls the accepted extract(), with the path and nothing else."""
+    (manifest,) = [m for m in registry.adapters() if m.adapter_id == M1_ID]
+    assert manifest.detect is m1a.detect and manifest.adapter_version == m1a.ADAPTER_VERSION == "0.3.1" and manifest.identity is None and manifest.read_only
+    real, seen = m1a.extract, []
+    m1a.extract = lambda *a, **k: seen.append((a, k)) or ([], {}, [], None)
+    try:
+        assert manifest.extract("the path") == ([], {}, [], None) and seen == [(("the path",), {})]
+    finally:
+        m1a.extract = real
+
+
+def formats_mixed_in_one_command():
+    """The real process: flash file, both M1 forms, a refused M1 package and another format in one call; each gives its own result."""
+    with made_up() as (flash, folder):
+        good, packed = m1.build(m1_spec()), m1.build(m1_spec(archive=True))
+        sources = {"one.m1pkg": good, "two.m1pkg-archive": packed, "three.m1pkg": good[:-40]}
+        paths = [folder / (FAKE_VIN + n) for n in sources]
+        for p, data in zip(paths, sources.values()):
+            p.write_bytes(data)
+        r = subprocess.run([sys.executable, "-I", str(ROOT / "adef" / "extract.py"), str(paths[0]), str(flash), str(paths[2]), str(SYNTHETIC_SOURCE), str(paths[1]),
+                            "--out", str(folder / "results")], capture_output=True, text=True, cwd=folder)
+        assert r.returncode == 1 and not r.stderr and FAKE_VIN not in r.stdout, r.stderr
+        assert "File 3 of 5\n  not extracted (extraction-failed): container:container_truncated\n" in r.stdout and r.stdout.count("not extracted (extraction-failed)") == 1
+        got = {(f.parent.name, f.stem): f.read_bytes() for f in (folder / "results").rglob("*.*")}
+        name = lambda p: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()[:16]
+        assert set(got) == {(M1_ID, name(paths[0])), (M1_ID, name(paths[1])), ("gm-e92-bin", name(flash)), ("synthetic-widget-shim", name(SYNTHETIC_SOURCE))}
+        for p in paths[:2]:
+            assert canonical_bytes(json.loads(got[M1_ID, name(p)])["content"]) == canonical_bytes(m1a.run(str(p))["content"])
 
 
 # --- real files --------------------------------------------------------------------
@@ -740,13 +955,43 @@ def registered_formats_are_unchanged():
     assert {"maxxecu-save-shim", "motec-e35-shim", "motec-pdm-shim", "hp-tuners-htt-shim", "synthetic-widget-shim"} <= seen.keys()
 
 
+def one_package(job):
+    """One accepted M1 package through the registry and the stored bytes: the content the accepted adapter gave before it was registered."""
+    sha, path = job
+    data = pathlib.Path(path).read_bytes()
+    assert hashlib.sha256(data).hexdigest() == sha and registry.for_path(path).adapter_id == M1_ID
+    env = x.extract_file(path)
+    raw = canonical_bytes(env)
+    content = json.loads(raw)["content"]
+    assert hashlib.sha256(canonical_bytes(content)).hexdigest() == M1_ACCEPTED[sha] == env["runMetadata"]["contentHash"], sha[:8]
+    assert canonical_bytes(content) == canonical_bytes(m1a.run(path)["content"]) and pathlib.Path(path).read_bytes() == data
+    assert content["extractionStatus"] == "complete" and content["verification"]["scope"] == "none-supplied"
+    assert M1_VALUES | {"io-fixed", "stores", "snapshot"} <= content["coverage"].keys() and pathlib.Path(path).stem.encode() not in raw
+    assert not any(p.search(raw.decode("utf-8")) for p in g.VIN)
+    return pathlib.Path(path).suffix, sum(i["level"] in M1_VALUES for i in content["items"]), any("enableTags" in i["meta"] for i in content["items"])
+
+
+def m1_packages_equal_the_accepted_output():
+    """All of the corpus, side by side, both extensions."""
+    packages = json.loads((M1_LOCATOR / "m1b-corpus-locator.json").read_text(encoding="utf-8"))["packages"]
+    jobs = [(p["sha256"], p["path"]) for p in packages.values()]
+    assert {s for s, _ in jobs} == M1_ACCEPTED.keys()
+    with ProcessPoolExecutor(4) as pool:
+        got = list(pool.map(one_package, jobs))
+    assert {s for s, _, _ in got} == {".m1pkg", ".m1pkg-archive"} and sum(e for _, _, e in got) == 10     # the three of V02 have no such tags
+    print("         %d packages, %d settings, tables and I/O assignments" % (len(got), sum(n for _, n, _ in got)))
+
+
 SYNTHETIC = [nothing_is_lost, values_and_kinds, confidence_is_not_raised, every_result_has_its_class, firmware_names_are_named_as_such,
              verification_says_what_was_done,
              only_a_flash_file_is_detected, refusals_are_told, the_extractor_is_not_copied, one_command_for_every_format, same_result_every_time,
              errors_tell_no_path, identity_hook_is_used, a_changing_source_is_refused, a_failed_write_keeps_the_earlier_result, usage,
-             no_manufacturer_in_the_common_parts, registered_adapters]
+             no_manufacturer_in_the_common_parts, registered_adapters,
+             m1_equals_its_own_run, m1_loses_no_field, m1_identity_is_not_verification, m1_enrichment_is_told, m1_refusals_are_kept, m1_strict_numbers,
+             m1_is_registered_not_copied, formats_mixed_in_one_command]
 REAL = [(ten_files_equal_the_accepted_output, ACCEPTED), (the_reference_is_required, ACCEPTED), (identity_is_not_verification, ACCEPTED), (evidence_is_validated, ACCEPTED),
-        (ten_files_hold_no_vin, ACCEPTED), (registered_formats_are_unchanged, run_slice.GARAGE)]
+        (ten_files_hold_no_vin, ACCEPTED), (registered_formats_are_unchanged, run_slice.GARAGE),
+        (m1_packages_equal_the_accepted_output, M1_LOCATOR)]
 
 
 def main():

@@ -15,6 +15,7 @@ from adef.adapters import (  # noqa: F401  (imported for registration side effec
     hp_tuners_htt_adapter,
     maxxecu_adapter,
     motec_e35_adapter,
+    motec_m1_adapter,
     motec_pdm_adapter,
     synthetic_adapter,
 )

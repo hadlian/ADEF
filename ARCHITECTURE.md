@@ -120,7 +120,7 @@ such a design is accepted.
 ## MoTeC M1 — package adapter (REPORT.md §55; CLOSED WITH DOCUMENTED LIMITATIONS, 2026-12-15)
 
 `motec-m1-pkg` 0.3.1, `adef/adapters/motec_m1_*`, standard library only,
-unregistered. It reads `.m1pkg` and `.m1pkg-archive` files; it never writes
+registered by Product Integration 02 (implemented, in review). It reads `.m1pkg` and `.m1pkg-archive` files; it never writes
 them and never connects to an ECU.
 
 - **Pipeline:** holdout lock → container → TuneConfig dictionary →
@@ -131,6 +131,12 @@ them and never connects to an ECU.
   MoTeC reference files the caller names (`reference`).
 - **I/O names** are emitted as canonical facts only for a firmware with a
   demonstrated-compatibility record (`motec_m1_compatibility.json`).
+- **Registration** uses `detect()` and `extract()` as accepted. The registered
+  function adds only what a registry caller would lose: the refusal code as
+  `public_message`, and the strict JSON check of `run()`. The registry passes a
+  path only, so enrichment is not available there; the registration's `method`
+  says so, and the common command shows and stores it. The content is that of
+  `run()`, byte for byte.
 - **`tools/motec_m1_extract.py`** writes the HTML, CSV and JSON reports and
   compares with an M1 Tune export. `inferredFeatureStatus` is an inference in
   the report only. It is never a canonical fact and hides nothing by default.

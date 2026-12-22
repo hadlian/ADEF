@@ -40,7 +40,8 @@ Usage:
     python tests/run_motec_m1_tests.py --phase C0    # ledger classification and gate
     python tests/run_motec_m1_tests.py --write-baselines   # C0 only: frozen 0.1.0 outputs
 
-The adapter is not registered (no registry call is made here).
+The adapter is registered since Product Integration 02; its use through the
+registry is tested in tests/run_extract_tests.py, not here.
 """
 from __future__ import annotations
 
@@ -781,7 +782,7 @@ def p10():
     hits = [str(p) for p in (ROOT / "adef" / "core").rglob("*.py")
             if re.search(r"motec|m1pkg", p.read_text(encoding="utf-8"), re.I)]
     reg = re.search(r"motec_m1", (ROOT / "adef" / "adapters" / "__init__.py").read_text(), re.I)
-    return d == 0 and not u and not hits and not reg, \
+    return d == 0 and not u and not hits and bool(reg), \
         f"git diff rc={d} untracked/modified='{u}' manufacturer hits={hits} registered={bool(reg)}"
 
 

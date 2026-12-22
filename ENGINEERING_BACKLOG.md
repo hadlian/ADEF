@@ -26,15 +26,35 @@ wording; nothing was deleted, merged, or reclassified as resolved.
   require valid evidence). Grok's final review: ACCEPT, no new finding.
   Accepted on one review under an owner exception for PI-01
   (GOVERNANCE.md).
-- **Recommended next** (not started; each needs owner authorization):
-  - **PI-02, MoTeC M1 registration:** register `motec-m1-pkg` with the
-    common command.
-  - **PI-03, ADEF MCP integration**, after PI-02 (see "MCP, later" below).
+- **Product Integration 02 is ACCEPTED** (2026-12-22, owner; REPORT.md §63):
+  `motec-m1-pkg` 0.3.1 is registered with the common command. Its content
+  equals the adapter's own `run()` on all 13 accepted packages. `adef/core`,
+  the M1 decoding and the standalone tool are unchanged. Grok's review:
+  ACCEPT, no blocking finding. Accepted on one review under an owner
+  exception for PI-02 (GOVERNANCE.md).
+- **Recommended next** (not started; needs owner authorization):
+  - **PI-03, ADEF MCP integration** (see "MCP, later" below).
+- **Open from PI-02** (none started; each needs owner authorization):
+  - **Retiring the holdout locks of H1 and H2.** M1-A's lock still refuses the
+    two M1-C packages, in the common command and the standalone tool, although
+    M1-C is accepted. The locks are retained (owner, 2026-12-22). Lifting them
+    changes accepted M1 behaviour.
+  - **Lock description out of date** (Grok's Finding 2):
+    `motec_m1_holdout_lock.json` still says a listed package is refused until
+    M1-C is authorized. Settle it together with the locks.
+  - **Two refusals differ from `run()`** (Grok's Finding 1; no correction
+    asked for): a file named like an M1 package that does not begin like one,
+    or is empty, is `no-adapter-detected` in the common command and
+    `container:container_not_m1` in `run()`.
+  - Optional reference files (display units, pin names) are not available
+    through the common command; the registry passes a path only.
+  - **Antigravity's review** of PI-02 is deferred, not cancelled.
+  - ARCHITECTURE.md's MoTeC M1 section still says "implemented, in review".
+    It was committed as reviewed; correct it with the next change there.
 - **Open from PI-01** (none started; each needs owner authorization):
   - **Antigravity's review** of PI-01 is deferred, not cancelled. Any
     finding it brings is handled as new work.
-  - MoTeC M1 (`motec-m1-pkg`) has the registry's interface but is not
-    registered. The MaxxECU log and AiM adapters publish time-series datasets
+  - The MaxxECU log and AiM adapters publish time-series datasets
     with `build_dataset()`, which the common command does not call.
   - For MaxxECU and M800 files the command gives what the registered Garage
     shims give. The richer standalone tools are not integrated.
@@ -424,7 +444,7 @@ ECU engineering is the priority following AiM XRK closeout.
   reconciled. Grok's G01–G05 are closed or binding, with no blocker
   (`local/motec-m1/work/run-019/`).
 - **M1-B and M1-C are CLOSED with documented limitations** (2026-12-15,
-  owner). Adapter `motec-m1-pkg` 0.3.1, unregistered. Record: REPORT.md §55.
+  owner). Adapter `motec-m1-pkg` 0.3.1, registered by PI-02. Record: REPORT.md §55.
   - **Corrected in 0.3.1:** M1C-01 (blank connector pins on linked devices)
     and M1C-02 (the report hid items by an inferred feature status).
   - **Retained limitations (not open for engineering):** listed in

@@ -398,10 +398,34 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   remains temporarily deferred with owner approval. Its review is deferred,
   not cancelled. The exception holds for PI-01 only. It changes neither A.1
   nor the two-reviewer practice for later releases.
-  Recommended next, not authorized: PI-02, registration of the MoTeC M1
-  adapter, then PI-03, ADEF MCP integration. Each needs separate owner
-  authorization; until then registering MoTeC M1 and any MCP server stay
-  not authorized.
+  Recommended next, not authorized: PI-03, ADEF MCP integration. It needs
+  separate owner authorization; until then any MCP server stays not
+  authorized. PI-02 was authorized next (below).
+
+- **Product Integration 02 is AUTHORIZED** (2026-12-22, owner) from the
+  accepted `9b22715`, on branch `product/integration-02`: registration of the
+  accepted MoTeC M1 adapter `motec-m1-pkg` 0.3.1 with the common command,
+  reusing its `detect()` and `extract()`, under the five adapter principles
+  above. For this scope only, it lifts "any further change to `adef/`" and
+  "registering its adapter" below. Optional reference enrichment stays with
+  the standalone interface; the common command discloses that none was
+  supplied. Not authorized: reopening MoTeC M1 reverse engineering, a core
+  change, PI-03, changes to Garage or AEL, commit, merge, push or tag. The
+  work stops at the independent implementation acceptance gate.
+  **Product Integration 02 is ACCEPTED** (2026-12-22, owner; REPORT.md §63):
+  `motec-m1-pkg` 0.3.1 is registered, after Grok's implementation review
+  ACCEPT with no blocking finding. The owner authorized commit, merge and
+  push to GitHub `main`. No tag.
+  **Holdout locks retained** (2026-12-22, owner): H1 and H2 stay refused by
+  `motec_m1_holdout_lock.json`. Retiring the locks is possible future work
+  and needs separate owner authorization.
+  **Release-specific exception** (2026-12-22, owner): PI-02 is accepted on
+  one independent review, Grok's, instead of two, because Antigravity
+  remains temporarily deferred. Its review is deferred, not cancelled. The
+  exception holds for PI-02 only. It changes neither A.1 nor the
+  two-reviewer practice for later releases.
+  Recommended next, not authorized: PI-03, ADEF MCP integration. It needs
+  separate owner authorization.
 
 - **Privacy governance revision** (2026-12-19, owner): A.6 now protects
   personal, confidential and security-sensitive information only, and

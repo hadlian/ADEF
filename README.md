@@ -63,7 +63,8 @@ recordings this work has tested. There is no claim of general XRK
 compatibility. This is not a finished framework. **MoTeC M1-A** (investigation,
 validation and adapter design only; GOVERNANCE.md §B) was authorized
 2026-12-10 and finally reconciled after two review rounds. **M1-B**
-(production adapter `motec-m1-pkg`, not registered) was authorized
+(production adapter `motec-m1-pkg`, registered later by Product
+Integration 02) was authorized
 2026-12-10. Its C1-r2 corrections (adapter 0.2.0) are implemented:
 checkpoint `d3b1b06`, merged into `main` on 2026-12-14 on the owner's
 instruction, and **accepted with documented limitations** on 2026-12-15
@@ -100,9 +101,14 @@ in ENGINEERING_BACKLOG.md. C3-01 stays open. Work group C4 is not started.
 by one reviewer under an owner exception for that release): one command,
 `adef/extract.py`, extracts every registered format, and GM E92 flash files
 are registered through adapter `gm-e92-bin` 0.1.3, which runs the accepted
-extractor 0.9.1 unchanged (see "Extracting a file" below). The recommended
-next milestones are PI-02, registering MoTeC M1, and then PI-03, ADEF MCP
-integration; neither is authorized yet.
+extractor 0.9.1 unchanged (see "Extracting a file" below).
+**Product Integration 02 is ACCEPTED** (2026-12-22, owner; REPORT.md §63,
+by one reviewer under an owner exception for that release): the closed MoTeC
+M1 adapter `motec-m1-pkg` 0.3.1 is registered with the same command, and all
+13 accepted packages keep their content exactly. The common command supplies
+no manufacturer reference files; the standalone tool still takes them. The
+recommended next milestone is PI-03, ADEF MCP integration; it is not
+authorized yet.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For
@@ -121,7 +127,7 @@ adef/core/        envelope.py, registry.py — no manufacturer or format name
                    anywhere (mechanically checked, see REPORT.md T3)
 adef/extract.py    the common extraction command: any registered format, one
                    result shape (see "Extracting a file" below)
-adef/adapters/     10 registered shims: gm_e92 (runs the accepted
+adef/adapters/     11 registered shims: motec_m1 (`motec-m1-pkg`, PI-02), gm_e92 (runs the accepted
                    tools/gm_e92_extract.py unmodified), motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
                    synthetic fifth, haltech_nsp (E2: application-driven,
                    reads a clipboard-copy format, not a file parser),
@@ -134,14 +140,15 @@ adef/adapters/     10 registered shims: gm_e92 (runs the accepted
                    supplied, never-bundled schema + either an unlocked
                    calibration XML or a generic externally-decoded
                    map_entries JSON, instead of NSP's live UI; REPORT.md
-                   §28/§29). Not among the 10, because they are standalone and
-                   unregistered: maxxecu_log (E3.3, accepted), aim_xrk (E3.4,
-                   accepted) and motec_m1 (M1-B `motec-m1-pkg` 0.3.1, closed)
+                   §28/§29). Not among the 11, because they are standalone and
+                   unregistered: maxxecu_log (E3.3, accepted) and aim_xrk (E3.4,
+                   accepted)
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
 tests/run_tests.py T1-T28 + N1-N22, measured and printed, no framework
-tests/run_extract_tests.py  the common command and the GM E92 adapter
+tests/run_extract_tests.py  the common command, the GM E92 adapter and the
+                   registration of the MoTeC M1 adapter
 tests/run_timeseries_tests.py, run_maxxecu_log_tests.py,
                    run_aim_xrk_adapter_tests.py, run_aim_xrk_validation_tests.py
                    the rest of the 306-test regression suite
@@ -197,7 +204,7 @@ file decides which adapter reads it.
 
 ```
 python -I adef/extract.py --list
-python -I adef/extract.py "my tune.bin" "my tune.MaxxECU-save" --out results
+python -I adef/extract.py "my tune.bin" "my tune.MaxxECU-save" "my car.m1pkg" --out results
 ```
 
 Each file gives `results/<adapter>/<source sha256, first 16>.json` and a
@@ -205,6 +212,10 @@ summary on the console: what was extracted, how sure it is and what is
 missing. The exit code is 0 when every file was extracted, otherwise 1. File
 names are never printed or stored, because they can hold a VIN or a name;
 files are numbered in the order given. Source files are only read.
+
+`method` says how the adapter got the data and what it did without. `--list`
+shows it for each format, the console shows it for each result, and the
+result holds it in `runMetadata`, outside the content and its hash.
 
 From Python:
 
@@ -229,8 +240,29 @@ under that extractor's own names.
 | MoTeC M800 `.e35` | yes, 8 named tables | `tools/motec_m800_extract.py` (names from ECU Manager) |
 | MoTeC PDM `.pdm`, HP Tuners `.htt` | yes | |
 | Haltech NSP | yes, from a captured manifest (`.json`) | |
-| MoTeC M1 `.m1pkg` | no, not registered | `tools/motec_m1_extract.py` |
+| MoTeC M1 `.m1pkg`, `.m1pkg-archive` | yes, in stored units, I/O pins not named | `tools/motec_m1_extract.py` (HTML, CSV; display units and pin names from MoTeC's reference files) |
 | MaxxECU log, AiM `.xrk` | no, time series, not registered | `build_dataset()` of the adapter |
+
+**MoTeC M1** needs no other file. The common command gives what the adapter
+reads from the package alone: calibration values, tables, axes and units as
+stored, sensor library selections (`calibration-selections`), I/O assignments
+(`io-resources`) and those the firmware fixes (`io-fixed`), the tags of items
+that switch a feature or resource (`meta.enableTags`), what is declared but not
+stored in the package, and the provenance of the package (`snapshot`,
+`stores`). It takes no manufacturer reference files and says so in `method`.
+For display units and pin names, use the standalone tool:
+
+```
+python -I tools/motec_m1_extract.py "my car.m1pkg" --out report --units units.xml --system VERSION.m1sys
+```
+
+A name comes from the firmware's own dictionary in the package. It says
+nothing of the value: `verification` is `none-supplied`, and `meta.status`
+tells a value outside its declared range, not finite or not readable. A
+package that the adapter refuses gives the adapter's own code, such as
+`container:archive_truncated`. The two holdout packages of M1-C stay locked
+(`lock:holdout_locked`), here as in the standalone tool. A file that does not
+begin like an M1 package is "not recognized", without a code.
 
 **GM E92** needs two private files: the definitions and the HP Tuners
 reference. Both are looked for in `local/gm-e92`; set `ADEF_GM_E92_DATA` to

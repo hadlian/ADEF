@@ -71,6 +71,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 60. GM E92 work group C3 acceptance record — extraction tool 0.9.0 accepted; C3-01 and work group C4 open (2026-12-21)
 - 61. GM E92 reliability closeout acceptance record — extraction tool 0.9.1 accepted; planned extractor refinement complete (2026-12-21)
 - 62. Product Integration 01 acceptance record — common extraction command and GM E92 adapter `gm-e92-bin` 0.1.3 accepted (2026-12-21)
+- 63. Product Integration 02 acceptance record — MoTeC M1 adapter `motec-m1-pkg` 0.3.1 registered (2026-12-22)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -11086,4 +11087,116 @@ standalone MaxxECU and M800 tools not integrated, and the command's JSON-only
 output. GM E92 open work (§61.7) is unchanged; E92-COMP-01 stays suspended.
 
 Section 61 and earlier sections are unchanged apart from the added index
+line.
+
+## 63. Product Integration 02 acceptance record — MoTeC M1 adapter `motec-m1-pkg` 0.3.1 registered (2026-12-22)
+
+The owner accepted Product Integration 02 (PI-02) on 2026-12-22. Baseline:
+`9b22715c6e058e592de239c7ed89cb7375452df9` (PI-01). PI-02 registers the
+accepted MoTeC M1 adapter (§55) with the common extraction command. It
+reopens no MoTeC M1 research.
+
+### 63.1 What PI-02 changes
+
+- **`adef/adapters/motec_m1_adapter.py`**: registered, for `.m1pkg` and
+  `.m1pkg-archive`, with its accepted `detect()` and `extract()`. The
+  registered function adds only what a registry caller would lose: the
+  refusal code as the public message, and the strict JSON check of `run()`.
+  The adapter version stays 0.3.1.
+- **`adef/adapters/__init__.py`**: one import.
+- **`adef/extract.py`**: stores the registered `method` in `runMetadata`,
+  outside the content and its hash, and shows it in the console and in
+  `--list`. It names no format.
+- **`tests/run_extract_tests.py`**: 9 new tests, 33 in all.
+- **`tests/run_motec_m1_tests.py`**: P10 required the adapter to be
+  unregistered; it now requires it to be registered.
+
+`adef/core`, the M1 container, dictionary, store, values and reference
+modules, the compatibility records, the holdout lock and
+`tools/motec_m1_extract.py` are unchanged.
+
+### 63.2 Accepted results
+
+| Item | Result |
+|---|---|
+| Content against the adapter's own `run()`, here and at the baseline | 13 accepted packages (11 `.m1pkg`, 2 `.m1pkg-archive`), all identical; 1,447,588 values and texts |
+| Standalone tool with reference files | 6 packages, output identical to the baseline; 5 compared with M1 Tune exports, 0 wrong, 0 missing |
+| One command on GM E92, both M1 forms, MaxxECU and M800 | 5 results, exit code 0 |
+| Other registered adapters | 38 files, 0 differences |
+| Extraction tests | 33 passed, 0 failed |
+| Other suites | GM E92 183/183, core 52/52, time series 148/148, MaxxECU 34/34, AiM adapter 56/56, AiM validation 16/16, protected information 47/47, MoTeC M1 phase E2 gate MET |
+| Mutations | 34: 34 noticed; both controls behave as required |
+
+### 63.3 Reference enrichment
+
+The common command supplies no manufacturer reference files, so M1 values
+are in stored units and I/O pins are not named. The registration's `method`
+says so in every result. Enrichment through the standalone tool
+`tools/motec_m1_extract.py` is unchanged.
+
+### 63.4 Reviewer observations
+
+Grok's review recorded two observations and no blocking finding:
+
+1. **Two refusals differ from `run()`.** A file named as an M1 package that
+   does not begin like one, and an empty file with that name, are not
+   claimed by `detect()`. `run()` gives `container:container_not_m1`; the
+   common command gives `no-adapter-detected`. No result is written. A
+   damaged file that `detect()` claims keeps the adapter's refusal code.
+2. **The holdout-lock description is out of date.**
+   `motec_m1_holdout_lock.json` still says a listed package is refused until
+   M1-C is separately authorized. M1-C was authorized and accepted on
+   2026-12-15 (§55).
+
+### 63.5 Holdout locks retained
+
+H1 and H2, the two M1-C validation packages, stay refused with
+`lock:holdout_locked` in the common command and the standalone tool. Grok
+found that the accepted M1-C result does not depend on the locks. Retiring
+them changes accepted M1 behaviour and is possible future work, under
+separate owner authorization. PI-02 removed no protection mechanism.
+
+### 63.6 Review evidence
+
+| Package | Manifest SHA-256 | ZIP SHA-256 |
+|---|---|---|
+| `ADEF-Product-Integration-02-Implementation-Review` | `4fbd7cab3268b73da0ef4cff2d1918ef215d805e908979e6a635030269e0f3fa` | `91f306e451ee2866acbdc396942f838f130d065188e4bf50365c2a39ecf57c1c` |
+| `ADEF-Product-Integration-02-Final-Acceptance-Grok` | `0ae90f2e6135e181af791ce6aad8ece3c8b484499b9691ef17e1d081970e8662` | `aec291cc380f5e6fc6d168108a9fe2bb959ff010968af4897db64481d7236e86` |
+
+Every listed file of both packages matches its manifest, and each ZIP holds
+the same files. Local copies are in `local/product-integration-02/`; the
+Drive copies match, apart from Windows `desktop.ini` files added by the
+Drive client. The owner's closeout instruction gave the acceptance ZIP hash
+with one different character (`…db66481d…` for `…db64481d…`). The table
+gives the hash of the file; the manifest hash in the instruction matches.
+
+Grok checked the candidate files by their LF SHA-256: adapter
+`547f9498…`, common command `808b3fc1…`, standalone tool `84995986…`. The
+committed code, tests and ARCHITECTURE.md are the reviewed files. README.md,
+REPORT.md, ENGINEERING_BACKLOG.md and GOVERNANCE.md changed after the review
+only to record the acceptance, the observations, the retained locks, the
+release exception and the next milestone. ARCHITECTURE.md therefore still
+says "implemented, in review"; the backlog holds the correction.
+
+- **Antigravity: deferred.** It did not review PI-02.
+
+### 63.7 Owner exception for this release
+
+PI-02 is accepted on one independent review, Grok's, instead of two,
+because Antigravity remains temporarily deferred. The exception holds for
+PI-02 only and changes no standing rule (GOVERNANCE.md A.1 and the PI-02
+entry).
+
+### 63.8 What is committed
+
+The registration, the common command's `method`, the tests, ARCHITECTURE.md
+and the four documents. Nothing from `local/`. No tag.
+
+### 63.9 Open work
+
+Recommended next, needing owner authorization: PI-03, ADEF MCP integration.
+The other open items are in ENGINEERING_BACKLOG.md under Product
+integration. E92-COMP-01 stays suspended.
+
+Section 62 and earlier sections are unchanged apart from the added index
 line.
