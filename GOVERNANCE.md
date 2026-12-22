@@ -352,6 +352,57 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   C4, Round 7, resuming E92-COMP-01 and a tag each need separate owner
   authorization.
 
+- **Product Integration 01 is AUTHORIZED** (2026-12-21, owner) from the
+  accepted `aec5f4c`, on branch `product/integration-01`: a common extraction
+  command over the existing adapter registry, and an adapter for the accepted
+  GM E92 extractor 0.9.1, registered, which reuses the extractor unchanged.
+  For this scope only, it lifts "any further change to `adef/`" below.
+  Not authorized: registering another adapter, firmware research, C4, Round 7,
+  resuming E92-COMP-01, an MCP server, changes to Garage or AEL, commit,
+  merge, push or tag. The work stops at the independent implementation
+  acceptance gate.
+  Corrective work AUTHORIZED (2026-12-21, owner) after Grok's review (amend
+  before acceptance): F-1, the canonical class of the identities, with the 32
+  firmware-only settings named as such, and N-1, the documentation of the
+  reference file. The extractor, its evidence classifications and `adef/core`
+  stay unchanged. Same exclusions; the work stops at the targeted independent
+  acceptance gate.
+  P-1 correction AUTHORIZED (2026-12-21, owner) after Grok's targeted review
+  (F-1, N-1 closed): parameter identity kept apart from the verification of
+  one file's values, consistently for settings and HP Tuners parameters, with
+  configuration-dependent names and units respected; recorded as an adapter
+  principle in ARCHITECTURE.md. Same exclusions; no other adapter registered,
+  no MCP; the work stops at the targeted independent acceptance gate.
+  P-2 correction AUTHORIZED (2026-12-21, owner) after Grok's review of 0.1.2
+  (F-1, N-1 closed; P-1 open pending P-2): an inherited identity requires a
+  supporting record whose evidence digest, recomputed with the extractor's
+  own capture() and rules(), matches exactly; invalid records are not named;
+  a modified value keeps a validly evidenced identity but is not confirmed.
+  Extractor, core and common command unchanged. Same exclusions; the work
+  stops at the targeted independent acceptance gate.
+  **Product Integration 01 is ACCEPTED** (2026-12-21, owner; REPORT.md §62)
+  as `adef/extract.py` and the registered adapter `gm-e92-bin` 0.1.3, over
+  the unchanged extractor 0.9.1, after Grok's final review ACCEPT. F-1, N-1,
+  P-1 and P-2 are closed; no blocking finding is outstanding. The owner
+  authorized commit, merge and push to GitHub `main`. No tag.
+  **Accepted adapter principles** (2026-12-21, owner; binding on every later
+  adapter; the wording in ARCHITECTURE.md "Identity is not verification"):
+  (1) parameter identity is independent of source-specific value
+  verification; (2) firmware-only identities are not unidentified
+  parameters; (3) historical identity evidence must be valid and applicable
+  to the current configuration; (4) matching evidence digests establish
+  consistency, not independent authenticity; (5) unverified values are
+  never described as confirmed.
+  **Release-specific exception** (2026-12-21, owner): PI-01 is accepted on
+  one independent review, Grok's, instead of two, because Antigravity
+  remains temporarily deferred with owner approval. Its review is deferred,
+  not cancelled. The exception holds for PI-01 only. It changes neither A.1
+  nor the two-reviewer practice for later releases.
+  Recommended next, not authorized: PI-02, registration of the MoTeC M1
+  adapter, then PI-03, ADEF MCP integration. Each needs separate owner
+  authorization; until then registering MoTeC M1 and any MCP server stay
+  not authorized.
+
 - **Privacy governance revision** (2026-12-19, owner): A.6 now protects
   personal, confidential and security-sensitive information only, and
   permits engineering information. This supersedes, from that date on, the

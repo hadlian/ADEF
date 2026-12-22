@@ -21,6 +21,18 @@ A format-specific adapter talks to `adef/core/` through the canonical
 envelope contract only; the core has zero knowledge of any manufacturer
 or file format.
 
+**Identity is not verification** (adopted 2026-12-21 with `gm-e92-bin`
+0.1.2, for every later adapter): the identity of a parameter and the check
+of one file's values are kept apart. A changed value does not make an
+established identity unknown while its definition and identity evidence
+still apply, and an established identity never makes an unchecked value
+confirmed. Where a configuration setting in the file changes a name or a
+unit, the identity is carried only to readings that the evidence covers.
+Historical evidence that carries an identity is itself validated first, by
+the source's own rules (`gm-e92-bin` 0.1.3: the extractor's evidence digest,
+recomputed and matched exactly); a record whose evidence does not validate
+carries nothing. Validating that evidence never confirms the current values.
+
 ## Canonical envelope contract (REPORT.md §1, §33)
 
 - `CanonicalItem`, `canonical_bytes()`, `sha256_hex()` — deterministic,

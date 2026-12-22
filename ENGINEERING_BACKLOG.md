@@ -14,6 +14,40 @@ wording; nothing was deleted, merged, or reclassified as resolved.
 
 # Active — current initiative (E3.x)
 
+## Product integration (started 2026-12-21, owner)
+
+- **Product Integration 01 is ACCEPTED** (2026-12-21, owner; REPORT.md §62):
+  `adef/extract.py`, one command for every registered format, and
+  `adef/adapters/gm_e92_adapter.py` (`gm-e92-bin` 0.1.3, registered), which
+  runs the accepted `tools/gm_e92_extract.py` 0.9.1 unmodified and maps its
+  whole document. `adef/core` is unchanged. 0.1.1 corrected F-1 and N-1 of
+  Grok's review of 0.1.0; 0.1.2 corrected P-1 of Grok's review of 0.1.1;
+  0.1.3 corrected P-2 of Grok's review of 0.1.2 (inherited identities
+  require valid evidence). Grok's final review: ACCEPT, no new finding.
+  Accepted on one review under an owner exception for PI-01
+  (GOVERNANCE.md).
+- **Recommended next** (not started; each needs owner authorization):
+  - **PI-02, MoTeC M1 registration:** register `motec-m1-pkg` with the
+    common command.
+  - **PI-03, ADEF MCP integration**, after PI-02 (see "MCP, later" below).
+- **Open from PI-01** (none started; each needs owner authorization):
+  - **Antigravity's review** of PI-01 is deferred, not cancelled. Any
+    finding it brings is handled as new work.
+  - MoTeC M1 (`motec-m1-pkg`) has the registry's interface but is not
+    registered. The MaxxECU log and AiM adapters publish time-series datasets
+    with `build_dataset()`, which the common command does not call.
+  - For MaxxECU and M800 files the command gives what the registered Garage
+    shims give. The richer standalone tools are not integrated.
+  - The command writes JSON only. HTML and CSV come from the standalone tools.
+  - `run_slice.py` keeps its own copy of the dispatch steps.
+  - **MCP, later:** a server would be a thin layer over `adef/extract.py`,
+    with no format knowledge of its own: `formats()` for a tool that lists the
+    supported formats, `extract_file(path)` for one that extracts and returns
+    `consumer.describe()` with the content hash, and a query over the stored
+    result by id, level, kind or name. A whole result is megabytes, so it
+    should not be returned at once. `ExtractionError.status` and its message
+    are already safe to return. A server must limit which folders it may read.
+
 ## E3 — time-series engineering (started 2026-12-08; full writeup REPORT.md §33)
 
 - **Accepted and applied**: a generic core correction to

@@ -96,6 +96,13 @@ identified by firmware code, 15 agree but are not proven and 93 are not
 extracted (90 missing, 3 operating system patches). The planned E92
 extractor refinement phase is complete at 0.9.1; remaining research stays
 in ENGINEERING_BACKLOG.md. C3-01 stays open. Work group C4 is not started.
+**Product Integration 01 is ACCEPTED** (2026-12-21, owner; REPORT.md §62,
+by one reviewer under an owner exception for that release): one command,
+`adef/extract.py`, extracts every registered format, and GM E92 flash files
+are registered through adapter `gm-e92-bin` 0.1.3, which runs the accepted
+extractor 0.9.1 unchanged (see "Extracting a file" below). The recommended
+next milestones are PI-02, registering MoTeC M1, and then PI-03, ADEF MCP
+integration; neither is authorized yet.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For
@@ -112,7 +119,10 @@ repositories and were not modified by this work.
 ```
 adef/core/        envelope.py, registry.py — no manufacturer or format name
                    anywhere (mechanically checked, see REPORT.md T3)
-adef/adapters/     9 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
+adef/extract.py    the common extraction command: any registered format, one
+                   result shape (see "Extracting a file" below)
+adef/adapters/     10 registered shims: gm_e92 (runs the accepted
+                   tools/gm_e92_extract.py unmodified), motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
                    synthetic fifth, haltech_nsp (E2: application-driven,
                    reads a clipboard-copy format, not a file parser),
                    haltech_nsp_scalar (E2.3 continuation: application-driven,
@@ -124,13 +134,14 @@ adef/adapters/     9 shims: motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
                    supplied, never-bundled schema + either an unlocked
                    calibration XML or a generic externally-decoded
                    map_entries JSON, instead of NSP's live UI; REPORT.md
-                   §28/§29). Not among the 9, because they are standalone and
+                   §28/§29). Not among the 10, because they are standalone and
                    unregistered: maxxecu_log (E3.3, accepted), aim_xrk (E3.4,
                    accepted) and motec_m1 (M1-B `motec-m1-pkg` 0.3.1, closed)
 adef/consumer.py   reads only canonical content + run metadata
 adef/run_slice.py  orchestrator: dispatches every target file through the
                    generic adapter registry, no per-manufacturer branching
 tests/run_tests.py T1-T28 + N1-N22, measured and printed, no framework
+tests/run_extract_tests.py  the common command and the GM E92 adapter
 tests/run_timeseries_tests.py, run_maxxecu_log_tests.py,
                    run_aim_xrk_adapter_tests.py, run_aim_xrk_validation_tests.py
                    the rest of the 306-test regression suite
@@ -178,6 +189,98 @@ see "Running it" below.
 Python 3.11+ (developed and run against 3.13), standard library only. No
 `pip install` is needed — `requirements.txt` is present and intentionally
 empty, documenting that fact rather than omitting it.
+
+## Extracting a file
+
+One command extracts any registered format. You do not name the format; the
+file decides which adapter reads it.
+
+```
+python -I adef/extract.py --list
+python -I adef/extract.py "my tune.bin" "my tune.MaxxECU-save" --out results
+```
+
+Each file gives `results/<adapter>/<source sha256, first 16>.json` and a
+summary on the console: what was extracted, how sure it is and what is
+missing. The exit code is 0 when every file was extracted, otherwise 1. File
+names are never printed or stored, because they can hold a VIN or a name;
+files are numbered in the order given. Source files are only read.
+
+From Python:
+
+```python
+from adef.extract import extract_file
+content = extract_file("my tune.bin")["content"]
+for item in content["items"]:
+    if item["level"] == "calibrations" and "Spark" in item["meta"]["name"]:
+        print(item["meta"]["name"], item["value"], item["unit"], item["meta"]["axes"], item["warnings"])
+```
+
+`content` has the same parts for every format: `items`, `coverage`,
+`verification`, `warnings`, `limitations`, `extractionStatus`, `adapter`,
+`adapterVersion` and `sourceSha256`. An item has an `id`, `kind`, `value`,
+`unit`, `provenance` and `warnings`. What only one format has is in `meta`,
+under that extractor's own names.
+
+| Format | Through the common command | Otherwise |
+|---|---|---|
+| GM E92 full flash `.bin`, operating system 12678648 | yes | `tools/gm_e92_extract.py` (HTML, CSV, JSON) |
+| MaxxECU `.MaxxECU-save` | yes, with internal names | `tools/maxxecu_extract.py` (MTune names and units) |
+| MoTeC M800 `.e35` | yes, 8 named tables | `tools/motec_m800_extract.py` (names from ECU Manager) |
+| MoTeC PDM `.pdm`, HP Tuners `.htt` | yes | |
+| Haltech NSP | yes, from a captured manifest (`.json`) | |
+| MoTeC M1 `.m1pkg` | no, not registered | `tools/motec_m1_extract.py` |
+| MaxxECU log, AiM `.xrk` | no, time series, not registered | `build_dataset()` of the adapter |
+
+**GM E92** needs two private files: the definitions and the HP Tuners
+reference. Both are looked for in `local/gm-e92`; set `ADEF_GM_E92_DATA` to
+use another folder. The reference is not only for the comparison: it also
+holds corrections that the current definitions depend on, to axes among
+others. Without it the extractor refuses the file ("rpm_limit_fuel_cut_by_gear:
+x axis with 11 sites, size [13]"), and so does the common command. A flash
+file of another operating system is refused too. One item is one setting: a number, a row, a table
+or layers of tables, with its axes, address, stored numbers, scaling and
+evidence in `meta`. Two fields tell apart what the name rests on and whether
+this file's values were checked. `meta.identityClass` is the identity of the
+parameter:
+
+| `identityClass` | Meaning | `provenance` | HP Tuners parameters | Settings |
+|---|---|---|---|---|
+| `hp-tuners-confirmed` | HP Tuners identity, confirmed (see below) | `named` | 610 | 602 |
+| `hp-tuners-by-firmware-code` | HP Tuners identity, identified by firmware code | `named` | 425 | 425 |
+| `firmware-only` | named by the firmware; HP Tuners has no such parameter | `named` | none | 32 |
+| `not-proven` | proposed HP Tuners identity, not proven | `typed-unknown` | 15 | 15 |
+| `not-established` | any other result, such as "not compared" | `typed-unknown` | 0 | 0 |
+| `not-extracted` | HP Tuners parameter that is not extracted | `unknown` | 93 | none |
+
+The counts are those of the ten files checked. `named` alone does not mean
+confirmed by HP Tuners; `identityClass` tells the difference.
+
+`meta.valueVerification` says what was checked of this file's values, from the
+extractor's result `meta.hpTuners`: `compared-confirmed`,
+`identical-to-compared-data`, `compared-agrees` (agrees, but the values do not
+prove the name), `compared-differs`, `comparison-incomplete`, `not-compared`,
+`no-hp-tuners-parameter`, `unknown-result`, or `not-extracted`.
+
+In a tune that was not compared, an edited setting is "not compared with HP
+Tuners". Its HP Tuners identity stays `hp-tuners-confirmed` where the reference
+records a confirmation of it in a compared file that was read with the same
+setting of every flag that chooses its name or unit (`meta.identityConfirmedIn`
+names those files); the warning then says that the value was not compared.
+A record counts only if its evidence is valid: the adapter recomputes it, with
+the extractor's own `capture()` and `rules()`, from what HP Tuners showed in
+that file and the rules by which the setting is compared, and requires an exact
+match, as the extractor does before it inherits a confirmation. A record whose
+evidence is missing, blank, malformed or different, or whose HP Tuners capture
+is missing, is not named; if no record remains, the identity is
+`not-established` and the warning says so. The data digest of a record is not
+required to match, since the data of this file may have been edited. A match
+shows only that the record agrees with the reference file that holds it; it
+does not make that reference file genuine.
+Where a flag such as Driver Demand: Use Axle Torque gives a reading that no
+compared file had, the identity is `not-established`, and the unit is the one
+the flag gives in this file. An established identity never makes a value
+confirmed.
 
 ## Running it
 

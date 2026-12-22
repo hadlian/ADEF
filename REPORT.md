@@ -70,6 +70,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 59. GM E92 work group C2 acceptance record — extraction tool 0.8.1 accepted; work groups C3 and C4 open (2026-12-21)
 - 60. GM E92 work group C3 acceptance record — extraction tool 0.9.0 accepted; C3-01 and work group C4 open (2026-12-21)
 - 61. GM E92 reliability closeout acceptance record — extraction tool 0.9.1 accepted; planned extractor refinement complete (2026-12-21)
+- 62. Product Integration 01 acceptance record — common extraction command and GM E92 adapter `gm-e92-bin` 0.1.3 accepted (2026-12-21)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -10962,4 +10963,127 @@ C4 (C4-01, C4-02). The planned extractor refinement phase is complete.
 E92-COMP-01 stays suspended and Round 7 is not started.
 
 Section 60 and earlier sections are unchanged apart from the added index
+line.
+
+## 62. Product Integration 01 acceptance record — common extraction command and GM E92 adapter `gm-e92-bin` 0.1.3 accepted (2026-12-21)
+
+The owner accepted Product Integration 01 (PI-01) on 2026-12-21. Baseline:
+extractor 0.9.1, `aec5f4c137e6890821302ca8800e3258eb367bae`. PI-01 adds one
+extraction command over the existing adapter registry and registers the GM
+E92 extractor through an adapter. The standalone extractor, `adef/core` and
+the original calibration and reference files are unchanged.
+
+### 62.1 What PI-01 adds
+
+- **`adef/extract.py`**, the common extraction command. Any registered
+  format, one result shape (`items`, `coverage`, `verification`,
+  `warnings`, `limitations`, `extractionStatus`, `adapter`,
+  `adapterVersion`, `sourceSha256`), JSON output, file names never printed
+  or stored. README.md "Extracting a file" documents it.
+- **`adef/adapters/gm_e92_adapter.py`**, `gm-e92-bin` 0.1.3, registered in
+  `adef/adapters/__init__.py`. It runs `tools/gm_e92_extract.py` 0.9.1
+  unmodified and maps its whole document, one item per setting.
+  `meta.identityClass` gives the identity of the parameter;
+  `meta.valueVerification` gives what was checked of this file's values;
+  `meta.identityConfirmedIn` names the compared files whose valid reference
+  records carry an inherited identity.
+- **`tests/run_extract_tests.py`**, 24 tests: the command, the adapter on
+  the ten accepted files, controlled edited copies and evidence cases.
+- **ARCHITECTURE.md**, the adapter principle "Identity is not
+  verification".
+
+### 62.2 Review rounds
+
+| Adapter | Grok's review | Findings |
+|---|---|---|
+| 0.1.0 | amend before acceptance | F-1, the canonical class of the identities (32 firmware-only settings); N-1, documentation of the reference file |
+| 0.1.1 | F-1 and N-1 closed | P-1, a changed value made an established identity unknown |
+| 0.1.2 | amend | P-2, a record with missing or invalid evidence still carried an identity; P-1 open pending P-2 |
+| 0.1.3 | **ACCEPT** | P-1 and P-2 closed; no new finding |
+
+0.1.2 separated identity (`identityClass`) from value verification
+(`valueVerification`) and respected configuration flags that choose a name
+or unit. 0.1.3 recomputes each supporting record's evidence digest with the
+extractor's own `prepared()`, `capture()` and `rules()` and requires an
+exact match; invalid records are not named, and with none left the identity
+is `not-established`. The data digest is not required to match, and a
+validly evidenced identity never confirms an edited value.
+
+### 62.3 Accepted results
+
+| Item | Result |
+|---|---|
+| Identity classes per accepted file (settings) | 602 HP Tuners confirmed, 425 by firmware code, 32 firmware-only, 15 not proven |
+| Evidence digests | 1,111 records, all match on all ten files |
+| Preservation against the standalone extractor | ten files, 0 differences |
+| 0.1.2 to 0.1.3 on the ten files | only `adapterVersion` differs |
+| Other registered adapters | 38 files, 0 differences |
+| Extraction tests | 24 passed, 0 failed |
+| GM E92 tests | 183 passed, 0 failed |
+| Other suites | core 52/52, time series 148/148, MaxxECU 34/34, AiM adapter 56/56, AiM validation 16/16, protected information 47/47, MoTeC M1 phase E2 gate MET |
+| Adapter mutations | 71: 71 noticed (13 for P-2), both controls behave as required |
+
+### 62.4 Accepted adapter principles
+
+Recorded in GOVERNANCE.md and binding on every later adapter:
+
+1. Parameter identity is independent of source-specific value verification.
+2. Firmware-only identities are not unidentified parameters.
+3. Historical identity evidence must be valid and applicable to the
+   current configuration.
+4. Matching evidence digests establish consistency, not independent
+   authenticity.
+5. Unverified values must never be described as confirmed.
+
+### 62.5 Review evidence
+
+| Package | Manifest SHA-256 | ZIP SHA-256 |
+|---|---|---|
+| `ADEF-Product-Integration-01-Implementation-Review` | `4d14f3c4…` | `0ab45d53…` |
+| `ADEF-Product-Integration-01-Independent-Acceptance-Grok` | `6ea35739…` | `a97d64e1…` |
+| `ADEF-Product-Integration-01-Corrective-Review` | `b0e1d984…` | `67c12d1e…` |
+| `ADEF-Product-Integration-01-Targeted-Corrective-Acceptance-Grok` | `280ee291…` | `442699cf…` |
+| `ADEF-Product-Integration-01-P1-Corrective-Review` | `25880585…` | `a24e31e2…` |
+| `ADEF-Product-Integration-01-P1-Final-Acceptance-Grok` | `cb01f4c3…` | `93762496…` |
+| `ADEF-Product-Integration-01-P2-Corrective-Review` | `4977652c…` | `3fbc924a…` |
+| `ADEF-Product-Integration-01-Final-Acceptance-Grok` | `f74df9913fb24c959cee42e31b19395d366ab211f91ba4f6a68e89112451af42` | `199108da59b4a4697a8bbe9cdef836e8750955362f70c501762e711e0da7d5df` |
+
+Every listed file of every package matches its manifest. Local copies are
+in `local/product-integration-01/reviews/`; the Drive copies match, apart
+from Windows `desktop.ini` files added by the Drive client.
+
+Grok checked the candidate files by their LF SHA-256: adapter
+`f804c9c9…`, common command `10bda058…`, tests `0854f5ea…`, extractor
+`a4ac3510…` and `adef/core/` unchanged. The committed adapter, command,
+tests, `adef/adapters/__init__.py` and ARCHITECTURE.md are those files. The
+four documents README.md, REPORT.md, ENGINEERING_BACKLOG.md and
+GOVERNANCE.md changed after the review only to record the acceptance, the
+principles, the release exception and the next milestones.
+
+- **Antigravity: deferred.** It did not review PI-01, because its reviews
+  remain temporarily deferred with owner approval.
+
+### 62.6 Owner exception for this release
+
+PI-01 is accepted on one independent review, Grok's, instead of two,
+because Antigravity remains temporarily deferred with owner approval. The
+exception holds for PI-01 only and changes no standing rule (GOVERNANCE.md
+A.1 and the PI-01 entry).
+
+### 62.7 What is committed
+
+The common command, the adapter and its registration, the extraction tests,
+ARCHITECTURE.md and the four documents. Nothing from `local/`: the data
+files, flash files and review packages stay out of the repository. No tag.
+
+### 62.8 Open work
+
+Recommended next, each needing owner authorization: PI-02, registering the
+MoTeC M1 adapter, then PI-03, ADEF MCP integration. Also open, in
+ENGINEERING_BACKLOG.md under Product integration: Antigravity's deferred
+review of PI-01, the time-series adapters the command does not call, the
+standalone MaxxECU and M800 tools not integrated, and the command's JSON-only
+output. GM E92 open work (§61.7) is unchanged; E92-COMP-01 stays suspended.
+
+Section 61 and earlier sections are unchanged apart from the added index
 line.
