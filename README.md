@@ -106,9 +106,14 @@ extractor 0.9.1 unchanged (see "Extracting a file" below).
 by one reviewer under an owner exception for that release): the closed MoTeC
 M1 adapter `motec-m1-pkg` 0.3.1 is registered with the same command, and all
 13 accepted packages keep their content exactly. The common command supplies
-no manufacturer reference files; the standalone tool still takes them. The
-recommended next milestone is PI-03, ADEF MCP integration; it is not
-authorized yet.
+no manufacturer reference files; the standalone tool still takes them.
+**Product Integration 03 is ACCEPTED** (2026-12-22, owner; REPORT.md §64, by
+one reviewer under an owner exception for that release): ADEF MCP server 0.1.0,
+`adef_mcp/`, a local stdio server with five tools through which Claude and
+other AI applications extract and read files with the same command, for all 11
+registered adapters and with unchanged results (see "Using ADEF from an AI
+application" below). The recommended next milestone is deployment on Game 1
+with an authenticated Claude Code conversation; it is not authorized yet.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For
@@ -127,6 +132,8 @@ adef/core/        envelope.py, registry.py — no manufacturer or format name
                    anywhere (mechanically checked, see REPORT.md T3)
 adef/extract.py    the common extraction command: any registered format, one
                    result shape (see "Extracting a file" below)
+adef_mcp/          the MCP server for AI applications (PI-03); the only part that
+                   needs a third-party package, in an environment of its own
 adef/adapters/     11 registered shims: motec_m1 (`motec-m1-pkg`, PI-02), gm_e92 (runs the accepted
                    tools/gm_e92_extract.py unmodified), motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
                    synthetic fifth, haltech_nsp (E2: application-driven,
@@ -149,6 +156,8 @@ adef/run_slice.py  orchestrator: dispatches every target file through the
 tests/run_tests.py T1-T28 + N1-N22, measured and printed, no framework
 tests/run_extract_tests.py  the common command, the GM E92 adapter and the
                    registration of the MoTeC M1 adapter
+tests/run_mcp_tests.py  the MCP server, through a real MCP client; needs the
+                   environment of adef_mcp/requirements.txt
 tests/run_timeseries_tests.py, run_maxxecu_log_tests.py,
                    run_aim_xrk_adapter_tests.py, run_aim_xrk_validation_tests.py
                    the rest of the 306-test regression suite
@@ -195,7 +204,8 @@ see "Running it" below.
 
 Python 3.11+ (developed and run against 3.13), standard library only. No
 `pip install` is needed — `requirements.txt` is present and intentionally
-empty, documenting that fact rather than omitting it.
+empty, documenting that fact rather than omitting it. The one exception is the
+optional MCP server: `adef_mcp/requirements.txt`, installed apart.
 
 ## Extracting a file
 
@@ -313,6 +323,17 @@ Where a flag such as Driver Demand: Use Axle Torque gives a reading that no
 compared file had, the identity is `not-established`, and the unit is the one
 the flag gives in this file. An established identity never makes a value
 confirmed.
+
+## Using ADEF from an AI application
+
+`adef_mcp/` is a local MCP server. Registered once with Claude Code or another
+MCP client, it lets you ask in plain language: "Read this calibration file,
+tell me its format and explain its fuel tables, units and limitations." It runs
+the common command above and gives its results unchanged, over stdin and stdout
+only, and reads only the folders you authorize. These are access checks of the
+application, not an operating-system security sandbox. The adapters are not registered
+with the AI application; the server asks ADEF's registry for them. Installation,
+registration, examples and limits: **[adef_mcp/README.md](adef_mcp/README.md)**.
 
 ## Running it
 

@@ -120,7 +120,7 @@ such a design is accepted.
 ## MoTeC M1 — package adapter (REPORT.md §55; CLOSED WITH DOCUMENTED LIMITATIONS, 2026-12-15)
 
 `motec-m1-pkg` 0.3.1, `adef/adapters/motec_m1_*`, standard library only,
-registered by Product Integration 02 (implemented, in review). It reads `.m1pkg` and `.m1pkg-archive` files; it never writes
+registered by Product Integration 02 (accepted 2026-12-22, REPORT.md §63). It reads `.m1pkg` and `.m1pkg-archive` files; it never writes
 them and never connects to an ECU.
 
 - **Pipeline:** holdout lock → container → TuneConfig dictionary →
@@ -140,6 +140,28 @@ them and never connects to an ECU.
 - **`tools/motec_m1_extract.py`** writes the HTML, CSV and JSON reports and
   compares with an M1 Tune export. `inferredFeatureStatus` is an inference in
   the report only. It is never a canonical fact and hides nothing by default.
+
+## MCP server (Product Integration 03; implemented, in review)
+
+`adef_mcp/` offers the common extraction command to AI applications over the
+Model Context Protocol, stdio only. It is an interface, not an extraction
+engine. Usage: `adef_mcp/README.md`.
+
+- **Registry, server, application.** The registry says which formats ADEF
+  reads. The server asks it, and is itself registered once with an AI
+  application. No adapter is registered with one.
+- **Dependencies.** Only `adef_mcp/server.py` uses the official SDK, from an
+  environment of its own. `adef/` does not know the server and stays standard
+  library only.
+- **One process per extraction** (`worker.py`, standard library only). It
+  calls `adef.extract.extract_file()` and `save()`. An audit hook checks every
+  file it opens, so companion files stay in the authorized folders whatever
+  the format, and nothing outside its work folder is changed.
+- **Results** are canonical envelopes, unchanged, under an id taken from the
+  content hash, which is checked at every load. Views of them (`results.py`)
+  are bounded, and mark what they leave out.
+- **No judgement.** Identity and verification classes are passed on under the
+  adapter's own names, and an absent one is told as not stated.
 
 ## E3.4-B — AiM .xrk adapter and row alignment (REPORT.md §46, §47; ACCEPTED WITH DOCUMENTED LIMITATIONS)
 

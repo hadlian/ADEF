@@ -72,6 +72,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 61. GM E92 reliability closeout acceptance record — extraction tool 0.9.1 accepted; planned extractor refinement complete (2026-12-21)
 - 62. Product Integration 01 acceptance record — common extraction command and GM E92 adapter `gm-e92-bin` 0.1.3 accepted (2026-12-21)
 - 63. Product Integration 02 acceptance record — MoTeC M1 adapter `motec-m1-pkg` 0.3.1 registered (2026-12-22)
+- 64. Product Integration 03 acceptance record — ADEF MCP server 0.1.0 (2026-12-22)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -11199,4 +11200,137 @@ The other open items are in ENGINEERING_BACKLOG.md under Product
 integration. E92-COMP-01 stays suspended.
 
 Section 62 and earlier sections are unchanged apart from the added index
+line.
+
+## 64. Product Integration 03 acceptance record — ADEF MCP server 0.1.0 (2026-12-22)
+
+The owner accepted Product Integration 03 (PI-03) on 2026-12-22. Baseline:
+`6bb45a1d2a5be3e9ba87cded5b7999dad67fe12a` (PI-02). PI-03 lets Claude and
+other AI applications use the common extraction command (§62). It adds no
+extraction method and no adapter.
+
+### 64.1 What is accepted
+
+- **ADEF MCP server 0.1.0**, `adef_mcp/`, with the official MCP Python SDK
+  2.4.0, pinned, in an environment of its own. `adef/` stays standard library
+  only.
+- **Local stdio transport only.** The server listens on no port.
+- **Five tools:** `list_supported_formats`, `extract_file`,
+  `get_result_summary`, `list_items`, `get_item`.
+- **Eleven registered adapters**, found through the registry.
+- **Application-level access controls:** authorized folders, checks of every
+  file that an extraction opens, limits on size and time, one process per
+  extraction. They are not an operating-system security sandbox.
+- **Unchanged extraction and verification semantics.** `adef/` and `tools/`
+  have no change. Identity and verification classes are passed on as the
+  adapter states them; an absent one is told as not stated.
+
+### 64.2 Accepted results
+
+| Item | Result |
+|---|---|
+| Baseline command, present command and MCP server | 57 files of all 11 adapters, 0 differences: 56 with the same content hash, 1 unsupported file refused alike by all three |
+| Item larger than one answer | the 165,110-byte E92 item, reconstructed exactly |
+| MCP tests | 26 passed, 0 failed |
+| Other suites | extraction 33/33, GM E92 183/183, core 52/52, time series 148/148, MaxxECU 34/34, AiM adapter 56/56, AiM validation 16/16, protected information 47/47, MoTeC M1 phase E2 gate MET |
+| Mutations | 90 tried. Implementation: 80 noticed at first, 90 after the tests were extended. Grok: 89, then 90 (§64.4) |
+| Claude Code 2.1.354 | connects and finds the five tools; no conversation, since the command line is not logged in |
+
+### 64.3 Reviewer observations
+
+Grok's review recorded six observations and no blocking finding:
+
+1. **Mutation 78 is noticed only sometimes.** Explained in §64.4.
+2. **Hard links.** A hard link in an authorized folder is extracted; it cannot
+   be told from a file.
+3. **No memory limit** for the extraction process.
+4. **Symbolic links untested.** The Windows account may not create one (error
+   1314). Junctions, which the same code judges, are refused.
+5. **Companion files.** An extraction can learn whether a file outside the
+   authorized folders exists. It cannot open it.
+6. **The authenticated Claude Code conversation is pending.**
+
+Observations 2 to 5 were disclosed before the review and are possible future
+hardening. The server is meant for a trusted local-file workflow.
+
+### 64.4 Mutation 78
+
+The mutation lets the server try only once, instead of up to 50 times over
+five seconds, to remove the work folder of an extraction. It was examined at
+closeout because Grok's first full run missed it. The final implementation
+run had shown the same thing, which the review package did not say: the two
+named tests missed the mutation, and only the whole suite noticed it.
+
+**Cause: execution timing.** When the client leaves or the time limit is
+reached, the server kills the extraction process. In a Windows virtual
+environment that process is a launcher, and the real Python is its child. The
+child ends a moment later and until then holds its folder (Windows error 32).
+In 60 direct kills the first removal failed 12 times; the folder was free
+after 1.9 ms at the latest. If the child is gone in time, one attempt is
+enough, and the mutated server then behaves correctly.
+
+The named tests, 24 runs of each arm in each condition, arms alternating:
+
+| Condition | Unmodified, failed runs | Mutation 78, failed runs |
+|---|---|---|
+| One run at a time (client leaves) | 0 of 24 | 4 of 24 |
+| Three at a time, as the mutation harness | 0 of 24 | 19 of 24 |
+| Twelve at a time | 0 of 24 | 23 of 24 |
+
+- Every folder left behind belonged to a process that was stopped. After the
+  771 extractions of the mutated and 864 of the unmodified server that ended
+  by themselves or were refused, one attempt was always enough.
+- The unmodified server never needed more than 2 of its 50 attempts and left
+  no folder.
+- With the folder held open for 0.3 s on purpose, the unmodified server left
+  0 of 40 behind and the mutated one 40 of 40.
+
+**Production behaviour is correct**, and the tests judge it correctly: they
+never failed on the unmodified server, and failed on the mutated one exactly
+when a folder was left. Only the chance of catching the mutation depends on
+timing. No code or test was changed. A test that holds the folder on purpose
+is optional and is in the backlog.
+
+### 64.5 Review evidence
+
+| Package | Manifest SHA-256 | ZIP SHA-256 |
+|---|---|---|
+| `ADEF-Product-Integration-03-MCP-Implementation-Review` | `fce1b7846dc37c562b1ce0273a7d0392d1463323cb743d514984ac627bb1da92` | `4fa8683f145be4dfe6c24ff1e72a201bd065031bba85ac5f25cd970de1861e83` |
+| `ADEF-Product-Integration-03-MCP-Independent-Acceptance-Grok` | `9eb50cc03495f0ebde683708ccea449acf2993acdc3853e77568ab839397bc80` | `db307c76ddd714c652349d2d89dfa79b68521524d5f4c6eeb4b95f4b28337fce` |
+
+Every listed file of both packages matches its manifest, locally in
+`local/product-integration-03/` and on Drive, apart from Windows
+`desktop.ini` files added by the Drive client. The evidence for §64.4 is in
+`local/product-integration-03/closeout/`.
+
+Before the documents were updated, the candidate matched all 91 file hashes
+that Grok accepted. The committed code, tests, `adef_mcp/README.md`,
+`requirements.txt` and ARCHITECTURE.md are the reviewed files. README.md,
+REPORT.md, ENGINEERING_BACKLOG.md and GOVERNANCE.md changed after the review
+only to record the acceptance, the observations, mutation 78, the release
+exception and the next milestone. ARCHITECTURE.md therefore still says
+"implemented, in review"; the backlog holds the correction.
+
+- **Antigravity: deferred.** It did not review PI-03.
+
+### 64.6 Owner exception for this release
+
+PI-03 is accepted on one independent review, Grok's, instead of two, because
+Antigravity remains temporarily deferred. The exception holds for PI-03 only
+and changes no standing rule (GOVERNANCE.md A.1 and the PI-03 entry).
+
+### 64.7 What is committed
+
+`adef_mcp/`, `tests/run_mcp_tests.py`, `requirements.txt` (a comment),
+ARCHITECTURE.md and the four documents. Nothing from `local/`. No tag. The
+server is not installed globally, and no global MCP configuration was changed.
+The M1 holdout locks stay in force.
+
+### 64.8 Open work
+
+Recommended next, needing owner authorization: deployment on Game 1 and an
+authenticated Claude Code test. The other open items are in
+ENGINEERING_BACKLOG.md under Product integration. E92-COMP-01 stays suspended.
+
+Section 63 and earlier sections are unchanged apart from the added index
 line.

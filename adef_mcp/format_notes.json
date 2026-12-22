@@ -1,0 +1,46 @@
+{
+ "description": "What README.md and the adapters' own documentation say of the limits of each format, for list_supported_formats. The registry decides which adapters there are; an adapter without a note is still listed.",
+ "notes": {
+  "gm-e92-bin": [
+   "Full flash files of operating system 12678648 only; another operating system is refused.",
+   "Needs the private definitions and HP Tuners reference files in a configured reference folder.",
+   "Of 1,143 HP Tuners parameters 93 are not extracted and 15 are not proven; identityClass and valueVerification of each item tell which."
+  ],
+  "motec-m1-pkg": [
+   "Values are in stored units and I/O pins are not named: manufacturer reference files are not supplied here. The standalone tool tools/motec_m1_extract.py takes them.",
+   "The adapter claims no verification of the values.",
+   "The two holdout packages of M1-C stay locked and are refused."
+  ],
+  "motec-e35-shim": [
+   "Eight named calibration tables, one item for each cell and axis site; the other blocks have a type but no established name.",
+   "tools/motec_m800_extract.py takes the names from ECU Manager."
+  ],
+  "maxxecu-save-shim": [
+   "Internal setting names, one item for each table cell and axis site. tools/maxxecu_extract.py gives MTune names and units."
+  ],
+  "hp-tuners-htt-shim": [
+   "Parameters have a number but no name: names exported by VCM Editor are counted, never joined to a parameter."
+  ],
+  "motec-pdm-shim": [
+   "The coverage counts come from the same XML as the values, so they show consistency, not an independent check. The device serial is withheld."
+  ],
+  "haltech-nsp-axis-copy-shim": [
+   "Reads a manifest (.json) of tables copied from Haltech NSP, not a tune file. The files that the manifest names must be in authorized input folders."
+  ],
+  "haltech-nsp-scalar-page-shim": [
+   "Reads a manifest (.json) of settings pages captured from Haltech NSP, not a tune file. The files that the manifest names must be in authorized input folders.",
+   "A checkbox state is as Windows UI Automation gave it, which was seen to differ from the screen on one page."
+  ],
+  "haltech-nsp-listbox-shim": [
+   "Reads a manifest (.json) of channel lists captured from Haltech NSP, not a tune file. The files that the manifest names must be in authorized input folders.",
+   "The lists are labelled by their position on the screen, not by a name that NSP gives."
+  ],
+  "haltech-nsp-definition-shim": [
+   "Reads a manifest (.json) that names an externally supplied schema, unit types and an unlocked calibration, not a tune file. All of them must be in authorized input folders or directly in a reference folder.",
+   "The result is only as correct as the schema supplied. A protected calibration is refused."
+  ],
+  "synthetic-widget-shim": [
+   "An invented, non-automotive format that tests the framework."
+  ]
+ }
+}

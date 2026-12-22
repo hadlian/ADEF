@@ -32,8 +32,42 @@ wording; nothing was deleted, merged, or reclassified as resolved.
   the M1 decoding and the standalone tool are unchanged. Grok's review:
   ACCEPT, no blocking finding. Accepted on one review under an owner
   exception for PI-02 (GOVERNANCE.md).
-- **Recommended next** (not started; needs owner authorization):
-  - **PI-03, ADEF MCP integration** (see "MCP, later" below).
+- **Product Integration 03 is ACCEPTED** (2026-12-22, owner; REPORT.md §64):
+  `adef_mcp/` 0.1.0, a local MCP server over `adef/extract.py`, with
+  `tests/run_mcp_tests.py`. `adef/` and `tools/` are unchanged. Grok's review:
+  ACCEPT, no blocking finding. Accepted on one review under an owner
+  exception for PI-03 (GOVERNANCE.md).
+- **Recommended next** (not started; needs owner authorization): **deployment
+  on Game 1 and an authenticated Claude Code test.** Install as
+  `adef_mcp/README.md` says, register the server with `claude mcp add --scope
+  user`, and hold a conversation that calls the five tools on an authorized
+  file and reports identity, verification, warnings and limitations without
+  raising a class.
+- **Open from PI-03** (none started; each needs owner authorization). The first
+  six are Grok's observations, none blocking:
+  - **Mutation 78 is caught only sometimes.** Explained in REPORT.md §64.4: a
+    race in Windows, not a defect of the server or a false result of a test.
+    Optional: a test that holds the work folder on purpose, which catches it
+    every time.
+  - **Hard links.** One in an authorized folder cannot be told from a file and
+    is extracted.
+  - **No memory limit** for the extraction process.
+  - **Symbolic links are untested**, because this Windows account may not create
+    one. Junctions, judged by the same code, are refused.
+  - **Existence of companion files.** An extraction can learn whether a file
+    outside the authorized folders exists. It cannot open it.
+  - **An authenticated Claude Code conversation** has not run yet; it is part of
+    the recommended next milestone.
+  - **Antigravity's review** of PI-03 is deferred, not cancelled.
+  - ARCHITECTURE.md's MCP section still says "implemented, in review". It was
+    committed as reviewed; correct it with the next change there.
+  - The registry has no field for the limits of a format. The server takes them
+    from `adef_mcp/format_notes.json`; a field in the registry would be a core
+    change.
+  - One accepted adapter gives several items the same id (Haltech scalar
+    pages). The server tells them apart by `occurrence`; the ids are unchanged.
+  - Not offered: M1 reference files, the time-series adapters, and a list of
+    the kept results.
 - **Open from PI-02** (none started; each needs owner authorization):
   - **Retiring the holdout locks of H1 and H2.** M1-A's lock still refuses the
     two M1-C packages, in the common command and the standalone tool, although
@@ -49,8 +83,6 @@ wording; nothing was deleted, merged, or reclassified as resolved.
   - Optional reference files (display units, pin names) are not available
     through the common command; the registry passes a path only.
   - **Antigravity's review** of PI-02 is deferred, not cancelled.
-  - ARCHITECTURE.md's MoTeC M1 section still says "implemented, in review".
-    It was committed as reviewed; correct it with the next change there.
 - **Open from PI-01** (none started; each needs owner authorization):
   - **Antigravity's review** of PI-01 is deferred, not cancelled. Any
     finding it brings is handled as new work.
@@ -60,13 +92,6 @@ wording; nothing was deleted, merged, or reclassified as resolved.
     shims give. The richer standalone tools are not integrated.
   - The command writes JSON only. HTML and CSV come from the standalone tools.
   - `run_slice.py` keeps its own copy of the dispatch steps.
-  - **MCP, later:** a server would be a thin layer over `adef/extract.py`,
-    with no format knowledge of its own: `formats()` for a tool that lists the
-    supported formats, `extract_file(path)` for one that extracts and returns
-    `consumer.describe()` with the content hash, and a query over the stored
-    result by id, level, kind or name. A whole result is megabytes, so it
-    should not be returned at once. `ExtractionError.status` and its message
-    are already safe to return. A server must limit which folders it may read.
 
 ## E3 — time-series engineering (started 2026-12-08; full writeup REPORT.md §33)
 

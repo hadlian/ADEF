@@ -427,6 +427,33 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   Recommended next, not authorized: PI-03, ADEF MCP integration. It needs
   separate owner authorization.
 
+- **Product Integration 03 is AUTHORIZED** (2026-12-22, owner) from the
+  accepted `6bb45a1`, on branch `product/integration-03`: a local MCP server
+  over the common extraction command and the adapter registry, stdio only,
+  with the official MCP Python SDK. For this server only, that SDK is an
+  owner-authorized exception to A.4; its dependencies stay apart from `adef/`,
+  which remains standard library only. The accepted adapter principles above
+  bind the server: it may not upgrade, suppress or reinterpret a class of the
+  extractor. Not authorized: registering another adapter, changing an accepted
+  extraction algorithm or `adef/core`, retiring the M1 holdout locks, resuming
+  E92-COMP-01, C4, Round 7, changes to Garage or AEL, remote hosting,
+  calibration modification, ECU writing or flashing, a change of the user's
+  global MCP configuration, commit, merge, push or tag. The work stops at the
+  independent implementation acceptance gate.
+  **Product Integration 03 is ACCEPTED** (2026-12-22, owner; REPORT.md §64):
+  ADEF MCP server 0.1.0, after Grok's independent review ACCEPT with no
+  blocking finding, and after the intermittent detection of mutation 78 was
+  explained (§64.4; no correction needed). The owner authorized commit and
+  push to GitHub `main`. No tag.
+  **Release-specific exception** (2026-12-22, owner): PI-03 is accepted on
+  one independent review, Grok's, instead of two, because Antigravity
+  remains temporarily deferred. Its review is deferred, not cancelled. The
+  exception holds for PI-03 only. It changes neither A.1 nor the
+  two-reviewer practice for later releases.
+  Recommended next, not authorized: deployment on Game 1 and an
+  authenticated Claude Code test. Installing the server globally and
+  changing the global MCP configuration need separate owner authorization.
+
 - **Privacy governance revision** (2026-12-19, owner): A.6 now protects
   personal, confidential and security-sensitive information only, and
   permits engineering information. This supersedes, from that date on, the
