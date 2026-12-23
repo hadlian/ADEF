@@ -73,6 +73,7 @@ opened at all — this slice leverages Garage's parsers only, per the proposal.
 - 62. Product Integration 01 acceptance record — common extraction command and GM E92 adapter `gm-e92-bin` 0.1.3 accepted (2026-12-21)
 - 63. Product Integration 02 acceptance record — MoTeC M1 adapter `motec-m1-pkg` 0.3.1 registered (2026-12-22)
 - 64. Product Integration 03 acceptance record — ADEF MCP server 0.1.0 (2026-12-22)
+- 65. Product Integration 04 acceptance record — ADEF Desktop 0.1.1 (2026-12-22)
 
 Jump by section number/title above, or grep this file for the heading text.
 
@@ -11334,3 +11335,98 @@ ENGINEERING_BACKLOG.md under Product integration. E92-COMP-01 stays suspended.
 
 Section 63 and earlier sections are unchanged apart from the added index
 line.
+
+## 65. Product Integration 04 acceptance record — ADEF Desktop 0.1.1 (2026-12-22)
+
+The owner accepted Product Integration 04 (PI-04) on 2026-12-22. Baseline:
+`92ad91e88804da2b439a71d49a17d9e423472960` (PI-03). PI-04 is a Windows
+application for automotive engineers and tuners: choose files, extract them,
+read the complete result, and hand it to Claude, without a terminal.
+
+### 65.1 What was accepted
+
+`adef_gui/`, ADEF Desktop 0.1.1, with `tests/run_gui_tests.py`. It is a Tkinter
+window over the accepted code: it calls the MCP server's own `extract_file`,
+with the same path checks, guarded worker, common command and result store, so
+a file has the same resultId in the window and in Claude. It adds no package.
+`adef/`, `adef_mcp/` and `tools/` are unchanged from the baseline.
+
+### 65.2 Findings and their closure
+
+Codex reviewed 0.1.0 on Game 1: AMEND BEFORE ACCEPTANCE. All four findings are
+corrected in 0.1.1, and Grok's review confirms each closure.
+
+| Finding | Severity | Correction | Status |
+|---|---|---|---|
+| PI04-R01, Save copy could overwrite a calibration | high, blocking | only a new `.json` file can be created, by a call that fails if the name is taken | CLOSED |
+| PI04-R02, the import read unauthorized files before consent | high, blocking | before consent only the chosen file is opened; full paths are never followed; links are not followed; the search has limits | CLOSED |
+| PI04-R03, progress and cancellation misled | medium | finished files only are counted; a cancelled extraction never turns up as extracted; closing stops the worker | CLOSED |
+| PI04-R04, tables hard to read | low | columns fit and scroll; the classes are explained beside the adapter's own words | CLOSED |
+
+### 65.3 Provenance of the corrective work
+
+When the corrective round began, the worktree already held an unfinished
+correction by another agent, whose identity is not recorded. It had no log of
+any test. The reviewed 0.1.0 was saved beside it and matched its published
+hashes. The unfinished work was read in full and its design was kept. Six gaps
+were corrected: a late cancel could end as "Extracted"; a cancel or close
+before the start was lost, which 0.1.0 had too; the search had no limit over
+all lists; plain texts were shown as files; titles and counts were cut at the
+smallest window; the test for symbolic links did not run. Grok reproduced the
+first three on the unfinished tree and reviewed the final candidate as a whole.
+
+### 65.4 Accepted results
+
+| Item | Result |
+|---|---|
+| GUI tests | 36 of 36 |
+| Mutations | 52 tried, 52 noticed: 18 of the first round, 34 for R01 to R04 |
+| 58 real files, application against the accepted command | 55 identical, 3 refused alike, 0 differences |
+| The ten accepted suites | all pass: common command 33, core 52, GM E92 183, time series 148, MaxxECU log 34, AiM adapter 56, AiM validation 16, protected information 47, MCP 26, MoTeC M1 phase E2 gate MET |
+| Owner, in the running application | a MaxxECU calibration extracted, 15,338 items (`maxxecu-save-shim` 0.1.0) |
+| Handoff to Claude | the owner saw the generated question arrive in Claude Chat; Claude Desktop's own MCP server returned results of the application with the same content hash |
+
+### 65.5 Limitations at acceptance
+
+- **Drag and drop from Explorer with the mouse remains unverified.** Only
+  Windows' drop message was tested.
+- ADEF does not read `.nexmap` or `.hpt`, and says so.
+- MaxxECU and M800 files are read by the older registered adapters. The advanced
+  extractors stay standalone tools.
+- Windows' own symbolic links are untested on this account.
+- The rest is in ENGINEERING_BACKLOG.md under "Open from PI-04".
+
+### 65.6 Review evidence
+
+| Package | Manifest SHA-256 | ZIP SHA-256 |
+|---|---|---|
+| `ADEF-Product-Integration-04-GUI-Implementation-Review` | `e6dd1b30dde618ec218742259d29815a99d8ac71ec668eb4c99d58b1423eac8e` | `fd7d0c843b1d4d80f2ed66c2334c5bf69e509d86e56b91ba4e413cdf2d41fef2` |
+| `ADEF-Product-Integration-04-GUI-Review-Codex` | `be09dc2e0190837aafc5da4478d1c15811545f54fb2f0d84984417112b35d348` | `f3b8d514aeb69c7eea1620efcb8236c16a70c3329dde1c339442d8a33d88032f` |
+| `ADEF-Product-Integration-04-GUI-Corrective-Review` | `11e4103667e10b4878918b077ab8ccb12b8e9663b1b06aabb487f77396fcfe94` | `ef28f549f3f77d20002c396b1fe17485f519d7e7664a66c71ad34f792303ca38` |
+| `ADEF-Product-Integration-04-GUI-Final-Acceptance-Grok` | `7e9c30397eeb971d0cb8849187848fe9523be6d91f9698097064f2d7a2916636` | `405d47dfb05d786102aea952038e28470ed4e5938fa61b014b1dbd1d4d6e516e` |
+
+Every listed file of the four packages matches its manifest, locally in
+`local/product-integration-04/` and on Drive. Before the documents were updated,
+the candidate matched all 102 file hashes that Grok accepted. `adef_gui/` and
+the tests are committed as reviewed. README.md, REPORT.md,
+ENGINEERING_BACKLOG.md, GOVERNANCE.md and the two status headings of
+ARCHITECTURE.md changed after the review only to record the acceptance, the
+exception, the open items and the owner's next priorities.
+
+### 65.7 Owner exception for this release
+
+Codex's review of 0.1.0 and Grok's acceptance of 0.1.1 are the independent
+review evidence. The owner waives any remaining reviewer requirement for PI-04
+only. Codex and Antigravity are deferred for the moment. No standing rule
+changes (GOVERNANCE.md A.1 and the PI-04 entry).
+
+### 65.8 What is committed, and what follows
+
+`adef_gui/`, `tests/run_gui_tests.py` and the five documents. Nothing from
+`local/`. No tag. The M1 holdout locks stay in force, and E92-COMP-01 stays
+suspended. The owner authorized the update of the Game 1 installation; it
+follows the commit, and its record is in
+`local/product-integration-04/closeout/`. The owner's seven next priorities are
+in ENGINEERING_BACKLOG.md. None is started.
+
+Section 64 and earlier sections are unchanged apart from the added index line.

@@ -112,8 +112,13 @@ one reviewer under an owner exception for that release): ADEF MCP server 0.1.0,
 `adef_mcp/`, a local stdio server with five tools through which Claude and
 other AI applications extract and read files with the same command, for all 11
 registered adapters and with unchanged results (see "Using ADEF from an AI
-application" below). The recommended next milestone is deployment on Game 1
-with an authenticated Claude Code conversation; it is not authorized yet.
+application" below).
+**Product Integration 04 is ACCEPTED** (2026-12-22, owner; REPORT.md §65,
+after Codex's and Grok's reviews, under an owner exception for that release):
+ADEF Desktop 0.1.1, `adef_gui/`, a Windows application over the same
+extraction and MCP code (see "Using ADEF as a Windows application" below).
+Deployment on Game 1 is authorized with it. The owner's next priorities are in
+ENGINEERING_BACKLOG.md; none is started.
 
 For governing rules, see **[GOVERNANCE.md](GOVERNANCE.md)**. For the
 accepted architecture, see **[ARCHITECTURE.md](ARCHITECTURE.md)**. For
@@ -134,6 +139,8 @@ adef/extract.py    the common extraction command: any registered format, one
                    result shape (see "Extracting a file" below)
 adef_mcp/          the MCP server for AI applications (PI-03); the only part that
                    needs a third-party package, in an environment of its own
+adef_gui/          the Windows application (PI-04); uses the MCP
+                   server's environment and adds no package
 adef/adapters/     11 registered shims: motec_m1 (`motec-m1-pkg`, PI-02), gm_e92 (runs the accepted
                    tools/gm_e92_extract.py unmodified), motec_e35, maxxecu, hp_tuners_htt, motec_pdm, a
                    synthetic fifth, haltech_nsp (E2: application-driven,
@@ -158,6 +165,8 @@ tests/run_extract_tests.py  the common command, the GM E92 adapter and the
                    registration of the MoTeC M1 adapter
 tests/run_mcp_tests.py  the MCP server, through a real MCP client; needs the
                    environment of adef_mcp/requirements.txt
+tests/run_gui_tests.py  the Windows application, in its real window; the same
+                   environment
 tests/run_timeseries_tests.py, run_maxxecu_log_tests.py,
                    run_aim_xrk_adapter_tests.py, run_aim_xrk_validation_tests.py
                    the rest of the 306-test regression suite
@@ -323,6 +332,13 @@ Where a flag such as Driver Demand: Use Axle Torque gives a reading that no
 compared file had, the identity is `not-established`, and the unit is the one
 the flag gives in this file. An established identity never makes a value
 confirmed.
+
+## Using ADEF as a Windows application
+
+`adef_gui/` is a window for the same extraction: choose or drop
+files, extract them, read the complete result, and hand it to Claude without
+typing a path. Installation, use and limits:
+**[adef_gui/README.md](adef_gui/README.md)**.
 
 ## Using ADEF from an AI application
 

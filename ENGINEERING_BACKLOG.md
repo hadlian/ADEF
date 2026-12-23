@@ -37,12 +37,59 @@ wording; nothing was deleted, merged, or reclassified as resolved.
   `tests/run_mcp_tests.py`. `adef/` and `tools/` are unchanged. Grok's review:
   ACCEPT, no blocking finding. Accepted on one review under an owner
   exception for PI-03 (GOVERNANCE.md).
-- **Recommended next** (not started; needs owner authorization): **deployment
-  on Game 1 and an authenticated Claude Code test.** Install as
-  `adef_mcp/README.md` says, register the server with `claude mcp add --scope
-  user`, and hold a conversation that calls the five tools on an authorized
-  file and reports identity, verification, warnings and limitations without
-  raising a class.
+- **Product Integration 04 is ACCEPTED** (2026-12-22, owner; REPORT.md §65):
+  `adef_gui/`, ADEF Desktop 0.1.1, a Windows application over the accepted
+  extraction and MCP code, with `tests/run_gui_tests.py`. `adef/`, `adef_mcp/`
+  and `tools/` are unchanged. PI04-R01 to R04 of Codex's review are closed.
+  Grok's review: ACCEPT, no blocking finding. Accepted under an owner exception
+  for PI-04 (GOVERNANCE.md).
+- **Owner's next priorities, in this order** (2026-12-22, owner; none is started
+  or authorized yet). The aim: the user picks the native file, and ADEF chooses
+  the right way to extract it. Reuse existing research and accepted
+  implementations wherever possible.
+  1. **Vehicle identity.** Complete the acceptance of the VIN publication
+     governance, then implement vehicle identity with its provenance.
+  2. **The advanced MaxxECU extractor**, `tools/maxxecu_extract.py`, in the
+     common interface. The registered `maxxecu-save-shim` 0.1.0 is older and
+     simpler. The benchmark below belongs to this.
+  3. **The advanced MoTeC M800 extractor**, `tools/motec_m800_extract.py`, in the
+     common interface, in place of the simpler `motec-e35-shim` 0.1.0.
+  4. **Haltech `.nexmap`**, application-assisted, with the existing Haltech
+     research, parsers and NSP automation.
+  5. **HP Tuners `.hpt`**, application-assisted, through the licensed VCM Editor
+     and the existing GM E92 tools.
+  6. **The AiM and MaxxECU telemetry extractors.** Their adapters exist for time
+     series, but are not registered with the common interface.
+  7. **Stock against modified**, a comparison for every manufacturer.
+- **Usability benchmark for priority 2** (2026-12-22, owner): Claude Chat's
+  analysis of a MaxxECU calibration, started from ADEF Desktop 0.1.1. The input
+  was `maxxecu-save-shim` 0.1.0 with 15,338 items, content hash
+  `0e9d90fd2a769bf8544df8ad9012538272cf507b252f9c5f1ed557f7932f0367`. What the
+  user met there, and what the advanced extractor must improve or state plainly:
+  - units are missing;
+  - the identities of table axes are not decoded;
+  - selectors of the active source are not resolved;
+  - settings appear without a definition;
+  - engineering interpretations are unverified.
+
+  The text of the chat is not in the repository. Repeat the same question on the
+  same file after the integration and compare on these five points.
+- **Open from PI-04** (none started; each needs owner authorization):
+  - **Drag and drop from Explorer with the mouse is unverified.** The tests post
+    Windows' drop message to the window.
+  - If ADEF is killed during an export, a `.adef-unfinished-` file can stay,
+    never one with the chosen name.
+  - A companion named by its full path is not copied; its folder can be
+    authorized.
+  - A list of earlier results; a percentage within one file (the common command
+    reports none).
+  - Windows' own symbolic links are untested, because this account may not
+    create them. Linux symbolic links, junctions and hard links are tested.
+  - **Codex's and Antigravity's reviews** of 0.1.1 are deferred, not cancelled.
+- **Open from PI-03, a conversation in Claude Code** (needs owner
+  authorization): register the server with `claude mcp add --scope user` and
+  hold a conversation that calls the five tools. Claude Desktop already uses the
+  server on Game 1.
 - **Open from PI-03** (none started; each needs owner authorization). The first
   six are Grok's observations, none blocking:
   - **Mutation 78 is caught only sometimes.** Explained in REPORT.md §64.4: a
@@ -56,11 +103,7 @@ wording; nothing was deleted, merged, or reclassified as resolved.
     one. Junctions, judged by the same code, are refused.
   - **Existence of companion files.** An extraction can learn whether a file
     outside the authorized folders exists. It cannot open it.
-  - **An authenticated Claude Code conversation** has not run yet; it is part of
-    the recommended next milestone.
   - **Antigravity's review** of PI-03 is deferred, not cancelled.
-  - ARCHITECTURE.md's MCP section still says "implemented, in review". It was
-    committed as reviewed; correct it with the next change there.
   - The registry has no field for the limits of a format. The server takes them
     from `adef_mcp/format_notes.json`; a field in the registry would be a core
     change.

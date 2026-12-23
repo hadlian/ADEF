@@ -1,0 +1,6 @@
+{
+ "description": "Companion files that a source file does not name and that an accepted adapter looks for beside it: extension of the source, then what follows the source's own name without its extension. Only these exact names are offered for an import; any other file with a similar name is not.",
+ "beside": {
+  ".htt": ["-names.csv"]
+ }
+}

@@ -1,0 +1,61 @@
+{
+ "description": "What the classes of a result mean, in plain words, from README.md, adef/core/envelope.py and the documentation of the adapters. Only explained here, never decided: the window always shows the adapter's own class beside it. A class without an entry is shown as it is.",
+ "facets": {
+  "identity_class": {
+   "title": "Name rests on",
+   "about": "How sure it is that an item really is the setting that its name says. This says nothing about its value.",
+   "terms": {
+    "hp-tuners-confirmed": "The name and HP Tuners id were confirmed against HP Tuners: in this file, in a file with the same data, or in a compared file that is read with the same setting of every flag that chooses the name or unit.",
+    "hp-tuners-by-firmware-code": "The HP Tuners id was identified from the firmware's own code. This is not a confirmation by HP Tuners.",
+    "firmware-only": "The firmware establishes the name. HP Tuners has no such parameter, so nothing there confirms it.",
+    "not-proven": "An HP Tuners id is proposed, but not proven. Treat the name as a candidate.",
+    "not-established": "It is not established which setting this is.",
+    "not-extracted": "HP Tuners has this parameter; ADEF did not extract it from this file."
+   }
+  },
+  "value_verification": {
+   "title": "Value check",
+   "about": "Whether the values of this very file were compared with an independent source. This says nothing about the name, and never that a value is good for the engine.",
+   "terms": {
+    "compared-confirmed": "Compared with HP Tuners and confirmed, within the limitations that the item's warnings name.",
+    "identical-to-compared-data": "Not compared itself. The stored data is the same as in a file that was compared.",
+    "compared-agrees": "Compared, and the values agree. They do not prove the name, because another setting could hold the same values.",
+    "compared-differs": "Compared, and the values differ. Look at the item's warnings.",
+    "comparison-incomplete": "Compared only in part.",
+    "not-compared": "Not compared with HP Tuners. The value is as extracted.",
+    "no-hp-tuners-parameter": "Nothing to compare with: HP Tuners has no such parameter.",
+    "unknown-result": "The extractor gave a result that the adapter does not know.",
+    "not-extracted": "There is no value: the parameter was not extracted."
+   }
+  },
+  "provenance": {
+   "title": "Provenance",
+   "about": "What ADEF knows of an item, in the same three words for every format.",
+   "terms": {
+    "named": "The item has an established name. This alone does not mean that anyone confirmed the name or the value.",
+    "typed-unknown": "The type or shape is known, the name is not established.",
+    "unknown": "Neither is known, or the item was not extracted."
+   }
+  },
+  "scope": {
+   "title": "Scope of the verification",
+   "about": "What the check of the values covers for the result as a whole.",
+   "terms": {
+    "none-supplied": "Nothing independent was available to check the values against. They are as extracted.",
+    "compared-with-reference-application": "This very file was compared with what the reference application shows for it. Only the items that say so are covered.",
+    "inherited-from-compared-files": "This file was not compared itself. Items with the same data as a compared file take its result; the others do not.",
+    "independently-verified-sample": "A sample of the values was checked independently, not all of them."
+   }
+  },
+  "status": {
+   "title": "Extraction status",
+   "about": "How complete the extraction is, not whether the values are right.",
+   "terms": {
+    "complete": "At every level, everything that an independent count expects was extracted.",
+    "partial": "Something was extracted, but for at least one level some of it is unknown or missing, or there is no independent count to compare with.",
+    "failed": "Nothing was extracted."
+   }
+  }
+ },
+ "not stated": "The adapter does not say. The item is as extracted, neither confirmed nor refuted."
+}

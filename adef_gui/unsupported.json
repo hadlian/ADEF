@@ -1,0 +1,7 @@
+{
+ "description": "Files that people may expect ADEF to read and that it does not. Shown only while no registered adapter lists the extension.",
+ "notes": {
+  ".nexmap": "Haltech Nexus (NSP) tune. ADEF does not read this file itself. It reads only manifests (.json) of data that was captured from NSP or decoded elsewhere.",
+  ".hpt": "HP Tuners VCM Editor tune. ADEF does not read this file. The HP Tuners .htt format and a full GM E92 flash (.bin) are other formats, and renaming a file does not convert it."
+ }
+}

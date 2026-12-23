@@ -141,7 +141,7 @@ them and never connects to an ECU.
   compares with an M1 Tune export. `inferredFeatureStatus` is an inference in
   the report only. It is never a canonical fact and hides nothing by default.
 
-## MCP server (Product Integration 03; implemented, in review)
+## MCP server (Product Integration 03; ACCEPTED, REPORT.md §64)
 
 `adef_mcp/` offers the common extraction command to AI applications over the
 Model Context Protocol, stdio only. It is an interface, not an extraction
@@ -162,6 +162,36 @@ engine. Usage: `adef_mcp/README.md`.
   are bounded, and mark what they leave out.
 - **No judgement.** Identity and verification classes are passed on under the
   adapter's own names, and an absent one is told as not stated.
+
+## Windows application (Product Integration 04; ACCEPTED, REPORT.md §65)
+
+`adef_gui/` is a Tkinter window over the MCP server's own classes. Usage:
+`adef_gui/README.md`.
+
+- **One extraction path.** `engine.py` calls `Adef.extract_file` of
+  `adef_mcp/server.py`, in a thread beside the window: the same path checks,
+  worker, file guard and store. So a file has the same resultId in the window
+  and in Claude. The window never opens a calibration file for decoding.
+- **One settings file.** The window edits the server's settings and accepts
+  only what `access.load_settings` accepts. It also refuses a folder that
+  holds the whole user folder or Windows.
+- **Importing** (`folders.py`) copies a file with its companions, keeps their
+  places relative to each other, and checks every copy by SHA-256. Companions
+  are found without knowing a format: files that a JSON source names, and the
+  exact names in `companions.json`. Only the chosen file is opened before the
+  user agrees; a companion is opened after the user agreed to that file. The
+  boundary and the limits stand above `Plan` in `folders.py`.
+- **Safe files** (`files.py`). No link is followed on the way to a file that
+  another file named. An export writes a new `.json` file under a temporary
+  name and gives it its name with a call that fails if the name is taken.
+- **Explanations** of the classes are data (`terms.json`), shown beside the
+  adapter's own class and never in its place.
+- **Claude** gets a question with resultIds only (`claude_link.py`), through
+  Claude Desktop's documented link, and reads the result over the MCP server.
+- **No format is named in the code.** Formats come from the registry. Only data
+  files name any: `unsupported.json`, two that ADEF does not read;
+  `companions.json`, one whose companion no file names; `terms.json`, the
+  classes of the adapters.
 
 ## E3.4-B — AiM .xrk adapter and row alignment (REPORT.md §46, §47; ACCEPTED WITH DOCUMENTED LIMITATIONS)
 

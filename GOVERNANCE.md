@@ -454,6 +454,36 @@ authorized 2026-12-10), with the MoTeC M1-B entries updated 2026-12-15:
   authenticated Claude Code test. Installing the server globally and
   changing the global MCP configuration need separate owner authorization.
 
+- **Product Integration 04 is AUTHORIZED** (2026-12-22, owner) from the
+  accepted `92ad91e`, on branch `product/integration-04`: a standalone Windows
+  application (`adef_gui/`) over the accepted extraction and MCP code, with a
+  desktop shortcut. It uses Tkinter, part of Python, and the environment that
+  the MCP server already has; it adds no dependency. The accepted adapter
+  principles above bind what it shows. Not authorized: manufacturer-specific
+  logic in the application, changes to accepted extractors, reference data,
+  original calibration files or unrelated worktrees, combining it with a
+  revision of the VIN policy, commit, merge, push or tag. The work stops at
+  the independent implementation acceptance gate.
+  - **Codex's independent review: AMEND BEFORE ACCEPTANCE**, accepted by the
+    owner (2026-12-22), who authorized a targeted corrective implementation of
+    PI04-R01 (export safety) and R02 (import authorization), both blocking, R03
+    (cancellation and progress) and R04 (interface). Not authorized: changes to
+    extraction algorithms, the MCP core or evidence classifications, another
+    integration milestone, commit or push. The work stops at the targeted
+    independent acceptance. Grok conducts it: Codex and Antigravity are
+    deferred for the moment (usage limits), which changes no standing rule.
+
+  **Product Integration 04 is ACCEPTED** (2026-12-22, owner; REPORT.md §65):
+  ADEF Desktop 0.1.1, after Grok's independent review ACCEPT with no blocking
+  finding. PI04-R01 to R04 are closed. The owner authorized commit and push to
+  GitHub `main` and the update of the Game 1 installation. No tag.
+  **Release-specific exception** (2026-12-22, owner): Codex's review of 0.1.0
+  and Grok's acceptance of 0.1.1 are the independent review evidence of PI-04.
+  The owner waives any remaining reviewer requirement for PI-04 only. Codex
+  and Antigravity are deferred for the moment. A.1 and the practice for later
+  releases do not change.
+  Not authorized: any of the priorities listed in ENGINEERING_BACKLOG.md.
+
 - **Privacy governance revision** (2026-12-19, owner): A.6 now protects
   personal, confidential and security-sensitive information only, and
   permits engineering information. This supersedes, from that date on, the
